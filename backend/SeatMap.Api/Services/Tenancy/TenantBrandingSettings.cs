@@ -7,6 +7,8 @@ public sealed class TenantBrandingSettings
 {
     // Display campaign only: restaurant staff apply the discount to the bill.
     // Disabled by default so deploying never publishes an unapproved offer.
+    // Visit weekdays: bit 0 = Monday, bit 6 = Sunday. Legacy offers retain all days.
+    [Range(1, 127)] public int AfternoonOfferDays { get; set; } = 127;
     public bool AfternoonOfferEnabled { get; set; }
     public bool AfternoonOfferWebsite { get; set; } = true;
     public bool AfternoonOfferPhone { get; set; } = true;

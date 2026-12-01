@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { offerChannelLabel, offerAdditionalTerms } from "../afternoonOffer.js";
+import { offerChannelLabel, offerAdditionalTerms, offerDaysLabel } from "../afternoonOffer.js";
 import { CASA_BRANDING, normalizeTenantBranding, brandingPayload } from "../../config/tenantBranding.js";
 
 test("channel copy accurately distinguishes website, phone and both", () => {
@@ -42,4 +42,24 @@ test("restaurant offers are independent and do not inherit Casa's enabled campai
   assert.equal(offerChannelLabel(cofein), "Само при резервация през сайта");
   assert.equal(other.afternoonOfferEnabled, false);
   assert.equal(other.phone, "");
+});
+
+test("weekday schedules survive saving and exclude weekend labels in all languages", () => {
+  const saved = brandingPayload(normalizeTenantBranding({ ...CASA_BRANDING, afternoonOfferEnabled: true, afternoonOfferDays: 31 }));
+  assert.equal(saved.afternoonOfferDays, 31);
+  assert.equal(saved.afternoonOfferEnabled, true);
+  assert.equal(offerDaysLabel(saved, "bg"), "Понеделник–петък");
+  assert.equal(offerDaysLabel(saved, "en"), "Monday–Friday");
+  assert.equal(offerDaysLabel(saved, "ru"), "Понедельник–пятница");
+  assert.equal(offerDaysLabel({ afternoonOfferDays: 96 }), "Съб, Нед");
+  assert.equal(offerDaysLabel({ afternoonOfferDays: 5 }), "Пон, Ср");
+});
+test("legacy daily schedules stay daily; invalid schedules never advertise an offer", () => {
+  const legacy = { ...CASA_BRANDING, afternoonOfferEnabled: true };
+  delete legacy.afternoonOfferDays;
+  assert.equal(normalizeTenantBranding(legacy).afternoonOfferDays, 127);
+  for (const mask of [0, -1, 128, 1.5, null, "31"]) {
+    assert.equal(normalizeTenantBranding({ ...legacy, afternoonOfferDays: mask }).afternoonOfferEnabled, false);
+  }
+  for (let index = 0; index < 7; index++) assert.ok(offerDaysLabel({ afternoonOfferDays: 1 << index }));
 });

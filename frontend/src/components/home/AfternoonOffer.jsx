@@ -1,4 +1,4 @@
-import { offerChannelLabel, offerAdditionalTerms } from "../../domain/afternoonOffer";
+import { offerChannelLabel, offerAdditionalTerms, offerDaysLabel } from "../../domain/afternoonOffer";
 import { useTenantBranding } from "../../context/TenantBrandingContext";
 import "./afternoon-offer.css";
 
@@ -22,7 +22,7 @@ export default function AfternoonOffer({ language = "bg", onOpenReservation, off
         <span className="afternoon-offer__badge">−{branding.afternoonOfferPercent}%</span>
         <span className="afternoon-offer__copy">
           <span className="afternoon-offer__title">{title}<span className="afternoon-offer__time">{branding.afternoonOfferStart}–{branding.afternoonOfferEnd}</span></span>
-          <span className="afternoon-offer__subtitle">{offerChannelLabel(branding, language)}</span>
+          <span className="afternoon-offer__subtitle">{offerDaysLabel(branding, language)} · {offerChannelLabel(branding, language)}</span>
         </span>
         <span className="afternoon-offer__link">{text.details}<span className="afternoon-offer__arrow" aria-hidden="true">↗</span></span>
       </summary>
