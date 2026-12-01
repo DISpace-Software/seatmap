@@ -1,6 +1,6 @@
 export const CASA_BRANDING = Object.freeze({
   afternoonOfferWebsite: true, afternoonOfferPhone: true, afternoonOfferTermsBg: "", afternoonOfferTermsEn: "", afternoonOfferTermsRu: "",
-  afternoonOfferEnabled: false, afternoonOfferPercent: 15, afternoonOfferStart: "14:00", afternoonOfferEnd: "17:30",
+  afternoonOfferDays: 127, afternoonOfferEnabled: false, afternoonOfferPercent: 15, afternoonOfferStart: "14:00", afternoonOfferEnd: "17:30",
   name: "Casa di Fratelli", phone: "+359888218318", email: "",
   addressBg: "ул. Вечерница 9, Пловдив", addressEn: "9 Vechernitsa St, Plovdiv", addressRu: "ул. Вечерница 9, Пловдив",
   openingHoursBg: "Пон–Нед, 10:00 – 00:00", openingHoursEn: "Mon–Sun, 10:00 – 00:00", openingHoursRu: "Пн–Вс, 10:00 – 00:00",
@@ -19,6 +19,12 @@ export function normalizeTenantBranding(value, options = {}) {
       : valid && typeof value[key] === "string" ? value[key].trim() : isCasa || key.endsWith("Time") || key === "timeZoneId" ? fallback : "",
   ]));
   // Invalid/missing campaign data must never publish an offer accidentally.
+  // Missing field means a legacy daily offer; malformed explicit schedules fail closed.
+  if (valid && value.afternoonOfferDays !== undefined &&
+      (!Number.isInteger(value.afternoonOfferDays) || value.afternoonOfferDays < 1 || value.afternoonOfferDays > 127)) {
+    result.afternoonOfferDays = 0;
+    result.afternoonOfferEnabled = false;
+  }
   const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (!valid || !Number.isInteger(value.afternoonOfferPercent) || value.afternoonOfferPercent < 1 || value.afternoonOfferPercent > 100 ||
       !timePattern.test(value.afternoonOfferStart) || !timePattern.test(value.afternoonOfferEnd) || value.afternoonOfferStart >= value.afternoonOfferEnd) {

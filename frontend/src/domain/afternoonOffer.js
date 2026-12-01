@@ -18,3 +18,18 @@ export function offerAdditionalTerms(offer, language = "bg") {
   const suffix = language === "en" ? "En" : language === "ru" ? "Ru" : "Bg";
   return offer[`afternoonOfferTerms${suffix}`]?.trim() || offer.afternoonOfferTermsBg?.trim() || "";
 }
+
+// ISO weekday bits describe the restaurant-local visit day, never the booking day.
+export function offerDaysLabel(offer, language = "bg") {
+  const labels = {
+    bg: { all: "Всеки ден", weekdays: "Понеделник–петък", days: ["Пон", "Вт", "Ср", "Чет", "Пет", "Съб", "Нед"] },
+    en: { all: "Every day", weekdays: "Monday–Friday", days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
+    ru: { all: "Каждый день", weekdays: "Понедельник–пятница", days: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"] },
+  };
+  const text = labels[language] || labels.bg;
+  const mask = offer.afternoonOfferDays ?? 127;
+  if (!Number.isInteger(mask) || mask < 1 || mask > 127) return "";
+  if (mask === 127) return text.all;
+  if (mask === 31) return text.weekdays;
+  return text.days.filter((_, index) => mask & (1 << index)).join(", ");
+}
