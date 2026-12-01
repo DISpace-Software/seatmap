@@ -3,10 +3,10 @@
 Updated: 2026-11-04. Production rollout completed; visual browser verification
 remains pending because Chrome automation failed.
 
-Production uses one application at `https://seatmap-admin-eight.vercel.app`:
+Production uses one application at `https://admin.seatmap.bg`:
 
-- Casa: `https://seatmap-admin-eight.vercel.app/r/casa-di-fratelli/admin`
-- Cofein: `https://seatmap-admin-eight.vercel.app/r/cofein/admin`
+- Casa: `https://admin.seatmap.bg/r/casa-di-fratelli/admin`
+- Cofein: `https://admin.seatmap.bg/r/cofein/admin`
 
 Legacy `/admin` links, plus Cofein's `/cofein-admin.html`, redirect to it.
 Frontend source: `ec3614d`; backend source: `84e4bc7`. Release evidence is in the
@@ -228,7 +228,8 @@ is not the standalone package's routing configuration.
    `Tenancy__MigrateOnStartup=false` and existing restaurant definitions,
    connection strings and owner credentials unchanged.
 3. Add the exact shared admin origin to an unused
-   `Platform__FrontendOrigins__<index>` entry. This CORS list works with
+   `Administration__FrontendOrigins__<index>` entry (the default includes
+   `https://admin.seatmap.bg`). This CORS list works with
    `Platform__Enabled=false`; no platform database is needed. Do not assign the
    common origin to Casa's or Cofein's `FrontendOrigins`, which would bind that
    origin to one restaurant and make the other selector conflict. Do not replace

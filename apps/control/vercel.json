@@ -26,7 +26,7 @@
   "redirects": [
     {
       "source": "/r/:path*",
-      "destination": "https://seatmap-admin-eight.vercel.app/r/:path*",
+      "destination": "https://admin.seatmap.bg/r/:path*",
       "permanent": false
     }
   ]
