@@ -115,6 +115,9 @@ builder.Services.AddCors(options =>
         .Where(origin => !string.IsNullOrWhiteSpace(origin))
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
     allowedOrigins.UnionWith(platformOptions.FrontendOrigins.Select(origin => origin.TrimEnd('/')));
+    // Shared staff UI is not a restaurant origin: tenant selection stays explicit.
+    allowedOrigins.UnionWith((builder.Configuration.GetSection("Administration:FrontendOrigins")
+        .Get<string[]>() ?? Array.Empty<string>()).Select(origin => origin.Trim().TrimEnd('/')));
     if (builder.Environment.IsDevelopment())
     {
         allowedOrigins.Add("http://localhost:5173");

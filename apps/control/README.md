@@ -6,8 +6,9 @@ monorepo; it is not a restaurant website or a replacement for the staff admin.
 Published panel: https://seatmap.bg (Vercel sign-in required).
 The original https://seatmap-control.vercel.app remains available.
 `www.seatmap.bg` redirects to the apex domain.
-Restaurant staff use https://seatmap-admin-eight.vercel.app/r/<tenant>/admin;
-Control catalog links point there directly. Legacy `/r/*` paths redirect after
+Restaurant staff use https://admin.seatmap.bg/r/<tenant>/admin;
+The original https://seatmap-admin-eight.vercel.app remains a fallback.
+Control catalog links point to the custom domain directly. Legacy `/r/*` paths redirect after
 Control deployment protection; staff should bookmark the direct admin URL.
 
 ## Access
