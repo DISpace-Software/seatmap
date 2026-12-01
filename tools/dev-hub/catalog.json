@@ -10,7 +10,7 @@
       "port": 5173,
       "path": "/",
       "production": "https://casadifratelli.bg",
-      "admin": "https://seatmap-admin-eight.vercel.app/r/casa-di-fratelli/admin",
+      "admin": "https://admin.seatmap.bg/r/casa-di-fratelli/admin",
       "hosting": "https://vercel.com/stepan2215s-projects/casa-di-fratelli",
       "dependsOn": [
         "api",
@@ -27,7 +27,7 @@
       "port": 5175,
       "path": "/cofein-preview.html",
       "production": "https://www.cofeinclub.com",
-      "admin": "https://seatmap-admin-eight.vercel.app/r/cofein/admin",
+      "admin": "https://admin.seatmap.bg/r/cofein/admin",
       "hosting": "https://vercel.com/stepan2215s-projects/cofein",
       "dependsOn": [
         "api",
@@ -43,7 +43,7 @@
       "task": "dev:admin",
       "port": 5176,
       "path": "/r/casa-di-fratelli/admin",
-      "production": "https://seatmap-admin-eight.vercel.app/r/casa-di-fratelli/admin",
+      "production": "https://admin.seatmap.bg/r/casa-di-fratelli/admin",
       "hosting": "https://vercel.com/stepan2215s-projects/seatmap-admin",
       "dependsOn": [
         "api",
