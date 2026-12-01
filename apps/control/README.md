@@ -3,7 +3,12 @@
 Internal navigation portal for DISpace Software. This app belongs to the SeatMap
 monorepo; it is not a restaurant website or a replacement for the staff admin.
 
-Published panel: https://seatmap-control.vercel.app (Vercel sign-in required).
+Published panel: https://seatmap.bg (Vercel sign-in required).
+The original https://seatmap-control.vercel.app remains available.
+`www.seatmap.bg` redirects to the apex domain.
+Restaurant staff use https://seatmap-admin-eight.vercel.app/r/<tenant>/admin;
+Control catalog links point there directly. Legacy `/r/*` paths redirect after
+Control deployment protection; staff should bookmark the direct admin URL.
 
 ## Access
 
