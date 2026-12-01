@@ -22,5 +22,12 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/r/:path*",
+      "destination": "https://seatmap-admin-eight.vercel.app/r/:path*",
+      "permanent": false
+    }
   ]
 }
