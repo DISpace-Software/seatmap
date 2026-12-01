@@ -10,16 +10,18 @@ const copy = {
 
 // Native disclosure keeps keyboard, touch and screen-reader behaviour consistent.
 // The offer scrolls with the page; it never increases the fixed header height.
-export default function AfternoonOffer({ language = "bg", onOpenReservation }) {
-  const { branding } = useTenantBranding();
-  if (!branding.isCasa || !branding.afternoonOfferEnabled) return null;
+export default function AfternoonOffer({ language = "bg", onOpenReservation, offer }) {
+  const context = useTenantBranding();
+  const branding = offer || context.branding;
+  if (!branding.afternoonOfferEnabled) return null;
   const text = copy[language] || copy.bg;
-  return <aside className="afternoon-offer" aria-label={text.title}>
+  const title = branding.isCasa ? text.title : ({ bg: "Специално предложение", en: "Special offer", ru: "Специальное предложение" }[language] || "Специално предложение");
+  return <aside className="afternoon-offer" aria-label={title}>
     <details className="afternoon-offer__inner">
       <summary className="afternoon-offer__summary">
         <span className="afternoon-offer__badge">−{branding.afternoonOfferPercent}%</span>
         <span className="afternoon-offer__copy">
-          <span className="afternoon-offer__title">{text.title}<span className="afternoon-offer__time">{branding.afternoonOfferStart}–{branding.afternoonOfferEnd}</span></span>
+          <span className="afternoon-offer__title">{title}<span className="afternoon-offer__time">{branding.afternoonOfferStart}–{branding.afternoonOfferEnd}</span></span>
           <span className="afternoon-offer__subtitle">{offerChannelLabel(branding, language)}</span>
         </span>
         <span className="afternoon-offer__link">{text.details}<span className="afternoon-offer__arrow" aria-hidden="true">↗</span></span>
@@ -28,7 +30,7 @@ export default function AfternoonOffer({ language = "bg", onOpenReservation }) {
         <p>{text.terms}</p>
         {offerAdditionalTerms(branding, language) && <p className="afternoon-offer__custom-terms">{offerAdditionalTerms(branding, language)}</p>}
         <div className="afternoon-offer__actions">
-          {branding.afternoonOfferWebsite && <button type="button" className="luxury-button rounded-full px-5 py-2.5 text-sm" onClick={onOpenReservation}>{text.reserve}</button>}
+          {branding.afternoonOfferWebsite && onOpenReservation && <button type="button" className="afternoon-offer__reserve" onClick={onOpenReservation}>{text.reserve}</button>}
           {branding.afternoonOfferPhone && branding.phone && <a href={`tel:${branding.phone}`}>{text.call} · {branding.phone}</a>}
         </div>
       </div>

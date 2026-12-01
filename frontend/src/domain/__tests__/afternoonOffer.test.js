@@ -30,3 +30,16 @@ test("no-channel or phone-without-number campaigns cannot be displayed", () => {
   }
   assert.equal(normalizeTenantBranding({ ...CASA_BRANDING, phone: "", afternoonOfferPhone: false, afternoonOfferEnabled: true }).afternoonOfferEnabled, true);
 });
+
+test("restaurant offers are independent and do not inherit Casa's enabled campaign", () => {
+  const casa = normalizeTenantBranding({ ...CASA_BRANDING, afternoonOfferEnabled: true }, { tenantId: "casa-di-fratelli" });
+  const cofein = normalizeTenantBranding({ ...CASA_BRANDING, name: "Cofein", afternoonOfferEnabled: true, afternoonOfferPercent: 10, afternoonOfferPhone: false, afternoonOfferTermsBg: "Само през сайта" }, { tenantId: "cofein" });
+  const other = normalizeTenantBranding({ name: "New restaurant" }, { tenantId: "new-restaurant" });
+  assert.equal(casa.afternoonOfferPercent, 15);
+  assert.equal(cofein.afternoonOfferPercent, 10);
+  assert.equal(cofein.isCasa, false);
+  assert.equal(cofein.afternoonOfferEnabled, true);
+  assert.equal(offerChannelLabel(cofein), "Само при резервация през сайта");
+  assert.equal(other.afternoonOfferEnabled, false);
+  assert.equal(other.phone, "");
+});

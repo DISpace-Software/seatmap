@@ -31,3 +31,6 @@ html[data-theme="light"] .afternoon-offer__actions a { color: #765622; }
 html[data-theme="light"] .afternoon-offer__subtitle,
 html[data-theme="light"] .afternoon-offer__details { color: #6b6255; }
 .afternoon-offer__custom-terms { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.afternoon-offer__reserve { border: 1px solid #d5bb8b; border-radius: 999px; padding: 10px 20px; background: #d5bb8b; color: #241e14; font: inherit; font-size: 14px; cursor: pointer; }
+.afternoon-offer__reserve:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.afternoon-offer__reserve:hover { background: #e2cda8; }

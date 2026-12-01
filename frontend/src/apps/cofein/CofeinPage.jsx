@@ -1,3 +1,4 @@
+import RestaurantOffer from "../../components/home/RestaurantOffer";
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import useCofeinMotion from './useCofeinMotion';
 import useCofeinInitialAnchor from './useCofeinInitialAnchor.js';
@@ -240,6 +241,7 @@ export default function CofeinPage() {
       {mobileOpen && <button className="nav-backdrop" type="button" aria-label="Затвори навигацията" tabIndex={-1} onClick={closeNavigation} />}
 
       <main id="main" tabIndex={-1} inert={mobileOpen}>
+        <RestaurantOffer tenantId="cofein" apiBase={import.meta.env.VITE_COFEIN_API_BASE_URL} language="bg" onOpenReservation={bookingsEnabled ? (event) => openModal({ type: 'booking' }, event) : undefined} />
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-inner section-wrap">
             <div className="hero-story">
