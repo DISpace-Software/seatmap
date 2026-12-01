@@ -34,3 +34,12 @@ html[data-theme="light"] .afternoon-offer__details { color: #6b6255; }
 .afternoon-offer__reserve { border: 1px solid #d5bb8b; border-radius: 999px; padding: 10px 20px; background: #d5bb8b; color: #241e14; font: inherit; font-size: 14px; cursor: pointer; }
 .afternoon-offer__reserve:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .afternoon-offer__reserve:hover { background: #e2cda8; }
+
+/* Desktop-only spacing keeps the compact mobile announcement unchanged. */
+@media (min-width: 1024px) {
+  .afternoon-offer__summary { min-height: 94px; padding-block: 18px; gap: 24px; }
+  .afternoon-offer__badge { padding: 8px 16px; font-size: 23px; }
+  .afternoon-offer__title { font-size: 18px; column-gap: 18px; }
+  .afternoon-offer__subtitle { margin-top: 5px; font-size: 14px; }
+  .afternoon-offer__link { font-size: 15px; }
+}
