@@ -32,8 +32,8 @@ export default function TenantBrandingSettings({ adminFetch }) {
   return <form onSubmit={save} className="mb-6 rounded-3xl border border-[#c9a56a]/25 bg-black/20 p-5">
     <h3 className="text-xl font-semibold">Ресторант и бранд / Restaurant branding</h3>
     <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Object.entries(fields).map(([key, label]) => <label key={key} className="text-xs text-white/65">{label}<input name={`restaurantBranding.${key}`} type={typeof draft[key] === "number" ? "number" : "text"} value={draft[key]} required={key === "name"} onChange={(event) => setDraft((current) => ({ ...current, [key]: typeof current[key] === "number" ? Number(event.target.value) : event.target.value }))} className="mt-1 w-full rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-sm text-white" /></label>)}</div>
-    {branding.isCasa && <fieldset className="mt-6 rounded-2xl border border-[#c9a56a]/20 p-4">
-      <legend className="px-2 font-semibold">Следобедна оферта</legend>
+    {<fieldset className="mt-6 rounded-2xl border border-[#c9a56a]/20 p-4">
+      <legend className="px-2 font-semibold">Специална оферта · {branding.name}</legend>
       <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={draft.afternoonOfferEnabled} onChange={(event) => setDraft((current) => ({ ...current, afternoonOfferEnabled: event.target.checked }))} />Показвай офертата на сайта</label>
       <p className="mt-2 text-xs text-white/60">Скриването на банера запазва настройките и условията. Включете го отново по всяко време.</p>
       <fieldset className="mt-4">
