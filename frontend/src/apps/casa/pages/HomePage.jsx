@@ -1,4 +1,5 @@
 import { useTenantBranding } from "../../../context/TenantBrandingContext";
+import AfternoonOffer from "../../../components/home/AfternoonOffer";
 import Header from "../../../components/layout/Header";
 import HeroSection from "../../../components/home/HeroSection";
 import Footer from "../../../components/layout/Footer";
@@ -39,6 +40,8 @@ export default function HomePage({
         theme={theme}
         onToggleTheme={onToggleTheme}
       />
+
+      <AfternoonOffer language={language} onOpenReservation={onOpenReservation} />
 
       <HeroSection
         t={t}

@@ -76,3 +76,17 @@ test("initial branding identifies the selected tenant before network requests co
   assert.equal(unknown.fallbackLogoUrl, "");
   assert.equal(initialTenantBranding({ shared: false, tenantId: "casa-di-fratelli" }).name, CASA_BRANDING.name);
 });
+
+test("offer stays hidden for old servers and invalid campaign settings", () => {
+  for (const patch of [{}, { afternoonOfferPercent: 0 }, { afternoonOfferPercent: 101 }, { afternoonOfferStart: "17:30" }, { afternoonOfferEnd: "99:00" }]) {
+    const input = Object.keys(patch).length ? { ...CASA_BRANDING, afternoonOfferEnabled: true, ...patch } : { name: CASA_BRANDING.name };
+    assert.equal(normalizeTenantBranding(input).afternoonOfferEnabled, false);
+  }
+});
+test("configured offer survives settings save without enabling other tenants by default", () => {
+  const input = { ...CASA_BRANDING, afternoonOfferEnabled: true, afternoonOfferPercent: 20 };
+  const normalized = normalizeTenantBranding(input);
+  assert.equal(brandingPayload(normalized).afternoonOfferPercent, 20);
+  assert.equal(brandingPayload(normalized).afternoonOfferEnabled, true);
+  assert.equal(initialTenantBranding({ tenantId: "cofein", shared: true }).afternoonOfferEnabled, false);
+});

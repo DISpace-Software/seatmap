@@ -1,4 +1,6 @@
 export const CASA_BRANDING = Object.freeze({
+  afternoonOfferWebsite: true, afternoonOfferPhone: true, afternoonOfferTermsBg: "", afternoonOfferTermsEn: "", afternoonOfferTermsRu: "",
+  afternoonOfferEnabled: false, afternoonOfferPercent: 15, afternoonOfferStart: "14:00", afternoonOfferEnd: "17:30",
   name: "Casa di Fratelli", phone: "+359888218318", email: "",
   addressBg: "ул. Вечерница 9, Пловдив", addressEn: "9 Vechernitsa St, Plovdiv", addressRu: "ул. Вечерница 9, Пловдив",
   openingHoursBg: "Пон–Нед, 10:00 – 00:00", openingHoursEn: "Mon–Sun, 10:00 – 00:00", openingHoursRu: "Пн–Вс, 10:00 – 00:00",
@@ -13,9 +15,19 @@ export function normalizeTenantBranding(value, options = {}) {
   const isCasa = options.isCasa ?? (options.tenantId ? options.tenantId === "casa-di-fratelli" : !valid || !value.name || value.name.trim() === CASA_BRANDING.name);
   const isCofein = options.tenantId === "cofein";
   const result = Object.fromEntries(Object.entries(CASA_BRANDING).map(([key, fallback]) => [key,
-    typeof fallback === "number" ? valid && Number.isFinite(value[key]) && value[key] >= (key === "publicMaxReservationDaysAhead" ? 1 : 0) && value[key] <= (key === "publicMaxReservationDaysAhead" ? 365 : 1440) ? value[key] : fallback
+    typeof fallback === "boolean" ? valid && typeof value[key] === "boolean" ? value[key] : fallback : typeof fallback === "number" ? valid && Number.isFinite(value[key]) && value[key] >= (key === "publicMaxReservationDaysAhead" ? 1 : 0) && value[key] <= (key === "publicMaxReservationDaysAhead" ? 365 : 1440) ? value[key] : fallback
       : valid && typeof value[key] === "string" ? value[key].trim() : isCasa || key.endsWith("Time") || key === "timeZoneId" ? fallback : "",
   ]));
+  // Invalid/missing campaign data must never publish an offer accidentally.
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!valid || !Number.isInteger(value.afternoonOfferPercent) || value.afternoonOfferPercent < 1 || value.afternoonOfferPercent > 100 ||
+      !timePattern.test(value.afternoonOfferStart) || !timePattern.test(value.afternoonOfferEnd) || value.afternoonOfferStart >= value.afternoonOfferEnd) {
+    result.afternoonOfferEnabled = false;
+    result.afternoonOfferPercent = 15;
+    result.afternoonOfferStart = "14:00";
+    result.afternoonOfferEnd = "17:30";
+  }
+  if ((!result.afternoonOfferWebsite && !result.afternoonOfferPhone) || (result.afternoonOfferPhone && !result.phone)) result.afternoonOfferEnabled = false;
   result.name ||= "Restaurant";
   for (const key of ["logoUrl", "googleReviewUrl", "facebookUrl", "instagramUrl"]) {
     const url = result[key];

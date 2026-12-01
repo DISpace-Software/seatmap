@@ -84,11 +84,17 @@ public sealed class TenantBrandingService
         catch (Exception error) when (error is TimeZoneNotFoundException or InvalidTimeZoneException)
         { return "Unknown time zone."; }
         foreach (var time in new[] { settings.PublicLatestReservationTime, settings.AdminLatestReservationTime,
-                     settings.WalkInOpeningTime, settings.WalkInLatestTime })
+                     settings.WalkInOpeningTime, settings.WalkInLatestTime, settings.AfternoonOfferStart, settings.AfternoonOfferEnd })
             if (!TimeOnly.TryParseExact(time, "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out _)) return "Reservation times must use HH:mm.";
         if (TimeOnly.Parse(settings.WalkInOpeningTime) > TimeOnly.Parse(settings.WalkInLatestTime))
             return "Walk-in opening time must not follow the last seating time.";
+        if (settings.AfternoonOfferEnabled && !settings.AfternoonOfferWebsite && !settings.AfternoonOfferPhone)
+            return "Select at least one booking channel for the offer.";
+        if (settings.AfternoonOfferEnabled && settings.AfternoonOfferPhone && string.IsNullOrWhiteSpace(settings.Phone))
+            return "A restaurant phone number is required for phone offers.";
+        if (string.CompareOrdinal(settings.AfternoonOfferStart, settings.AfternoonOfferEnd) >= 0)
+            return "Offer end time must follow its start time.";
         foreach (var url in new[] { settings.LogoUrl, settings.GoogleReviewUrl, settings.FacebookUrl, settings.InstagramUrl })
         {
             if (string.IsNullOrWhiteSpace(url)) continue;

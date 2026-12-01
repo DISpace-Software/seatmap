@@ -5,6 +5,18 @@ namespace SeatMap.Api.Services.Tenancy;
 // Public content only. Provider credentials and sender identities stay in server configuration.
 public sealed class TenantBrandingSettings
 {
+    // Display campaign only: restaurant staff apply the discount to the bill.
+    // Disabled by default so deploying never publishes an unapproved offer.
+    public bool AfternoonOfferEnabled { get; set; }
+    public bool AfternoonOfferWebsite { get; set; } = true;
+    public bool AfternoonOfferPhone { get; set; } = true;
+    [StringLength(2000)] public string AfternoonOfferTermsBg { get; set; } = "";
+    [StringLength(2000)] public string AfternoonOfferTermsEn { get; set; } = "";
+    [StringLength(2000)] public string AfternoonOfferTermsRu { get; set; } = "";
+    [Range(1, 100)] public int AfternoonOfferPercent { get; set; } = 15;
+    [Required] public string AfternoonOfferStart { get; set; } = "14:00";
+    [Required] public string AfternoonOfferEnd { get; set; } = "17:30";
+
     [Required, StringLength(120)] public string Name { get; set; } = "";
     [StringLength(50)] public string Phone { get; set; } = "";
     [StringLength(180)] public string Email { get; set; } = "";
