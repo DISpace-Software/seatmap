@@ -105,3 +105,11 @@ No claim is made that these future capabilities are present in this preview.
 - Browser inspected Today and Purchasing; full receipt and linked invoice creation
   completed successfully. Reload/hot refresh retained the recorded operations.
 - Payment logic is covered by automated tests; bank delivery is outside this version.
+
+### Task board interaction update
+
+Tasks can be dragged between stages with a mouse. Each card also provides a native stage selector usable with touch or a keyboard. Both routes use `task.stage`; local persistence must succeed before the new stage is rendered. Blocking requests a reason, review/completion require the checklist, and only the demo manager may complete a task. Dropping into the same stage is a no-op. Horizontal board scrolling is assisted near its edges. This implementation changes stage, not rank within a column.
+
+On an initial phone-width visit the task list is selected. Board view remains available. Mobile navigation uses a section selector; forms become single-column and task details occupy the full viewport. These are responsive web changes, not changes to the Flutter guest app.
+
+Verification: 17 domain/repository tests pass, Vite build and ESLint pass. Desktop board rendering inspected in Chrome. The actual pointer-drag check was interrupted by the computer tool reporting `noWindowsAvailable`; physical phone/tablet testing remains outstanding. Do not equate unit tests with device acceptance testing.

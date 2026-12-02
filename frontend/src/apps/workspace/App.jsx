@@ -31,15 +31,15 @@ import {
 } from "./components/Operations.jsx";
 const navigation = [
   ["today", "home", "Сегодня", "Обзор рабочего дня"],
-  ["tasks", "board", "Задачи", "От плана к результату"],
+  ["tasks", "board", "Задачи", "Исполнители, сроки и этапы"],
   ["purchasing", "cart", "Закупки", "От заявки до принятой поставки"],
   ["stock", "box", "Склад", "Остатки и движения продуктов"],
   ["finance", "wallet", "Финансы", "Счета, согласования и учёт оплат"],
   ["team", "team", "Команда", "Люди, смены и передача дел"],
-  ["documents", "doc", "Документы", "Знания и стандарты команды"],
+  ["documents", "doc", "Документы", "Инструкции, файлы и версии"],
   ["equipment", "tool", "Оборудование", "Сервис и заявки на ремонт"],
-  ["events", "calendar", "Мероприятия", "Подготовка без потерянных деталей"],
-  ["reports", "chart", "Отчёты", "Прозрачная история работы"],
+  ["events", "calendar", "Мероприятия", "План, бюджет и задачи"],
+  ["reports", "chart", "Отчёты", "Показатели и история действий"],
 ];
 const staffPages = ["today", "tasks", "team", "documents", "equipment"];
 function download(data, name, type = "application/json") {
@@ -67,7 +67,20 @@ function Workspace({ tenant, setTenant }) {
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState(null);
   const [message, setMessage] = useState(null);
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    try {
+      return localStorage.getItem("seatmap-workspace-theme") !== "light";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("seatmap-workspace-theme", dark ? "dark" : "light");
+    } catch {
+      /* Theme remains usable when browser storage is unavailable. */
+    }
+  }, [dark]);
   const actor = { name: role === "manager" ? "Елена" : "Мартин", role };
   const restaurant = restaurants.find((x) => x.id === tenant);
   useEffect(() => {
@@ -190,13 +203,26 @@ function Workspace({ tenant, setTenant }) {
           </select>
         </div>
         <div className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-        <nav>
+        <label className="mobile-section-select">
+          Раздел
+          <select value={page} onChange={(e) => navigate(e.target.value)}>
+            {navigation
+              .filter(([key]) => role === "manager" || staffPages.includes(key))
+              .map(([key, , label]) => (
+                <option value={key} key={key}>
+                  {label}
+                </option>
+              ))}
+          </select>
+        </label>
+        <nav aria-label="Разделы Workspace">
           {navigation
             .filter(([key]) => role === "manager" || staffPages.includes(key))
             .map(([key, icon, label]) => (
               <button
                 key={key}
                 className={page === key ? "active" : ""}
+                aria-current={page === key ? "page" : undefined}
                 onClick={() => navigate(key)}
               >
                 <Icon name={icon} />
@@ -321,8 +347,7 @@ function Workspace({ tenant, setTenant }) {
           {page === "events" && <Events {...common} />}
           {page === "reports" && <Reports {...common} />}
           <footer className="page-footer">
-            SeatMap Workspace{" "}
-            <span>Создано для людей, которые создают гостеприимство.</span>
+            SeatMap Workspace <span></span>
           </footer>
         </main>
       </div>

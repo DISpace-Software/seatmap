@@ -213,3 +213,54 @@ test("repository prevents stale overwrites and isolates tenant keys", async () =
   assert.equal(load("cofein").revision, 0);
   assert.throws(() => save(changed, 0), /другой вкладке/);
 });
+
+test("blocked task needs a reason and reopening clears the old blocker", () => {
+  const initial = seed("casa");
+  const task = initial.tasks[0];
+  assert.throws(
+    () =>
+      run(initial, "task.stage", {
+        id: task.id,
+        status: "blocked",
+        reason: "  ",
+      }),
+    /причину/,
+  );
+  assert.notEqual(initial.tasks[0].status, "blocked");
+  const blocked = run(initial, "task.stage", {
+    id: task.id,
+    status: "blocked",
+    reason: "Ожидаем подтверждение",
+  });
+  assert.equal(blocked.tasks[0].reason, "Ожидаем подтверждение");
+  const reopened = run(blocked, "task.stage", {
+    id: task.id,
+    status: "progress",
+  });
+  assert.equal(reopened.tasks[0].reason, "");
+  assert.equal(reopened.tasks[0].status, "progress");
+});
+test("task editing persists owner and deadline without replacing checklist or comments", () => {
+  const initial = seed("casa");
+  const task = initial.tasks[0];
+  const payload = {
+    id: task.id,
+    title: "Проверить зал",
+    owner: initial.people[1].name,
+    due: localDate(),
+    priority: "high",
+  };
+  const edited = run(initial, "task.update", payload);
+  assert.equal(edited.tasks[0].owner, payload.owner);
+  assert.equal(edited.tasks[0].title, payload.title);
+  assert.deepEqual(edited.tasks[0].checklist, task.checklist);
+  assert.deepEqual(edited.tasks[0].comments, task.comments);
+  assert.throws(
+    () => run(initial, "task.update", payload, staff),
+    /управляющему/,
+  );
+  assert.throws(
+    () => run(initial, "task.stage", { id: task.id, status: "unknown" }),
+    /Неизвестный/,
+  );
+});

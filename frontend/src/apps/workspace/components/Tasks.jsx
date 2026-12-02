@@ -11,10 +11,10 @@ import {
 } from "./ui.jsx";
 import { stages } from "../domain/workspace.js";
 import { localDate } from "../data/seed.js";
-export function TaskCard({ task, onClick }) {
+export function TaskCard({ task, onClick, dragProps = {} }) {
   const late = task.due < localDate() && task.status !== "done";
   return (
-    <button className="task-card" onClick={onClick}>
+    <button className="task-card" onClick={onClick} {...dragProps}>
       <div className="row between">
         <span
           className={`category ${task.department === "Кухня" ? "orange" : "purple"}`}
@@ -56,9 +56,47 @@ export function TaskCard({ task, onClick }) {
     </button>
   );
 }
-export function Tasks({ state, actor, open, query }) {
+export function Tasks({ state, actor, open, query, dispatch }) {
   const [department, setDepartment] = useState("Все отделы");
-  const [view, setView] = useState("board");
+  const [view, setView] = useState(() =>
+    window.matchMedia("(max-width: 760px)").matches ? "list" : "board",
+  );
+  const [dragged, setDragged] = useState(null);
+  const [over, setOver] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [reason, setReason] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const move = (task, status) => {
+    if (!task || task.status === status) return;
+    if (status === "blocked") {
+      setPending(task);
+      setReason("");
+      return;
+    }
+    if (dispatch("task.stage", { id: task.id, status })) {
+      setAnnouncement(`${task.title}: ${stages[status]}`);
+    }
+  };
+  const stageControl = (task) => (
+    <label className="task-stage-control">
+      <span>Этап</span>
+      <select
+        aria-label={`Этап задачи: ${task.title}`}
+        value={task.status}
+        onChange={(e) => move(task, e.target.value)}
+      >
+        {Object.entries(stages).map(([key, title]) => (
+          <option
+            key={key}
+            value={key}
+            disabled={key === "done" && actor.role !== "manager"}
+          >
+            {title}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   const list = state.tasks.filter(
     (t) =>
       (actor.role === "manager" || t.owner === actor.name) &&
@@ -67,15 +105,51 @@ export function Tasks({ state, actor, open, query }) {
   );
   return (
     <>
+      <div className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </div>
+      {pending && (
+        <Section title={`Заблокировать: ${pending.title}`}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (
+                dispatch("task.stage", {
+                  id: pending.id,
+                  status: "blocked",
+                  reason,
+                })
+              ) {
+                setAnnouncement("Задача заблокирована");
+                setPending(null);
+              }
+            }}
+          >
+            <Field
+              label="Что мешает выполнению?"
+              required
+              autoFocus
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <div className="row">
+              <Button type="submit">Подтвердить</Button>
+              <Button onClick={() => setPending(null)}>Отмена</Button>
+            </div>
+          </form>
+        </Section>
+      )}
       <div className="toolbar">
         <div className="segmented">
           <button
+            aria-pressed={view === "board"}
             className={view === "board" ? "active" : ""}
             onClick={() => setView("board")}
           >
             Доска
           </button>
           <button
+            aria-pressed={view === "list"}
             className={view === "list" ? "active" : ""}
             onClick={() => setView("list")}
           >
@@ -100,10 +174,45 @@ export function Tasks({ state, actor, open, query }) {
           </Button>
         )}
       </div>
+      <p className="hint">
+        Откройте карточку, чтобы изменить задачу. Для смены этапа перетащите
+        карточку или выберите этап под ней.
+      </p>
       {view === "board" ? (
-        <div className="kanban">
+        <div
+          className="kanban"
+          aria-label="Доска задач"
+          onDragOver={(e) => {
+            if (!dragged) return;
+            const box = e.currentTarget.getBoundingClientRect();
+            if (e.clientX > box.right - 60) e.currentTarget.scrollLeft += 20;
+            else if (e.clientX < box.left + 60)
+              e.currentTarget.scrollLeft -= 20;
+          }}
+        >
           {Object.entries(stages).map(([key, title]) => (
-            <section className={`kanban-column ${key}`} key={key}>
+            <section
+              className={`kanban-column ${key} ${over === key ? "drop-target" : ""}`}
+              key={key}
+              onDragOver={(e) => {
+                if (!dragged) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setOver(key);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                move(
+                  list.find((t) => t.id === dragged),
+                  key,
+                );
+                setDragged(null);
+                setOver(null);
+              }}
+            >
               <h2>
                 <i />
                 {title}
@@ -112,14 +221,33 @@ export function Tasks({ state, actor, open, query }) {
               {list
                 .filter((x) => x.status === key)
                 .map((t) => (
-                  <TaskCard
+                  <div
                     key={t.id}
-                    task={t}
-                    onClick={() => open("task", t.id)}
-                  />
+                    className={`board-task ${dragged === t.id ? "dragging" : ""}`}
+                  >
+                    <TaskCard
+                      task={t}
+                      onClick={() => open("task", t.id)}
+                      dragProps={{
+                        draggable: true,
+                        onDragStart: (e) => {
+                          setDragged(t.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", t.id);
+                        },
+                        onDragEnd: () => {
+                          setDragged(null);
+                          setOver(null);
+                        },
+                      }}
+                    />
+                    {stageControl(t)}
+                  </div>
                 ))}
               {!list.some((x) => x.status === key) && (
-                <div className="column-empty">Нет задач</div>
+                <div className="column-empty">
+                  {dragged ? "Отпустите карточку здесь" : "Нет задач"}
+                </div>
               )}
             </section>
           ))}
@@ -128,21 +256,20 @@ export function Tasks({ state, actor, open, query }) {
         <Section title="Все задачи">
           {list.length ? (
             list.map((t) => (
-              <button
-                className="list-row"
-                key={t.id}
-                onClick={() => open("task", t.id)}
-              >
-                <Avatar name={t.owner} />
-                <div className="grow">
-                  <strong>{t.title}</strong>
-                  <small>
-                    {t.owner} · {t.department} · {t.due}
-                  </small>
-                </div>
-                <Badge>{stages[t.status]}</Badge>
-                <Icon name="chevron" />
-              </button>
+              <div key={t.id} className="task-list-item">
+                <button className="list-row" onClick={() => open("task", t.id)}>
+                  <Avatar name={t.owner} />
+                  <div className="grow">
+                    <strong>{t.title}</strong>
+                    <small>
+                      {t.owner} · {t.department} · {t.due}
+                    </small>
+                  </div>
+                  <Badge>{stages[t.status]}</Badge>
+                  <Icon name="chevron" />
+                </button>
+                {stageControl(t)}
+              </div>
             ))
           ) : (
             <Empty />

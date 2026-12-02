@@ -27,13 +27,11 @@ export function Today({ state, actor, open, navigate }) {
     <>
       <div className="welcome">
         <div>
-          <span className="eyebrow">РАБОЧИЙ ДЕНЬ ПОД КОНТРОЛЕМ</span>
+          <span className="eyebrow">ОБЗОР СМЕНЫ</span>
           <h2>
-            {actor.role === "manager" ? "Большие планы." : "Хорошая смена."}
+            {actor.role === "manager" ? "Работа ресторана" : "Мои задачи"}
             <br />
-            <em>
-              {actor.role === "manager" ? "Спокойная смена." : "Всё под рукой."}
-            </em>
+            <em>{actor.role === "manager" ? "Сегодня" : "На сегодня"}</em>
           </h2>
           <p>
             {actor.name}, сегодня{" "}
@@ -42,34 +40,11 @@ export function Today({ state, actor, open, navigate }) {
               ? ` и ${deliveries.length} ожидаемых поставок`
               : ""}
             .<br />
-            Начнём с самого важного.
+            Задачи, поставки и ответственные.
           </p>
           <Button variant="dark" icon="arrow" onClick={() => navigate("tasks")}>
             Открыть задачи
           </Button>
-        </div>
-        <div className="welcome-art" aria-hidden="true">
-          <div className="orbit o1" />
-          <div className="orbit o2" />
-          <div className="art-card">
-            <span>МОЯ СМЕНА</span>
-            <strong>Всё складывается</strong>
-            <div>
-              <i />
-              Команда на месте
-            </div>
-            <div>
-              <i />
-              План на день готов
-            </div>
-            <div>
-              <i className="pending" />
-              Последние приготовления
-            </div>
-          </div>
-          <span className="floating-check">
-            <Icon name="check" size={30} />
-          </span>
         </div>
       </div>
       <div className="metrics">
