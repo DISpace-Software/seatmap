@@ -1,3 +1,4 @@
+import { Timekeeping } from "./components/Timekeeping.jsx";
 import { Schedule } from "./components/Schedule.jsx";
 import React, { useEffect, useState } from "react";
 import { execute, orderTotal } from "./domain/workspace.js";
@@ -37,6 +38,12 @@ const navigation = [
   ["stock", "box", "Склад", "Остатки и движения продуктов"],
   ["finance", "wallet", "Финансы", "Счета, согласования и учёт оплат"],
   ["schedule", "calendar", "График", "Смены, доступность и нагрузка"],
+  [
+    "timekeeping",
+    "wallet",
+    "Часы и начисления",
+    "Фактическая работа и расчёт за месяц",
+  ],
   ["team", "team", "Команда", "Люди, смены и передача дел"],
   ["documents", "doc", "Документы", "Инструкции, файлы и версии"],
   ["equipment", "tool", "Оборудование", "Сервис и заявки на ремонт"],
@@ -47,6 +54,7 @@ const staffPages = [
   "today",
   "tasks",
   "schedule",
+  "timekeeping",
   "team",
   "documents",
   "equipment",
@@ -91,7 +99,11 @@ function Workspace({ tenant, setTenant }) {
       /* Theme remains usable when browser storage is unavailable. */
     }
   }, [dark]);
-  const actor = { name: role === "manager" ? "Елена" : "Мартин", role };
+  const actor = {
+    name: ["manager", "owner"].includes(role) ? "Елена" : "Мартин",
+    role: role === "owner" ? "manager" : role,
+    isOwner: role === "owner",
+  };
   const restaurant = restaurants.find((x) => x.id === tenant);
   useEffect(() => {
     document.title = `${restaurant.name} · SeatMap Workspace`;
@@ -239,7 +251,11 @@ function Workspace({ tenant, setTenant }) {
           Раздел
           <select value={page} onChange={(e) => navigate(e.target.value)}>
             {navigation
-              .filter(([key]) => role === "manager" || staffPages.includes(key))
+              .filter(
+                ([key]) =>
+                  ["manager", "owner"].includes(role) ||
+                  staffPages.includes(key),
+              )
               .map(([key, , label]) => (
                 <option value={key} key={key}>
                   {label}
@@ -249,7 +265,10 @@ function Workspace({ tenant, setTenant }) {
         </label>
         <nav aria-label="Разделы Workspace">
           {navigation
-            .filter(([key]) => role === "manager" || staffPages.includes(key))
+            .filter(
+              ([key]) =>
+                ["manager", "owner"].includes(role) || staffPages.includes(key),
+            )
             .map(([key, icon, label]) => (
               <button
                 key={key}
@@ -292,6 +311,7 @@ function Workspace({ tenant, setTenant }) {
                   if (navigate("today")) setRole(e.target.value);
                 }}
               >
+                <option value="owner">Владелец · демо</option>
                 <option value="manager">Управляющий · демо</option>
                 <option value="staff">Сотрудник · демо</option>
                 <option value="chef">Шеф-повар · демо</option>
@@ -354,15 +374,16 @@ function Workspace({ tenant, setTenant }) {
               </h1>
               <p>{current[3]}</p>
             </div>
-            {role === "manager" && page !== "schedule" && (
-              <Button
-                variant="primary"
-                icon="plus"
-                onClick={() => open(primary[page]?.[1] || "newTask")}
-              >
-                {primary[page]?.[0] || "Создать задачу"}
-              </Button>
-            )}
+            {["manager", "owner"].includes(role) &&
+              !["schedule", "timekeeping"].includes(page) && (
+                <Button
+                  variant="primary"
+                  icon="plus"
+                  onClick={() => open(primary[page]?.[1] || "newTask")}
+                >
+                  {primary[page]?.[0] || "Создать задачу"}
+                </Button>
+              )}
           </div>
           <div className="demo-banner">
             <span className="live-dot" /> Демоданные · изменения сохраняются в
@@ -374,6 +395,7 @@ function Workspace({ tenant, setTenant }) {
           {page === "stock" && <Stock {...common} />}
           {page === "finance" && <Finance {...common} />}
           {page === "team" && <Team {...common} />}
+          {page === "timekeeping" && <Timekeeping {...common} />}
           {page === "schedule" && <Schedule {...common} />}
           {page === "documents" && <Documents {...common} />}
           {page === "equipment" && <Equipment {...common} />}
@@ -733,7 +755,9 @@ function Workspace({ tenant, setTenant }) {
             <div className="mobile-all-sections">
               {navigation
                 .filter(
-                  ([key]) => role === "manager" || staffPages.includes(key),
+                  ([key]) =>
+                    ["manager", "owner"].includes(role) ||
+                    staffPages.includes(key),
                 )
                 .map(([key, icon, label]) => (
                   <button

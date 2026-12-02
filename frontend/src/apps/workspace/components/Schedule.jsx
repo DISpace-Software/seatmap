@@ -12,6 +12,8 @@ import {
 } from "../domain/schedule.js";
 const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 export function Schedule(props) {
+  const [view, setView] = useState("month");
+  const [selectedDate, setSelectedDate] = useState(localDate());
   const [week, setWeek] = useState(monday(localDate()));
   const [dirty, setDirty] = useState(false);
   const changeWeek = (next) => {
@@ -25,97 +27,162 @@ export function Schedule(props) {
   );
   return (
     <>
-      <div className="schedule-navigation">
-        <div className="week-switcher" role="group" aria-label="Выбор недели">
+      <div
+        className="segmented calendar-view-toggle"
+        aria-label="Вид календаря"
+      >
+        {[
+          ["month", "Месяц"],
+          ["week", "Неделя"],
+          ["day", "День"],
+        ].map(([key, label]) => (
           <button
-            className="week-arrow"
-            aria-label="Предыдущая неделя"
-            onClick={() => changeWeek(addDays(week, -7))}
+            key={key}
+            aria-pressed={view === key}
+            className={view === key ? "active" : ""}
+            onClick={() => {
+              if (
+                !dirty ||
+                window.confirm("Отменить неопубликованный черновик?")
+              ) {
+                setDirty(false);
+                props.setScheduleDirty(false);
+                setView(key);
+              }
+            }}
           >
-            ‹
+            {label}
           </button>
-          <details className="week-picker">
-            <summary>
-              <span className="week-caption">
-                {week === monday(localDate()) ? "Эта неделя" : "Неделя"}
-              </span>
-              <strong>
-                {new Date(`${week}T12:00:00`).toLocaleDateString("ru-RU", {
-                  day: "numeric",
-                  month: "short",
-                })}{" "}
-                —{" "}
-                {new Date(`${addDays(week, 6)}T12:00:00`).toLocaleDateString(
-                  "ru-RU",
-                  { day: "numeric", month: "short", year: "numeric" },
-                )}
-              </strong>
-              <span className="week-picker-hint">Выбрать дату</span>
-            </summary>
-            <div className="week-popover">
-              <label>
-                Перейти к дате
-                <input
-                  aria-label="Перейти к дате"
-                  type="date"
-                  value={week}
-                  onChange={(e) => {
-                    if (e.target.value) changeWeek(monday(e.target.value));
-                  }}
-                />
-              </label>
-            </div>
-          </details>
-          <button
-            className="week-arrow"
-            aria-label="Следующая неделя"
-            onClick={() => changeWeek(addDays(week, 7))}
-          >
-            ›
-          </button>
-        </div>
-        <button
-          className="week-today"
-          disabled={week === monday(localDate())}
-          onClick={() => changeWeek(monday(localDate()))}
-        >
-          Текущая неделя
-        </button>
-        {props.actor.role === "manager" && (
-          <div
-            className="department-tabs"
-            role="group"
-            aria-label="Отдел графика"
-          >
-            {["Зал", "Кухня", "Бар"].map((name) => (
-              <button
-                key={name}
-                aria-pressed={department === name}
-                className={department === name ? "active" : ""}
-                onClick={() => {
-                  if (
-                    department !== name &&
-                    (!dirty ||
-                      window.confirm("Отменить неопубликованный черновик?"))
-                  ) {
-                    setDirty(false);
-                    setDepartment(name);
-                  }
-                }}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
+        ))}
       </div>
-      <WeekSchedule
-        key={`${week}-${department}-${props.actor.role}`}
-        {...props}
-        setDirty={setDirty}
-        week={week}
-        department={department}
-      />
+      {view === "month" && props.actor.role === "manager" && (
+        <div className="department-tabs month-departments">
+          {["Зал", "Кухня", "Бар"].map((name) => (
+            <button
+              key={name}
+              className={department === name ? "active" : ""}
+              aria-pressed={department === name}
+              onClick={() => setDepartment(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      {view === "month" ? (
+        <MonthCalendar
+          {...props}
+          department={department}
+          onSelect={(date) => {
+            setSelectedDate(date);
+            setWeek(monday(date));
+            setView("day");
+          }}
+        />
+      ) : (
+        <>
+          <div className="schedule-navigation">
+            <div
+              className="week-switcher"
+              role="group"
+              aria-label="Выбор недели"
+            >
+              <button
+                className="week-arrow"
+                aria-label="Предыдущая неделя"
+                onClick={() => changeWeek(addDays(week, -7))}
+              >
+                ‹
+              </button>
+              <details className="week-picker">
+                <summary>
+                  <span className="week-caption">
+                    {week === monday(localDate()) ? "Эта неделя" : "Неделя"}
+                  </span>
+                  <strong>
+                    {new Date(`${week}T12:00:00`).toLocaleDateString("ru-RU", {
+                      day: "numeric",
+                      month: "short",
+                    })}{" "}
+                    —{" "}
+                    {new Date(
+                      `${addDays(week, 6)}T12:00:00`,
+                    ).toLocaleDateString("ru-RU", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </strong>
+                  <span className="week-picker-hint">Выбрать дату</span>
+                </summary>
+                <div className="week-popover">
+                  <label>
+                    Перейти к дате
+                    <input
+                      aria-label="Перейти к дате"
+                      type="date"
+                      value={week}
+                      onChange={(e) => {
+                        if (e.target.value) changeWeek(monday(e.target.value));
+                      }}
+                    />
+                  </label>
+                </div>
+              </details>
+              <button
+                className="week-arrow"
+                aria-label="Следующая неделя"
+                onClick={() => changeWeek(addDays(week, 7))}
+              >
+                ›
+              </button>
+            </div>
+            <button
+              className="week-today"
+              disabled={week === monday(localDate())}
+              onClick={() => changeWeek(monday(localDate()))}
+            >
+              Текущая неделя
+            </button>
+            {props.actor.role === "manager" && (
+              <div
+                className="department-tabs"
+                role="group"
+                aria-label="Отдел графика"
+              >
+                {["Зал", "Кухня", "Бар"].map((name) => (
+                  <button
+                    key={name}
+                    aria-pressed={department === name}
+                    className={department === name ? "active" : ""}
+                    onClick={() => {
+                      if (
+                        department !== name &&
+                        (!dirty ||
+                          window.confirm("Отменить неопубликованный черновик?"))
+                      ) {
+                        setDirty(false);
+                        setDepartment(name);
+                      }
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <WeekSchedule
+            key={`${week}-${department}-${props.actor.role}`}
+            {...props}
+            setDirty={setDirty}
+            view={view}
+            selectedDate={selectedDate}
+            week={week}
+            department={department}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -127,6 +194,8 @@ function WeekSchedule({
   department,
   setDirty,
   setScheduleDirty,
+  view,
+  selectedDate,
 }) {
   const planning = canPlan(actor);
   const [draft, setDraft] = useState(null);
@@ -154,7 +223,11 @@ function WeekSchedule({
     [days, setDays] = useState([0, 1, 2, 3, 4]);
   const [edit, setEdit] = useState(null);
   const [selectedDay, setSelectedDay] = useState(
-    monday(localDate()) === week ? localDate() : week,
+    selectedDate && monday(selectedDate) === week
+      ? selectedDate
+      : monday(localDate()) === week
+        ? localDate()
+        : week,
   );
   const all = state.schedule || [],
     unavailable = state.unavailable || [];
@@ -445,7 +518,11 @@ function WeekSchedule({
           </form>
         </Section>
       )}
-      <div className="mobile-week-strip" role="group" aria-label="Дни недели">
+      <div
+        className={`mobile-week-strip ${view === "day" ? "show-day-strip" : ""}`}
+        role="group"
+        aria-label="Дни недели"
+      >
         {dates.map((date, i) => (
           <button
             key={date}
@@ -464,7 +541,74 @@ function WeekSchedule({
           </button>
         ))}
       </div>
-      <div className="schedule-calendar">
+      {planning && view === "week" && (
+        <div className="table-wrap employee-week">
+          <table>
+            <thead>
+              <tr>
+                <th>Сотрудник</th>
+                {dates.map((date, i) => (
+                  <th key={date}>
+                    {weekdays[i]} · {date.slice(8)}
+                  </th>
+                ))}
+                <th>Часы</th>
+              </tr>
+            </thead>
+            <tbody>
+              {people.map((person) => (
+                <tr key={person.id}>
+                  <td>
+                    <strong>{person.name}</strong>
+                  </td>
+                  {dates.map((date) => (
+                    <td key={date}>
+                      {displayed
+                        .filter(
+                          (s) => s.person === person.id && s.date === date,
+                        )
+                        .map((shift) => (
+                          <button
+                            className="schedule-shift"
+                            key={shift.id}
+                            onClick={() => setEdit({ ...shift })}
+                          >
+                            {shift.start}–{shift.end}
+                          </button>
+                        ))}
+                      <button
+                        className="text-button"
+                        aria-label={`Добавить смену: ${person.name}, ${date}`}
+                        onClick={() =>
+                          setEdit({
+                            id: crypto.randomUUID(),
+                            person: person.id,
+                            department,
+                            date,
+                            start,
+                            end,
+                          })
+                        }
+                      >
+                        + Смена
+                      </button>
+                    </td>
+                  ))}
+                  <td>
+                    {displayed
+                      .filter((s) => s.person === person.id)
+                      .reduce((n, s) => n + hours(s), 0)}{" "}
+                    ч
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div
+        className={`schedule-calendar ${planning && view === "week" ? "has-employee-grid" : ""} ${view === "day" ? "calendar-day-only" : ""}`}
+      >
         {dates.map((date, i) => (
           <section
             className={`schedule-day ${date === localDate() ? "is-today" : ""} ${selectedDay === date ? "selected-day" : ""}`}
@@ -566,6 +710,88 @@ function WeekSchedule({
           </div>
         ))}
       </Section>
+    </>
+  );
+}
+
+function MonthCalendar({ state, actor, onSelect, department }) {
+  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const first = `${month}-01`,
+    start = monday(first);
+  const move = (offset) => {
+    const date = new Date(`${first}T12:00:00`);
+    date.setMonth(date.getMonth() + offset);
+    setMonth(
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
+    );
+  };
+  const shifts = (state.schedule || []).filter(
+    (s) =>
+      (actor.role === "manager" && s.department === department) ||
+      (actor.role === "chef"
+        ? s.department === "Кухня"
+        : state.people.find((p) => p.id === s.person)?.name === actor.name),
+  );
+  return (
+    <>
+      <div className="month-heading">
+        <button
+          className="week-arrow"
+          aria-label="Предыдущий месяц"
+          onClick={() => move(-1)}
+        >
+          ‹
+        </button>
+        <h2>
+          {new Date(`${first}T12:00:00`).toLocaleDateString("ru-RU", {
+            month: "long",
+            year: "numeric",
+          })}
+        </h2>
+        <button
+          className="week-arrow"
+          aria-label="Следующий месяц"
+          onClick={() => move(1)}
+        >
+          ›
+        </button>
+      </div>
+      <p className="hint">
+        Нажмите на дату, чтобы открыть смены. Здесь показан опубликованный
+        график.
+      </p>
+      <div className="month-grid">
+        {weekdays.map((d) => (
+          <div className="month-weekday" key={d}>
+            {d}
+          </div>
+        ))}
+        {Array.from({ length: 42 }, (_, i) => addDays(start, i)).map((date) => {
+          const list = shifts.filter((s) => s.date === date);
+          return (
+            <button
+              key={date}
+              className={`month-cell ${date.startsWith(month) ? "" : "outside-month"} ${date === localDate() ? "today" : ""}`}
+              aria-label={`${date}, смен: ${list.length}`}
+              onClick={() => onSelect(date)}
+            >
+              <strong>{Number(date.slice(8))}</strong>
+              <div className="month-shifts">
+                {list.slice(0, 2).map((s) => (
+                  <span key={s.id}>
+                    {s.start} ·{" "}
+                    {state.people.find((p) => p.id === s.person)?.name}
+                  </span>
+                ))}
+                {list.length > 2 && <small>Ещё {list.length - 2}</small>}
+              </div>
+              {!!list.length && (
+                <span className="month-count">{list.length} смен</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </>
   );
 }

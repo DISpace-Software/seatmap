@@ -1,3 +1,4 @@
+import { applyTimeCommand } from "./timekeeping.js";
 import { validateShift, inScope, policy, monday, addDays } from "./schedule.js";
 export const stages = {
   new: "Новая",
@@ -30,7 +31,7 @@ const cents = (n) => Math.round(Number(n) * 100) / 100;
 /** Pure commands are the demo's single mutation boundary. Stock, payments and tasks
  * cannot be changed through generic object patches. Production must enforce these
  * same invariants server-side with authenticated tenant/actor and transactions. */
-export function execute(state, command, actor) {
+export function execute(state, command, actor, now = new Date().toISOString()) {
   const s = structuredClone(state);
   const p = command.payload || {};
   const manager = actor.role === "manager";
@@ -47,6 +48,15 @@ export function execute(state, command, actor) {
   };
   let message = "";
   switch (command.type) {
+    case "rate.set":
+    case "time.start":
+    case "time.break":
+    case "time.resume":
+    case "time.stop":
+    case "time.correct":
+    case "time.approve":
+      message = applyTimeCommand(s, command.type, p, actor, now);
+      break;
     case "task.update": {
       manage();
       const t = task();
@@ -476,7 +486,10 @@ export function execute(state, command, actor) {
         checked.push({ ...shift, published: true });
       }
       s.schedule = checked;
-      s.schedulePolicies = {...(s.schedulePolicies || {}), [p.department]: {...limits}};
+      s.schedulePolicies = {
+        ...(s.schedulePolicies || {}),
+        [p.department]: { ...limits },
+      };
       message = `Опубликован график: ${p.department}, неделя ${p.week}`;
       break;
     }
@@ -486,7 +499,10 @@ export function execute(state, command, actor) {
         person && (manager || person.name === actor.name),
         "Можно менять только свою доступность",
       );
-      requireValue(/^\d{4}-\d{2}-\d{2}$/.test(p.date) && addDays(p.date, 0) === p.date, "Укажите дату");
+      requireValue(
+        /^\d{4}-\d{2}-\d{2}$/.test(p.date) && addDays(p.date, 0) === p.date,
+        "Укажите дату",
+      );
       requireValue(
         !(s.schedule || []).some(
           (x) => x.person === p.person && x.date === p.date,
