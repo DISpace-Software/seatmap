@@ -1,0 +1,710 @@
+import React, { useEffect, useState } from "react";
+import { execute, orderTotal } from "./domain/workspace.js";
+import { load, save, reset } from "./data/repository.js";
+import { restaurants, localDate } from "./data/seed.js";
+import {
+  Icon,
+  Button,
+  Badge,
+  Drawer,
+  Field,
+  Form,
+  Section,
+} from "./components/ui.jsx";
+import { Tasks, TaskDetail, NewTask } from "./components/Tasks.jsx";
+import {
+  Purchasing,
+  NewOrder,
+  OrderDetail,
+  Finance,
+  InvoiceDetail,
+} from "./components/Purchasing.jsx";
+import {
+  Today,
+  Stock,
+  Team,
+  Documents,
+  DocumentForm,
+  Equipment,
+  Events,
+  Reports,
+} from "./components/Operations.jsx";
+const navigation = [
+  ["today", "home", "Сегодня", "Обзор рабочего дня"],
+  ["tasks", "board", "Задачи", "От плана к результату"],
+  ["purchasing", "cart", "Закупки", "От заявки до принятой поставки"],
+  ["stock", "box", "Склад", "Остатки и движения продуктов"],
+  ["finance", "wallet", "Финансы", "Счета, согласования и учёт оплат"],
+  ["team", "team", "Команда", "Люди, смены и передача дел"],
+  ["documents", "doc", "Документы", "Знания и стандарты команды"],
+  ["equipment", "tool", "Оборудование", "Сервис и заявки на ремонт"],
+  ["events", "calendar", "Мероприятия", "Подготовка без потерянных деталей"],
+  ["reports", "chart", "Отчёты", "Прозрачная история работы"],
+];
+const staffPages = ["today", "tasks", "team", "documents", "equipment"];
+function download(data, name, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export default function App() {
+  const [tenant, setTenant] = useState("casa");
+  return <Workspace key={tenant} tenant={tenant} setTenant={setTenant} />;
+}
+function Workspace({ tenant, setTenant }) {
+  const [state, setState] = useState(() => {
+    try {
+      return load(tenant);
+    } catch {
+      return null;
+    }
+  });
+  const [page, setPage] = useState("today");
+  const [role, setRole] = useState("manager");
+  const [query, setQuery] = useState("");
+  const [drawer, setDrawer] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [dark, setDark] = useState(false);
+  const actor = { name: role === "manager" ? "Елена" : "Мартин", role };
+  const restaurant = restaurants.find((x) => x.id === tenant);
+  useEffect(() => {
+    document.title = `${restaurant.name} · SeatMap Workspace`;
+  }, [restaurant.name]);
+  useEffect(() => {
+    if (!message) return;
+    const timeout = setTimeout(() => setMessage(null), 6000);
+    return () => clearTimeout(timeout);
+  }, [message]);
+  function dispatch(type, payload) {
+    try {
+      const next = execute(state, { type, payload }, actor);
+      save(next, state.revision);
+      setState(next);
+      setMessage({ text: next.activity[0].text });
+      return true;
+    } catch (error) {
+      setMessage({ error: true, text: error.message });
+      return false;
+    }
+  }
+  const open = (type, id = null, defaults = {}) =>
+    setDrawer({ type, id, defaults });
+  const close = () => setDrawer(null);
+  const navigate = (key) => {
+    setPage(key);
+    setQuery("");
+    close();
+  };
+  if (!state)
+    return (
+      <main className="recovery">
+        <h1>Не удалось прочитать локальные данные</h1>
+        <p>Демонстрационные данные повреждены. Production не затронут.</p>
+        <Button
+          onClick={() =>
+            download(
+              localStorage.getItem(`seatmap.workspace.preview.v1.${tenant}`) ||
+                "",
+              `${tenant}-recovery.txt`,
+              "text/plain",
+            )
+          }
+        >
+          Скачать исходные данные
+        </Button>
+        <Button
+          onClick={() => {
+            if (
+              window.confirm("Сбросить локальные демоданные этого ресторана?")
+            )
+              setState(reset(tenant));
+          }}
+        >
+          Сбросить демо
+        </Button>
+      </main>
+    );
+  const current = navigation.find((x) => x[0] === page);
+  const common = { state, actor, open, dispatch, query, navigate };
+  const titles = {
+    task: "Карточка задачи",
+    newTask: "Новая задача",
+    newOrder: "Заявка на закупку",
+    order: "Заказ поставщику",
+    invoice: "Счёт и платежи",
+    newInvoice: "Новый счёт",
+    handover: "Передача смены",
+    shift: "Расписание сотрудника",
+    writeoff: "Списание продуктов",
+    document: "Документ",
+    newDocument: "Добавить документ",
+    version: "Новая версия документа",
+    issue: "Заявка на ремонт",
+    newEvent: "Новое мероприятие",
+    template: "Чек-листы смены",
+    settings: "О локальной версии",
+  };
+  const task = state.tasks.find((x) => x.id === drawer?.id);
+  const order = state.orders.find((x) => x.id === drawer?.id);
+  const invoice = state.invoices.find((x) => x.id === drawer?.id);
+  const doc = state.documents.find((x) => x.id === drawer?.id);
+  const primary = {
+    tasks: ["Новая задача", "newTask"],
+    purchasing: ["Новая закупка", "newOrder"],
+    documents: ["Добавить документ", "newDocument"],
+    events: ["Новое мероприятие", "newEvent"],
+  };
+  return (
+    <div className={`workspace ${dark ? "dark" : ""}`}>
+      <aside className="sidebar">
+        <a
+          href="#today"
+          className="brand"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("today");
+          }}
+        >
+          <span className="brand-symbol">
+            s<span>↗</span>
+          </span>
+          <div>
+            seatmap<span>WORKSPACE</span>
+          </div>
+        </a>
+        <div className="restaurant-select">
+          <div className="restaurant-avatar">{restaurant.initials}</div>
+          <select
+            aria-label="Ресторан"
+            value={tenant}
+            onChange={(e) => setTenant(e.target.value)}
+          >
+            {restaurants.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <nav>
+          {navigation
+            .filter(([key]) => role === "manager" || staffPages.includes(key))
+            .map(([key, icon, label]) => (
+              <button
+                key={key}
+                className={page === key ? "active" : ""}
+                onClick={() => navigate(key)}
+              >
+                <Icon name={icon} />
+                <span>{label}</span>
+                {key === "tasks" && (
+                  <b>
+                    {
+                      state.tasks.filter(
+                        (t) =>
+                          t.status !== "done" &&
+                          (role === "manager" || t.owner === actor.name),
+                      ).length
+                    }
+                  </b>
+                )}
+              </button>
+            ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="demo-chip">
+            <span /> Локальная демоверсия
+          </div>
+          <button onClick={() => open("settings")}>
+            <Icon name="settings" />
+            Данные и возможности
+          </button>
+          <div className="profile">
+            <span className="profile-avatar">{actor.name[0]}</span>
+            <div>
+              <strong>{actor.name}</strong>
+              <select
+                aria-label="Демонстрационная роль"
+                value={role}
+                onChange={(e) => {
+                  setRole(e.target.value);
+                  navigate("today");
+                }}
+              >
+                <option value="manager">Управляющий · демо</option>
+                <option value="staff">Сотрудник · демо</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <div className="main-shell">
+        <header className="topbar">
+          <div className="breadcrumb">
+            Workspace <Icon name="chevron" size={14} />
+            <strong>{current[2]}</strong>
+          </div>
+          <div className="top-actions">
+            {["tasks", "purchasing", "stock", "finance", "documents"].includes(
+              page,
+            ) && (
+              <label className="search">
+                <Icon name="search" size={18} />
+                <input
+                  aria-label="Поиск в текущем разделе"
+                  placeholder="Поиск в разделе…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+            )}
+            <button
+              className="icon-button"
+              aria-label="Переключить тему"
+              onClick={() => setDark(!dark)}
+            >
+              <Icon name="sun" />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Открыть задачи на проверке"
+              onClick={() => navigate("tasks")}
+            >
+              <Icon name="bell" />
+              <i className="notification-dot" />
+            </button>
+          </div>
+        </header>
+        <main>
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">
+                {new Date().toLocaleDateString("ru-RU", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })}
+              </div>
+              <h1>
+                {page === "today" && role === "staff"
+                  ? "Моя смена"
+                  : current[2]}
+              </h1>
+              <p>{current[3]}</p>
+            </div>
+            {role === "manager" && (
+              <Button
+                variant="primary"
+                icon="plus"
+                onClick={() => open(primary[page]?.[1] || "newTask")}
+              >
+                {primary[page]?.[0] || "Создать задачу"}
+              </Button>
+            )}
+          </div>
+          <div className="demo-banner">
+            <span className="live-dot" /> Демоданные · изменения сохраняются в
+            этом браузере<span>Без подключения к production</span>
+          </div>
+          {page === "today" && <Today {...common} />}
+          {page === "tasks" && <Tasks {...common} />}
+          {page === "purchasing" && <Purchasing {...common} />}
+          {page === "stock" && <Stock {...common} />}
+          {page === "finance" && <Finance {...common} />}
+          {page === "team" && <Team {...common} />}
+          {page === "documents" && <Documents {...common} />}
+          {page === "equipment" && <Equipment {...common} />}
+          {page === "events" && <Events {...common} />}
+          {page === "reports" && <Reports {...common} />}
+          <footer className="page-footer">
+            SeatMap Workspace{" "}
+            <span>Создано для людей, которые создают гостеприимство.</span>
+          </footer>
+        </main>
+      </div>
+      {message && (
+        <div
+          className={`toast ${message.error ? "error" : ""}`}
+          role={message.error ? "alert" : "status"}
+        >
+          <Icon name={message.error ? "close" : "check"} />
+          {message.text}
+          <button
+            aria-label="Скрыть уведомление"
+            onClick={() => setMessage(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {drawer && (
+        <Drawer
+          title={
+            drawer.type === "task"
+              ? task?.title
+              : drawer.type === "order"
+                ? order?.number
+                : drawer.type === "invoice"
+                  ? invoice?.number
+                  : drawer.type === "document"
+                    ? doc?.name
+                    : titles[drawer.type]
+          }
+          onClose={close}
+        >
+          {message && (
+            <div
+              className={message.error ? "notice error" : "notice"}
+              role={message.error ? "alert" : "status"}
+            >
+              {message.text}
+            </div>
+          )}
+          {drawer.type === "newTask" && (
+            <NewTask state={state} dispatch={dispatch} close={close} />
+          )}
+          {drawer.type === "task" && task && (
+            <TaskDetail
+              task={task}
+              actor={actor}
+              dispatch={dispatch}
+              people={state.people}
+            />
+          )}
+          {drawer.type === "newOrder" && (
+            <NewOrder
+              state={state}
+              dispatch={dispatch}
+              close={close}
+              defaults={drawer.defaults}
+            />
+          )}
+          {drawer.type === "order" && order && (
+            <OrderDetail
+              key={order.id}
+              order={order}
+              state={state}
+              dispatch={dispatch}
+              open={open}
+            />
+          )}
+          {drawer.type === "invoice" && invoice && (
+            <InvoiceDetail
+              key={`${invoice.id}-${invoice.paid}`}
+              invoice={invoice}
+              state={state}
+              dispatch={dispatch}
+            />
+          )}
+          {drawer.type === "newInvoice" && (
+            <Form
+              submit="Добавить на проверку"
+              onSubmit={(p) => {
+                if (dispatch("invoice.create", { ...p, order: drawer.id }))
+                  close();
+              }}
+            >
+              <Field label="Номер счёта" name="number" required />
+              <Field
+                label="Сумма с доставкой, €"
+                name="amount"
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+                defaultValue={orderTotal(order)}
+              />
+              <Field
+                label="Срок оплаты"
+                name="due"
+                type="date"
+                required
+                defaultValue={localDate(7)}
+              />
+              <p className="hint">
+                В демоверсии один счёт на заказ. При расхождениях потребуется
+                основание согласования.
+              </p>
+            </Form>
+          )}
+          {drawer.type === "writeoff" && (
+            <Form
+              submit="Подтвердить списание"
+              onSubmit={(p) => {
+                if (dispatch("stock.writeoff", { ...p, product: drawer.id }))
+                  close();
+              }}
+            >
+              <p>{state.products.find((p) => p.id === drawer.id).name}</p>
+              <Field
+                label="Количество"
+                name="qty"
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+              />
+              <Field
+                label="Причина"
+                name="reason"
+                required
+                placeholder="Например: повреждённая упаковка"
+              />
+            </Form>
+          )}
+          {drawer.type === "handover" && (
+            <Form
+              onSubmit={(p) => {
+                if (dispatch("handover.add", p)) close();
+              }}
+            >
+              <Field label="Что должна знать следующая смена?">
+                <textarea name="text" rows={6} required />
+              </Field>
+            </Form>
+          )}
+          {drawer.type === "shift" && (
+            <Form
+              onSubmit={(p) => {
+                if (dispatch("shift.edit", { ...p, id: drawer.id })) close();
+              }}
+            >
+              <Field
+                label="Смена"
+                name="shift"
+                required
+                defaultValue={
+                  state.people.find((p) => p.id === drawer.id).shift
+                }
+              />
+            </Form>
+          )}
+          {["newDocument", "version"].includes(drawer.type) && (
+            <DocumentForm
+              document={drawer.type === "version" ? doc : null}
+              dispatch={dispatch}
+              close={close}
+            />
+          )}
+          {drawer.type === "document" && doc && (
+            <>
+              <Badge tone="purple">
+                {doc.category} · версия {doc.version}
+              </Badge>
+              <div className="document-text">{doc.text}</div>
+              {doc.file && (
+                <Button
+                  icon="doc"
+                  onClick={() => {
+                    const a = document.createElement("a");
+                    a.href = doc.file;
+                    a.download = doc.fileName || "document";
+                    a.click();
+                  }}
+                >
+                  Скачать {doc.fileName}
+                </Button>
+              )}
+              <div className="spaced">
+                <Button
+                  variant="primary"
+                  disabled={doc.acks.includes(actor.name)}
+                  onClick={() => dispatch("document.ack", { id: doc.id })}
+                >
+                  {doc.acks.includes(actor.name)
+                    ? "Вы ознакомились"
+                    : "Подтвердить ознакомление"}
+                </Button>
+              </div>
+              <p>Ознакомились: {doc.acks.join(", ") || "пока никто"}</p>
+              {role === "manager" && (
+                <Button onClick={() => open("version", doc.id)}>
+                  Загрузить новую версию
+                </Button>
+              )}
+              {doc.history?.length > 0 && (
+                <>
+                  <h3>Предыдущие версии</h3>
+                  {doc.history.map((h) => (
+                    <details key={h.version}>
+                      <summary>Версия {h.version}</summary>
+                      <p className="document-text">{h.text}</p>
+                      {h.file && (
+                        <Button
+                          onClick={() => {
+                            const a = document.createElement("a");
+                            a.href = h.file;
+                            a.download = h.fileName || "document";
+                            a.click();
+                          }}
+                        >
+                          Скачать файл версии
+                        </Button>
+                      )}
+                    </details>
+                  ))}
+                </>
+              )}
+            </>
+          )}
+          {drawer.type === "issue" && (
+            <Form
+              submit="Создать заявку на ремонт"
+              onSubmit={(p) => {
+                if (
+                  dispatch("equipment.issue", {
+                    ...p,
+                    id: drawer.id,
+                    due: localDate(),
+                  })
+                )
+                  close();
+              }}
+            >
+              <Field label="Что произошло?">
+                <textarea name="text" required rows={5} />
+              </Field>
+              <p className="hint">
+                Задача будет назначена управляющему. Оборудование получит
+                отметку «Требует внимания».
+              </p>
+            </Form>
+          )}
+          {drawer.type === "newEvent" && (
+            <Form
+              submit="Создать мероприятие"
+              onSubmit={(p) => {
+                if (dispatch("event.create", p)) close();
+              }}
+            >
+              <Field label="Название" name="name" required />
+              <div className="form-grid">
+                <Field
+                  label="Дата"
+                  name="date"
+                  type="date"
+                  required
+                  defaultValue={localDate(2)}
+                />
+                <Field
+                  label="Время"
+                  name="time"
+                  type="time"
+                  required
+                  defaultValue="19:00"
+                />
+                <Field
+                  label="Гостей"
+                  name="guests"
+                  type="number"
+                  min="1"
+                  required
+                  defaultValue="12"
+                />
+                <Field
+                  label="Бюджет, €"
+                  name="budget"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  defaultValue="0"
+                />
+                <Field
+                  label="Предоплата, €"
+                  name="deposit"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  defaultValue="0"
+                />
+              </div>
+            </Form>
+          )}
+          {drawer.type === "template" && (
+            <Form
+              submit="Создать чек-лист"
+              onSubmit={(p) => {
+                if (dispatch("template.run", p)) close();
+              }}
+            >
+              <Field label="Шаблон">
+                <select name="template">
+                  <option value="opening">Открытие ресторана</option>
+                  <option value="closing">Закрытие ресторана</option>
+                </select>
+              </Field>
+              <Field
+                label="Дата смены"
+                name="date"
+                type="date"
+                required
+                defaultValue={localDate()}
+              />
+              <p className="hint">
+                Один экземпляр на дату. Автоматический запуск по расписанию
+                потребует серверного планировщика.
+              </p>
+            </Form>
+          )}
+          {drawer.type === "settings" && (
+            <>
+              <Badge tone="orange">Локальная версия для обсуждения</Badge>
+              <h3>Что можно проверить</h3>
+              <p>
+                Задачи и чек-листы, закупки, частичную приёмку, остатки, счета и
+                учёт оплат, документы и версии, передачу смены, заявки на ремонт
+                и подготовку мероприятий.
+              </p>
+              <h3>Границы демонстрации</h3>
+              <p>
+                Данные хранятся в браузере отдельно для каждого ресторана.
+                Переключение роли — демонстрация интерфейса, не защита доступа.
+                Нет реальных платежей, писем, отправки заказов,
+                многопользовательской синхронизации и интеграций с кассой.
+              </p>
+              <p>
+                Партии и сроки годности, перемещения между ресторанами,
+                банковские интеграции, автоматические повторения и распознавание
+                накладных — следующие этапы.
+              </p>
+              <Button
+                icon="doc"
+                onClick={() =>
+                  download(
+                    JSON.stringify(state, null, 2),
+                    `seatmap-${tenant}-demo.json`,
+                  )
+                }
+              >
+                Экспортировать демоданные
+              </Button>
+              <div className="spaced">
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Сбросить только локальные демоданные ${restaurant.name}?`,
+                      )
+                    ) {
+                      setState(reset(tenant));
+                      close();
+                    }
+                  }}
+                >
+                  Сбросить демонстрацию
+                </Button>
+              </div>
+            </>
+          )}
+        </Drawer>
+      )}
+    </div>
+  );
+}

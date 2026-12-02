@@ -52,3 +52,6 @@ backend/**/DataBackups/
 *.sqlite
 *.sqlite3
 .vercel
+
+# Local Workspace review build
+frontend/dist-workspace/

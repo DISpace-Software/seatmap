@@ -1,0 +1,107 @@
+# SeatMap Workspace — local review version
+
+## Run and inspect
+
+This version is an interactive product prototype, not a production operations system.
+It is isolated from the guest app and existing restaurant administration.
+
+```sh
+cd frontend
+npm ci # Node 22, only needed on a fresh checkout
+npm run dev:workspace
+```
+
+Open http://127.0.0.1:5180. The dev server binds only to loopback. No authentication
+or environment secrets are required. No production API requests are made.
+
+```sh
+npm run test:workspace
+npm run build:workspace
+```
+
+The build is written to `frontend/dist-workspace`, independently from all restaurant
+builds. Do not deploy this demo as an authenticated staff application.
+
+## Review walkthrough
+
+1. Open Today and inspect tasks, shift handover, team and activity.
+2. In Tasks, create a task, assign an owner, complete its checklist, send it for
+   review and confirm completion as manager. Edit owner/deadline in the drawer.
+3. In Purchasing, open PO-1042 and receive only part of the products, with a reason.
+   Check the actual quantity in Stock. Receive the remainder; a repeated completed
+   receipt must be rejected.
+4. Add an invoice to that order. Approve it, record a partial payment and then the
+   balance. Overpayments, duplicate supplier invoice numbers and unapproved payments
+   are rejected. **No money is sent.**
+5. Create a purchase request from a low stock product; approve and mark ordered.
+   **No supplier messages are sent.**
+6. Add a document (text or PDF/PNG/JPEG up to 1 MiB), acknowledge it, then create a
+   new version. Old content remains in history, acknowledgements reset.
+7. Use Team to edit the demo shift or acknowledge a handover; report an equipment
+   problem; generate the three preparation tasks for the demo event.
+8. Switch to employee mode: Martin sees his own tasks and limited navigation.
+   This is a UI simulation, not a security boundary.
+9. Switch restaurant: each restaurant has separate browser data. Reload the page:
+   recorded operations remain. Use Data and capabilities for JSON export/reset.
+
+## Code boundaries
+
+- `src/apps/workspace/App.jsx`: local shell, navigation, demo identity and drawers.
+- `components/`: presentation and command forms, grouped by workflow.
+- `domain/workspace.js`: pure command handler; validates transitions, task ownership,
+  receipt quantities, invoice reconciliation and payments. Copies state first, so
+  an invalid multi-line receipt cannot partially mutate inventory.
+- `data/seed.js`: fictional fixtures; dates relative to local day on first creation.
+- `data/repository.js`: browser-only persistence, namespaced by tenant. Saves before
+  rendering success, rejects stale revision writes and surfaces quota errors.
+- `tests/`: business invariants and tenant persistence checks.
+
+The local repository is intentionally replaceable. It is not a shared database,
+file vault, security mechanism, or accounting integration. Files consume browser
+storage and are included in demo JSON exports. Use fictional material only.
+
+## Implemented boundaries and deliberate limits
+
+Tasks: five fixed stages, checklist, comments, assignment/deadline editing, review,
+manual opening/closing template creation (one per template/date), activity history.
+Procurement: requests, approval, ordered state, multiple partial receipts, delivery
+cost, actual stock movements. Demo has one invoice per order; multiple invoices,
+returns, credit notes, currencies and unit conversions are not implemented.
+Finance: invoice review, explicit reason for receipt/amount mismatch, partial
+payments and remaining balance. No bank connectivity, tax accounting or payment execution.
+Documents: local uploads, text, versions and acknowledgement, not electronic signatures.
+Operations: simple shift text, handover, linked repair tasks, event preparation tasks.
+Reports: actual counts from demo records; no forecast or invented sales metrics.
+
+## Production integration plan
+
+Keep Workspace a bounded module in the shared staff application. Replace demo
+identity with the existing server-verified session and explicit tenant context.
+Expose application commands through authenticated API endpoints with per-module
+permissions. Never trust the tenant or role supplied by the browser.
+
+Persist receipt + stock movement + audit atomically; use idempotency keys and row
+versions on commands. Keep order, receipt, supplier invoice and payment distinct
+entities. Represent amounts as decimal/minor units with currency, not JS floats.
+Integrate with the existing inventory source of truth instead of duplicating stock.
+
+Use private object storage with server-authorized short-lived file URLs, upload
+validation and scanning. Use durable scheduling/outbox for recurring tasks and
+notifications. Implement review limits and separate payment approval permissions.
+Bank connections, supplier messages and financial movements need explicit execution
+flows, reconciliation and independently tested audit trails.
+
+Next scope: multi-invoice orders, returns, batches/expiry, stock transfers, custom
+boards, permissions by department, document access classes, automatic recurrence,
+notifications, supplier editing/import, booking links, POS/bank connectors and OCR.
+No claim is made that these future capabilities are present in this preview.
+
+## Verification
+
+- 15 initial automated tests passed for receipts, invoice/payment invariants, staff
+  restrictions, task checklists, template/event deduplication, versions, repair links,
+  tenant separation and stale persistence writes.
+- Production bundle built successfully.
+- Browser inspected Today and Purchasing; full receipt and linked invoice creation
+  completed successfully. Reload/hot refresh retained the recorded operations.
+- Payment logic is covered by automated tests; bank delivery is outside this version.
