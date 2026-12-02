@@ -168,6 +168,7 @@ function Workspace({ tenant, setTenant }) {
     setScheduleDirty,
   };
   const titles = {
+    navigation: "Разделы",
     task: "Карточка задачи",
     newTask: "Новая задача",
     newOrder: "Заявка на закупку",
@@ -383,6 +384,25 @@ function Workspace({ tenant, setTenant }) {
           </footer>
         </main>
       </div>
+      <nav className="mobile-bottom-nav" aria-label="Быстрая навигация">
+        {navigation
+          .filter(([key]) => ["today", "tasks", "schedule"].includes(key))
+          .map(([key, icon, label]) => (
+            <button
+              key={key}
+              aria-current={page === key ? "page" : undefined}
+              className={page === key ? "active" : ""}
+              onClick={() => navigate(key)}
+            >
+              <Icon name={icon} />
+              <span>{label}</span>
+            </button>
+          ))}
+        <button aria-label="Все разделы" onClick={() => open("navigation")}>
+          <Icon name="board" />
+          <span>Ещё</span>
+        </button>
+      </nav>
       {message && (
         <div
           className={`toast ${message.error ? "error" : ""}`}
@@ -708,6 +728,25 @@ function Workspace({ tenant, setTenant }) {
                 потребует серверного планировщика.
               </p>
             </Form>
+          )}
+          {drawer.type === "navigation" && (
+            <div className="mobile-all-sections">
+              {navigation
+                .filter(
+                  ([key]) => role === "manager" || staffPages.includes(key),
+                )
+                .map(([key, icon, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => navigate(key)}
+                    aria-current={page === key ? "page" : undefined}
+                  >
+                    <Icon name={icon} />
+                    <span>{label}</span>
+                    <Icon name="chevron" />
+                  </button>
+                ))}
+            </div>
           )}
           {drawer.type === "settings" && (
             <>

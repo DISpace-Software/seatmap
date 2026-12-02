@@ -123,3 +123,7 @@ The assistant fills selected days/time ranges with employees of the department, 
 Drafts remain in memory until published; leaving the page/week/department or reloading prompts about unsaved changes. Published shifts persist in the existing tenant-local repository. There is still no server authentication or multi-device distribution: roles are simulations and publication is local only.
 
 Validation: 25 unit tests pass including 8 scheduling cases. Chrome UI walkthrough generated 5 shifts, displayed a 24/16-hour distribution and successfully published the demo week. Mobile CSS provides a day-by-day agenda, but physical phone/tablet testing remains outstanding.
+
+### Mobile navigation and calendar refinement
+
+The calendar toolbar now uses a unified previous/range/next control, a date disclosure and department tabs. At phone widths, a seven-day strip selects a single day's agenda; dots indicate days with shifts. Bottom navigation exposes Today, Tasks, Schedule and More, with remaining sections in the existing accessible dialog. Safe-area padding keeps content and notifications above navigation. Build and ESLint pass; these latest responsive visual changes still require real-device acceptance testing.

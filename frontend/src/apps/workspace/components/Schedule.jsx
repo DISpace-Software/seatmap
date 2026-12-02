@@ -25,38 +25,88 @@ export function Schedule(props) {
   );
   return (
     <>
-      <div className="toolbar">
-        <Button onClick={() => changeWeek(addDays(week, -7))}>← Неделя</Button>
-        <Field label="Неделя">
-          <input
-            aria-label="Дата недели"
-            type="date"
-            value={week}
-            onChange={(e) =>
-              e.target.value && changeWeek(monday(e.target.value))
-            }
-          />
-        </Field>
-        <Button onClick={() => changeWeek(monday(localDate()))}>Сегодня</Button>
-        <Button onClick={() => changeWeek(addDays(week, 7))}>Неделя →</Button>
-        {props.actor.role === "manager" && (
-          <select
-            aria-label="Отдел графика"
-            value={department}
-            onChange={(e) => {
-              if (
-                !dirty ||
-                window.confirm("Отменить неопубликованный черновик?")
-              ) {
-                setDirty(false);
-                setDepartment(e.target.value);
-              }
-            }}
+      <div className="schedule-navigation">
+        <div className="week-switcher" role="group" aria-label="Выбор недели">
+          <button
+            className="week-arrow"
+            aria-label="Предыдущая неделя"
+            onClick={() => changeWeek(addDays(week, -7))}
           >
-            {["Зал", "Кухня", "Бар"].map((x) => (
-              <option key={x}>{x}</option>
+            ‹
+          </button>
+          <details className="week-picker">
+            <summary>
+              <span className="week-caption">
+                {week === monday(localDate()) ? "Эта неделя" : "Неделя"}
+              </span>
+              <strong>
+                {new Date(`${week}T12:00:00`).toLocaleDateString("ru-RU", {
+                  day: "numeric",
+                  month: "short",
+                })}{" "}
+                —{" "}
+                {new Date(`${addDays(week, 6)}T12:00:00`).toLocaleDateString(
+                  "ru-RU",
+                  { day: "numeric", month: "short", year: "numeric" },
+                )}
+              </strong>
+              <span className="week-picker-hint">Выбрать дату</span>
+            </summary>
+            <div className="week-popover">
+              <label>
+                Перейти к дате
+                <input
+                  aria-label="Перейти к дате"
+                  type="date"
+                  value={week}
+                  onChange={(e) => {
+                    if (e.target.value) changeWeek(monday(e.target.value));
+                  }}
+                />
+              </label>
+            </div>
+          </details>
+          <button
+            className="week-arrow"
+            aria-label="Следующая неделя"
+            onClick={() => changeWeek(addDays(week, 7))}
+          >
+            ›
+          </button>
+        </div>
+        <button
+          className="week-today"
+          disabled={week === monday(localDate())}
+          onClick={() => changeWeek(monday(localDate()))}
+        >
+          Текущая неделя
+        </button>
+        {props.actor.role === "manager" && (
+          <div
+            className="department-tabs"
+            role="group"
+            aria-label="Отдел графика"
+          >
+            {["Зал", "Кухня", "Бар"].map((name) => (
+              <button
+                key={name}
+                aria-pressed={department === name}
+                className={department === name ? "active" : ""}
+                onClick={() => {
+                  if (
+                    department !== name &&
+                    (!dirty ||
+                      window.confirm("Отменить неопубликованный черновик?"))
+                  ) {
+                    setDirty(false);
+                    setDepartment(name);
+                  }
+                }}
+              >
+                {name}
+              </button>
             ))}
-          </select>
+          </div>
         )}
       </div>
       <WeekSchedule
@@ -95,12 +145,17 @@ function WeekSchedule({
   }, [draft]);
   const [shortages, setShortages] = useState([]);
   const [feedback, setFeedback] = useState("");
-  const [limits, setLimits] = useState(state.schedulePolicies?.[department] || policy);
+  const [limits, setLimits] = useState(
+    state.schedulePolicies?.[department] || policy,
+  );
   const [start, setStart] = useState("10:00"),
     [end, setEnd] = useState("18:00");
   const [count, setCount] = useState(1),
     [days, setDays] = useState([0, 1, 2, 3, 4]);
   const [edit, setEdit] = useState(null);
+  const [selectedDay, setSelectedDay] = useState(
+    monday(localDate()) === week ? localDate() : week,
+  );
   const all = state.schedule || [],
     unavailable = state.unavailable || [];
   const published = all.filter(
@@ -390,10 +445,29 @@ function WeekSchedule({
           </form>
         </Section>
       )}
+      <div className="mobile-week-strip" role="group" aria-label="Дни недели">
+        {dates.map((date, i) => (
+          <button
+            key={date}
+            aria-pressed={selectedDay === date}
+            aria-label={`${weekdays[i]}, ${date}`}
+            className={selectedDay === date ? "active" : ""}
+            onClick={() => setSelectedDay(date)}
+          >
+            <span>{weekdays[i]}</span>
+            <strong>{Number(date.slice(8))}</strong>
+            <i
+              className={
+                displayed.some((s) => s.date === date) ? "has-shifts" : ""
+              }
+            />
+          </button>
+        ))}
+      </div>
       <div className="schedule-calendar">
         {dates.map((date, i) => (
           <section
-            className={`schedule-day ${date === localDate() ? "is-today" : ""}`}
+            className={`schedule-day ${date === localDate() ? "is-today" : ""} ${selectedDay === date ? "selected-day" : ""}`}
             key={date}
           >
             <h2>
