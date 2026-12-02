@@ -1,3 +1,8 @@
+import { Entry } from "./components/Entry.jsx";
+import {
+  demoMemberships,
+  resolveDemoMembership,
+} from "./data/demoMemberships.js";
 import { activityText } from "./i18n/activityText.js";
 import { demoText } from "./i18n/demoText.js";
 import { tr, locale, getLanguage, setLanguage } from "./i18n/messages.js";
@@ -71,7 +76,33 @@ function download(data, name, type = "application/json") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export default function App() {
-  const [tenant, setTenant] = useState("casa");
+  const [membership, setMembership] = useState(() => {
+    try {
+      return resolveDemoMembership(
+        sessionStorage.getItem("briganta.demo.membership"),
+      );
+    } catch {
+      return null;
+    }
+  });
+  const enter = (id) => {
+    const next = resolveDemoMembership(id);
+    if (!next) return;
+    try {
+      sessionStorage.setItem("briganta.demo.membership", next.id);
+    } catch {
+      /* Memory-only preview session. */
+    }
+    setMembership(next);
+  };
+  const leave = () => {
+    try {
+      sessionStorage.removeItem("briganta.demo.membership");
+    } catch {
+      /* Memory-only preview session. */
+    }
+    setMembership(null);
+  };
   const [language, updateLanguage] = useState(getLanguage);
   const changeLanguage = (next) => {
     setLanguage(next);
@@ -80,17 +111,27 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+  if (!membership)
+    return (
+      <Entry
+        memberships={demoMemberships}
+        onEnter={enter}
+        language={language}
+        changeLanguage={changeLanguage}
+      />
+    );
   return (
     <Workspace
-      key={tenant}
-      tenant={tenant}
-      setTenant={setTenant}
+      key={membership.id}
+      tenant={membership.tenant}
+      membership={membership}
+      onLeave={leave}
       language={language}
       changeLanguage={changeLanguage}
     />
   );
 }
-function Workspace({ tenant, setTenant, language, changeLanguage }) {
+function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
   const [state, setState] = useState(() => {
     try {
       return workspaceService.load(tenant);
@@ -100,7 +141,7 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
   });
   const [scheduleDirty, setScheduleDirty] = useState(false);
   const [page, setPage] = useState("today");
-  const [role, setRole] = useState("manager");
+  const role = membership.role;
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState(null);
   const [message, setMessage] = useState(null);
@@ -119,13 +160,16 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
     }
   }, [dark]);
   const actor = {
-    name: ["manager", "owner"].includes(role) ? "Елена" : "Мартин",
+    name:
+      state?.people.find((person) => person.id === membership.personId)?.name ??
+      membership.name,
+    personId: membership.personId,
     role: role === "owner" ? "manager" : role,
     isOwner: role === "owner",
   };
   const restaurant = restaurants.find((x) => x.id === tenant);
   useEffect(() => {
-    document.title = `${restaurant.name} · SeatMap Workspace`;
+    document.title = `${restaurant.name} · Briganta`;
   }, [restaurant.name]);
   useEffect(() => {
     if (!message) return;
@@ -241,33 +285,15 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
           }}
         >
           <span className="brand-symbol">
-            s<span>↗</span>
+            b<span>·</span>
           </span>
           <div>
-            seatmap<span>WORKSPACE</span>
+            briganta<span>TEAM OPERATIONS</span>
           </div>
         </a>
         <div className="restaurant-select">
           <div className="restaurant-avatar">{tr(restaurant.initials)}</div>
-          <select
-            aria-label={tr("Ресторан")}
-            value={tenant}
-            onChange={(e) => {
-              if (
-                !scheduleDirty ||
-                window.confirm(
-                  tr("Отменить неопубликованный черновик графика?"),
-                )
-              )
-                setTenant(e.target.value);
-            }}
-          >
-            {restaurants.map((r) => (
-              <option key={r.id} value={r.id}>
-                {demoText(r, "name")}
-              </option>
-            ))}
-          </select>
+          <strong>{restaurant.name}</strong>
         </div>
         <div className="nav-label">{tr("РАБОЧЕЕ ПРОСТРАНСТВО")}</div>
         <label className="mobile-section-select">
@@ -323,22 +349,26 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
             <Icon name="settings" />
             {tr("Данные и возможности")}
           </button>
+          <button
+            onClick={() => {
+              if (scheduleDirty || drawer) {
+                if (
+                  !window.confirm(
+                    tr("Выйти и закрыть несохранённые изменения?"),
+                  )
+                )
+                  return;
+              }
+              onLeave();
+            }}
+          >
+            {tr("Выйти")}
+          </button>
           <div className="profile">
             <span className="profile-avatar">{tr(actor.name[0])}</span>
             <div>
               <strong>{actor.name}</strong>
-              <select
-                aria-label={tr("Демонстрационная роль")}
-                value={role}
-                onChange={(e) => {
-                  if (navigate("today")) setRole(e.target.value);
-                }}
-              >
-                <option value="owner">{tr("Владелец · демо")}</option>
-                <option value="manager">{tr("Управляющий · демо")}</option>
-                <option value="staff">{tr("Сотрудник · демо")}</option>
-                <option value="chef">{tr("Шеф-повар · демо")}</option>
-              </select>
+              <span>{tr(membership.label)}</span>
             </div>
           </div>
         </div>
@@ -346,7 +376,7 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
       <div className="main-shell">
         <header className="topbar">
           <div className="breadcrumb">
-            Workspace <Icon name="chevron" size={14} />
+            Briganta <Icon name="chevron" size={14} />
             <strong>{tr(current[2])}</strong>
           </div>
           <div className="top-actions">

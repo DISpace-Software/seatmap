@@ -78,3 +78,19 @@ The synchronous local port exposes `load(tenant)`, `save(next, expectedRevision)
 `npm run test:workspace` includes dependency-boundary guards, deterministic replay, domain rollback, repository failure/stale-write handling, typed audit localization and application-to-repository integration, alongside the existing scheduling, timekeeping, inventory, purchasing and translation tests. Domain/application may not import React, translations, storage adapters or browser APIs. The guard intentionally checks the core layers; it is not a substitute for review or a whole-platform dependency graph.
 
 For a new command: implement its rules in the owning module, register the exact command name, add failure/atomicity tests, then connect a form. For a new storage system: implement the application contract deliberately, keeping storage access outside domain modules. No production deployment or guest-app changes are part of this refactor.
+
+## Briganta identity and membership (local preview)
+
+Briganta is the provisional employee operations brand; SeatMap remains the reservation ecosystem. Brand/trademark clearance is not complete. Existing storage keys and repository paths deliberately remain compatible.
+
+The workspace now receives an immutable demo membership (tenant, person ID, role). Restaurant and role selectors are removed from its normal shell. A separate entry screen demonstrates an invitation with read-only assigned restaurant/person/role. Only fixture IDs are restored from session storage; malformed IDs return to entry. Signing out clears that tab's preview session. Demo profiles are explicitly fictional and never authenticate a real employee.
+
+Production contract, **not implemented by this local preview**:
+1. Owner creates an organization and restaurant through a separate business onboarding flow. Managers cannot grant ownership.
+2. Authorized manager invites a person to an existing restaurant, specifying verified contact, role and department scope. Server stores a hashed random token with expiry, issuer and pending/revoked/accepted status.
+3. Employee opens invitation and verifies the invited email/phone (or signs into the matching account). Server atomically consumes the token and creates membership; repeat acceptance by the same person is idempotent. Wrong identity, expired or revoked invitations cannot join.
+4. Authentication identifies the person; server membership determines tenant and permissions on every request. Never accept role or tenant authorization from client storage, URL or form fields.
+5. A single membership enters directly. Multiple legitimate employments use a separate account workspace screen, limited to verified memberships, rather than a public restaurant catalog. Revoking employment invalidates access/sessions and retains required audit records.
+6. Invitations need resend/revoke/expiry UI, rate limits, delivery integration and audit. No real invitations, passwords, emails, auth API or production permissions are created in this preview.
+
+The separate demo scenario disclosure is for reviewing employee, chef, manager and owner interfaces across fixture restaurants. It must not ship as production authentication. Actor names remain compatibility fields for legacy task ownership; the membership now also passes personId for future ID migration.

@@ -2646,3 +2646,21 @@ select option {
     font-size: 12px;
   }
 }
+
+/* Entry is deliberately independent of the authenticated workspace shell. */
+.briganta-entry { min-height:100dvh; display:grid; place-items:center; padding:24px; background:#10121b; color:#f4f3fa; font-family:inherit; }
+.entry-card { width:min(100%,560px); padding:36px; border:1px solid #343443; border-radius:24px; background:#191b27; box-shadow:0 24px 80px #0003; }
+.entry-card header { display:flex; justify-content:space-between; align-items:center; gap:16px; }
+.entry-brand { font-size:30px; letter-spacing:-1px; }.entry-brand span { color:#b6a0fa; margin-left:5px; }
+.entry-card select { color:#eee; background:#242637; border:1px solid #454459; border-radius:10px; padding:10px; max-width:145px; }
+.entry-eyebrow { color:#bcadf4; margin-top:38px; font-size:13px; }
+.entry-card h1 { font-size:30px; line-height:1.15; margin:14px 0; }
+.entry-card p { line-height:1.6; color:#c0c1ce; }.entry-help { background:#242637; padding:18px; border-radius:12px; line-height:1.6; margin:24px 0; }
+.demo-scenarios { margin-top:28px; }.demo-scenarios summary { cursor:pointer; padding:12px 0; color:#c8b7ff; }
+.entry-scenarios { display:grid; gap:10px; }.entry-scenarios button { text-align:left; background:#242637; color:inherit; padding:16px; border:1px solid #454459; border-radius:12px; cursor:pointer; }
+.entry-scenarios span { display:block; margin-top:6px; color:#bbbcca; }
+.invitation-facts { margin:28px 0; }.invitation-facts div { padding:14px 0; border-bottom:1px solid #343443; }.invitation-facts dt { font-size:12px; color:#b6b5c5; }.invitation-facts dd { margin:7px 0 0; font-weight:600; }
+.entry-primary,.entry-back { width:100%; min-height:48px; border:0; border-radius:12px; font:inherit; cursor:pointer; }.entry-primary { background:#baa5fa; color:#171421; font-weight:700; }.entry-back { background:transparent; color:#cbc4df; margin-top:8px; }
+.entry-card footer { margin-top:30px; font-size:12px; color:#a3a2b3; }.entry-card button:focus-visible,.entry-card summary:focus-visible { outline:3px solid #cabafa; outline-offset:3px; }
+.restaurant-select strong { font-size:14px; overflow-wrap:anywhere; }.profile div>span { display:block; font-size:12px; color:var(--muted); }
+@media(max-width:600px) { .briganta-entry { padding:16px; align-items:start; }.entry-card { padding:24px 18px; margin-top:20px; }.entry-brand { font-size:26px; }.entry-card h1 { font-size:26px; } }

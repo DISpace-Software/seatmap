@@ -1,5 +1,48 @@
 // Russian source messages are stable lookup keys; never use translated labels as data IDs.
 export const catalog = {
+  Назад: { bg: "Назад", en: "Back" },
+  "Выйти и закрыть несохранённые изменения?": {
+    bg: "Изход и затваряне на незапазените промени?",
+    en: "Sign out and discard unsaved changes?",
+  },
+  Выйти: { bg: "Изход", en: "Sign out" },
+  Владелец: { bg: "Собственик", en: "Owner" },
+  "Вход в команду": { bg: "Вход в екипа", en: "Join your team" },
+  "Задачи · Смены · Команда": {
+    bg: "Задачи · Смени · Екип",
+    en: "Tasks · Shifts · Team",
+  },
+  "Ваша команда ждёт вас": {
+    bg: "Вашият екип ви очаква",
+    en: "Your team is ready",
+  },
+  "Ресторан и права уже назначены руководителем.": {
+    bg: "Ресторантът и правата вече са определени от ръководителя.",
+    en: "Your manager has already assigned your restaurant and permissions.",
+  },
+  Роль: { bg: "Роля", en: "Role" },
+  "Принять демоприглашение": {
+    bg: "Приемане на демопоканата",
+    en: "Accept demo invitation",
+  },
+  "Откройте персональное приглашение от руководителя. Ресторан и доступ будут определены автоматически.":
+    {
+      bg: "Отворете личната покана от ръководителя си. Ресторантът и достъпът ще бъдат определени автоматично.",
+      en: "Open your personal invitation from your manager. Your restaurant and access will be assigned automatically.",
+    },
+  "Нет приглашения? Обратитесь к управляющему вашего ресторана.": {
+    bg: "Нямате покана? Свържете се с управителя на вашия ресторант.",
+    en: "No invitation? Contact your restaurant manager.",
+  },
+  "Проверить демосценарий": {
+    bg: "Преглед на демосценарий",
+    en: "Explore demo scenarios",
+  },
+  "Только локальный прототип. Эти профили вымышлены; это не авторизация.": {
+    bg: "Само локален прототип. Профилите са измислени; това не е удостоверяване на самоличност.",
+    en: "Local prototype only. These profiles are fictional; this is not authentication.",
+  },
+
   "Задачи на сегодня: {0}": {
     bg: "Задачи за днес: {0}",
     en: "Tasks for today: {0}",
