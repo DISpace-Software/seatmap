@@ -1,3 +1,4 @@
+import { tr } from "./i18n/messages.js";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
@@ -10,10 +11,10 @@ class Boundary extends React.Component {
   render() {
     return this.state.error ? (
       <main className="recovery">
-        <h1>Не удалось открыть Workspace</h1>
-        <p>Локальные данные сохранены. Попробуйте обновить страницу.</p>
-        <button onClick={() => location.reload()}>Обновить</button>
-        <pre>{this.state.error.message}</pre>
+        <h1>{tr("Не удалось открыть Workspace")}</h1>
+        <p>{tr("Локальные данные сохранены. Попробуйте обновить страницу.")}</p>
+        <button onClick={() => location.reload()}>{tr("Обновить")}</button>
+        <pre>{tr(this.state.error.message)}</pre>
       </main>
     ) : (
       this.props.children

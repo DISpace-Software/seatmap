@@ -1,3 +1,4 @@
+import { locale } from "../i18n/messages.js";
 import { applyTimeCommand } from "./timekeeping.js";
 import { validateShift, inScope, policy, monday, addDays } from "./schedule.js";
 export const stages = {
@@ -15,9 +16,10 @@ export const orderStages = {
   received: "Принят",
 };
 export const money = (n) =>
-  new Intl.NumberFormat("ru-RU", { style: "currency", currency: "EUR" }).format(
-    n,
-  );
+  new Intl.NumberFormat(locale(), {
+    style: "currency",
+    currency: "EUR",
+  }).format(n);
 export const orderTotal = (o) =>
   Math.round(
     (o.lines.reduce((a, l) => a + l.qty * l.price, 0) + o.delivery) * 100,

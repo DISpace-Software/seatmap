@@ -1,3 +1,5 @@
+import { demoText, demoChecklist } from "../i18n/demoText.js";
+import { tr } from "../i18n/messages.js";
 import React, { useState } from "react";
 import {
   Avatar,
@@ -19,17 +21,17 @@ export function TaskCard({ task, onClick, dragProps = {} }) {
         <span
           className={`category ${task.department === "Кухня" ? "orange" : "purple"}`}
         >
-          {task.department}
+          {tr(task.department)}
         </span>
         {task.priority === "high" && (
-          <span className="priority" title="Высокий приоритет">
+          <span className="priority" title={tr("Высокий приоритет")}>
             ↑
           </span>
         )}
       </div>
-      <h3>{task.title}</h3>
+      <h3>{demoText(task, "title")}</h3>
       {task.status === "blocked" && (
-        <p className="block-reason">{task.reason}</p>
+        <p className="block-reason">{demoText(task, "reason")}</p>
       )}
       {task.checklist.length > 0 && (
         <div className="check-progress">
@@ -43,13 +45,17 @@ export function TaskCard({ task, onClick, dragProps = {} }) {
       <div className="row between card-bottom">
         <span className={late ? "late" : ""}>
           <Icon name="calendar" size={14} />
-          {task.due === localDate()
-            ? "Сегодня"
-            : task.due.slice(5).split("-").reverse().join(".")}
+          {tr(
+            task.due === localDate()
+              ? "Сегодня"
+              : task.due.slice(5).split("-").reverse().join("."),
+          )}
         </span>
         <span>
-          {task.checklist.length > 0 &&
-            `${task.checklist.filter((x) => x.done).length}/${task.checklist.length}`}{" "}
+          {tr(
+            task.checklist.length > 0 &&
+              `${task.checklist.filter((x) => x.done).length}/${task.checklist.length}`,
+          )}{" "}
           <Avatar name={task.owner} />
         </span>
       </div>
@@ -79,9 +85,9 @@ export function Tasks({ state, actor, open, query, dispatch }) {
   };
   const stageControl = (task) => (
     <label className="task-stage-control">
-      <span>Этап</span>
+      <span>{tr("Этап")}</span>
       <select
-        aria-label={`Этап задачи: ${task.title}`}
+        aria-label={tr("Этап задачи: {0}", [task.title])}
         value={task.status}
         onChange={(e) => move(task, e.target.value)}
       >
@@ -91,7 +97,7 @@ export function Tasks({ state, actor, open, query, dispatch }) {
             value={key}
             disabled={key === "done" && actor.role !== "manager"}
           >
-            {title}
+            {tr(title)}
           </option>
         ))}
       </select>
@@ -106,10 +112,10 @@ export function Tasks({ state, actor, open, query, dispatch }) {
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite">
-        {announcement}
+        {tr(announcement)}
       </div>
       {pending && (
-        <Section title={`Заблокировать: ${pending.title}`}>
+        <Section title={tr("Заблокировать: {0}", [pending.title])}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -126,15 +132,15 @@ export function Tasks({ state, actor, open, query, dispatch }) {
             }}
           >
             <Field
-              label="Что мешает выполнению?"
+              label={tr("Что мешает выполнению?")}
               required
               autoFocus
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
             <div className="row">
-              <Button type="submit">Подтвердить</Button>
-              <Button onClick={() => setPending(null)}>Отмена</Button>
+              <Button type="submit">{tr("Подтвердить")}</Button>
+              <Button onClick={() => setPending(null)}>{tr("Отмена")}</Button>
             </div>
           </form>
         </Section>
@@ -146,42 +152,47 @@ export function Tasks({ state, actor, open, query, dispatch }) {
             className={view === "board" ? "active" : ""}
             onClick={() => setView("board")}
           >
-            Доска
+            {tr("Доска")}
           </button>
           <button
             aria-pressed={view === "list"}
             className={view === "list" ? "active" : ""}
             onClick={() => setView("list")}
           >
-            Список
+            {tr("Список")}
           </button>
         </div>
         <select
-          aria-label="Отдел"
+          aria-label={tr("Отдел")}
           value={department}
           onChange={(e) => setDepartment(e.target.value)}
         >
           {["Все отделы", "Зал", "Кухня", "Бар", "Техника", "Мероприятия"].map(
             (x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>
+                {tr(x)}
+              </option>
             ),
           )}
         </select>
-        <span className="muted">{list.length} задач</span>
+        <span className="muted">
+          {list.length} {tr("задач")}
+        </span>
         {actor.role === "manager" && (
           <Button onClick={() => open("template")} icon="calendar">
-            Чек-листы смены
+            {tr("Чек-листы смены")}
           </Button>
         )}
       </div>
       <p className="hint">
-        Откройте карточку, чтобы изменить задачу. Для смены этапа перетащите
-        карточку или выберите этап под ней.
+        {tr(
+          "Откройте карточку, чтобы изменить задачу. Для смены этапа перетащите карточку или выберите этап под ней.",
+        )}
       </p>
       {view === "board" ? (
         <div
           className="kanban"
-          aria-label="Доска задач"
+          aria-label={tr("Доска задач")}
           onDragOver={(e) => {
             if (!dragged) return;
             const box = e.currentTarget.getBoundingClientRect();
@@ -215,7 +226,7 @@ export function Tasks({ state, actor, open, query, dispatch }) {
             >
               <h2>
                 <i />
-                {title}
+                {tr(title)}
                 <span>{list.filter((x) => x.status === key).length}</span>
               </h2>
               {list
@@ -246,26 +257,26 @@ export function Tasks({ state, actor, open, query, dispatch }) {
                 ))}
               {!list.some((x) => x.status === key) && (
                 <div className="column-empty">
-                  {dragged ? "Отпустите карточку здесь" : "Нет задач"}
+                  {tr(dragged ? "Отпустите карточку здесь" : "Нет задач")}
                 </div>
               )}
             </section>
           ))}
         </div>
       ) : (
-        <Section title="Все задачи">
+        <Section title={tr("Все задачи")}>
           {list.length ? (
             list.map((t) => (
               <div key={t.id} className="task-list-item">
                 <button className="list-row" onClick={() => open("task", t.id)}>
                   <Avatar name={t.owner} />
                   <div className="grow">
-                    <strong>{t.title}</strong>
+                    <strong>{demoText(t, "title")}</strong>
                     <small>
-                      {t.owner} · {t.department} · {t.due}
+                      {t.owner} · {tr(t.department)} · {t.due}
                     </small>
                   </div>
-                  <Badge>{stages[t.status]}</Badge>
+                  <Badge>{tr(stages[t.status])}</Badge>
                   <Icon name="chevron" />
                 </button>
                 {stageControl(t)}
@@ -285,52 +296,52 @@ export function TaskDetail({ task, actor, dispatch, people }) {
   return (
     <>
       <div className="detail-summary">
-        <Badge tone="purple">{task.department}</Badge>
-        <Badge>{stages[task.status]}</Badge>
+        <Badge tone="purple">{tr(task.department)}</Badge>
+        <Badge>{tr(stages[task.status])}</Badge>
         <p>
-          Ответственный: <strong>{task.owner}</strong>
+          {tr("Ответственный:")} <strong>{task.owner}</strong>
         </p>
         <p>
-          Срок: <strong>{task.due}</strong>
+          {tr("Срок:")} <strong>{task.due}</strong>
         </p>
       </div>
       {actor.role === "manager" && (
         <details className="task-edit">
-          <summary>Изменить задачу и ответственного</summary>
+          <summary>{tr("Изменить задачу и ответственного")}</summary>
           <Form
-            submit="Сохранить изменения"
+            submit={tr("Сохранить изменения")}
             onSubmit={(p) => dispatch("task.update", { ...p, id: task.id })}
           >
             <Field
-              label="Название"
+              label={tr("Название")}
               name="title"
               required
               defaultValue={task.title}
             />
-            <Field label="Ответственный">
+            <Field label={tr("Ответственный")}>
               <select name="owner" defaultValue={task.owner}>
                 {people.map((person) => (
-                  <option key={person.id}>{person.name}</option>
+                  <option key={person.id}>{demoText(person, "name")}</option>
                 ))}
               </select>
             </Field>
             <Field
-              label="Срок"
+              label={tr("Срок")}
               name="due"
               type="date"
               required
               defaultValue={task.due}
             />
-            <Field label="Приоритет">
+            <Field label={tr("Приоритет")}>
               <select name="priority" defaultValue={task.priority}>
-                <option value="normal">Обычный</option>
-                <option value="high">Высокий</option>
+                <option value="normal">{tr("Обычный")}</option>
+                <option value="high">{tr("Высокий")}</option>
               </select>
             </Field>
           </Form>
         </details>
       )}
-      <h3>Чек-лист</h3>
+      <h3>{tr("Чек-лист")}</h3>
       {task.checklist.length ? (
         task.checklist.map((c, i) => (
           <label className="check-item" key={i}>
@@ -340,13 +351,13 @@ export function TaskDetail({ task, actor, dispatch, people }) {
               disabled={task.status === "done"}
               onChange={() => dispatch("task.check", { id: task.id, index: i })}
             />
-            <span>{c.text}</span>
+            <span>{demoChecklist(task, c)}</span>
           </label>
         ))
       ) : (
-        <p className="muted">Обязательных пунктов нет.</p>
+        <p className="muted">{tr("Обязательных пунктов нет.")}</p>
       )}
-      <h3>Следующий этап</h3>
+      <h3>{tr("Следующий этап")}</h3>
       <div className="stage-actions">
         {Object.entries(stages)
           .filter(
@@ -360,25 +371,26 @@ export function TaskDetail({ task, actor, dispatch, people }) {
                 dispatch("task.stage", { id: task.id, status: k, reason })
               }
             >
-              {v}
+              {tr(v)}
             </Button>
           ))}
       </div>
       <Field
-        label="Причина блокировки"
+        label={tr("Причина блокировки")}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        placeholder="Например: ожидаем поставщика"
+        placeholder={tr("Например: ожидаем поставщика")}
       />
       <p className="hint">
-        Для передачи на проверку заполните чек-лист. Завершение подтверждает
-        управляющий.
+        {tr(
+          "Для передачи на проверку заполните чек-лист. Завершение подтверждает управляющий.",
+        )}
       </p>
-      <h3>Обсуждение</h3>
+      <h3>{tr("Обсуждение")}</h3>
       {task.comments.map((c, i) => (
         <div className="comment" key={i}>
           <strong>{c.author}</strong>
-          <p>{c.text}</p>
+          <p>{demoText(c, "text")}</p>
         </div>
       ))}
       <form
@@ -388,15 +400,15 @@ export function TaskDetail({ task, actor, dispatch, people }) {
             setComment("");
         }}
       >
-        <Field label="Комментарий">
+        <Field label={tr("Комментарий")}>
           <textarea
             required
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="Добавьте детали для команды"
+            placeholder={tr("Добавьте детали для команды")}
           />
         </Field>
-        <Button type="submit">Добавить комментарий</Button>
+        <Button type="submit">{tr("Добавить комментарий")}</Button>
       </form>
     </>
   );
@@ -404,55 +416,59 @@ export function TaskDetail({ task, actor, dispatch, people }) {
 export function NewTask({ state, dispatch, close }) {
   return (
     <Form
-      submit="Создать задачу"
+      submit={tr("Создать задачу")}
       onSubmit={(p) => {
         if (dispatch("task.create", p)) close();
       }}
     >
       <Field
-        label="Название"
+        label={tr("Название")}
         name="title"
         required
-        placeholder="Что нужно сделать?"
+        placeholder={tr("Что нужно сделать?")}
       />
       <div className="form-grid">
-        <Field label="Ответственный">
+        <Field label={tr("Ответственный")}>
           <select name="owner">
             {state.people.map((x) => (
-              <option key={x.id}>{x.name}</option>
+              <option key={x.id}>{demoText(x, "name")}</option>
             ))}
           </select>
         </Field>
-        <Field label="Отдел">
+        <Field label={tr("Отдел")}>
           <select name="department">
             {["Зал", "Кухня", "Бар", "Техника", "Мероприятия"].map((x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>
+                {tr(x)}
+              </option>
             ))}
           </select>
         </Field>
         <Field
-          label="Срок"
+          label={tr("Срок")}
           name="due"
           type="date"
           required
           defaultValue={localDate()}
         />
-        <Field label="Приоритет">
+        <Field label={tr("Приоритет")}>
           <select name="priority">
-            <option value="normal">Обычный</option>
-            <option value="high">Высокий</option>
+            <option value="normal">{tr("Обычный")}</option>
+            <option value="high">{tr("Высокий")}</option>
           </select>
         </Field>
       </div>
-      <Field label="Чек-лист · один пункт на строку">
+      <Field label={tr("Чек-лист · один пункт на строку")}>
         <textarea
           name="checklist"
           rows={5}
-          placeholder={"Проверить сервировку\nПодготовить меню"}
+          placeholder={tr("Проверить сервировку\nПодготовить меню")}
         />
       </Field>
       <p className="hint">
-        Задача поступит ответственному. Завершение — после проверки управляющим.
+        {tr(
+          "Задача поступит ответственному. Завершение — после проверки управляющим.",
+        )}
       </p>
     </Form>
   );

@@ -1,3 +1,5 @@
+import { demoText } from "../i18n/demoText.js";
+import { tr, locale } from "../i18n/messages.js";
 import React, { useState } from "react";
 import {
   Avatar,
@@ -27,74 +29,77 @@ export function Today({ state, actor, open, navigate }) {
     <>
       <div className="welcome">
         <div>
-          <span className="eyebrow">ОБЗОР СМЕНЫ</span>
+          <span className="eyebrow">{tr("ОБЗОР СМЕНЫ")}</span>
           <h2>
-            {actor.role === "manager" ? "Работа ресторана" : "Мои задачи"}
+            {tr(actor.role === "manager" ? "Работа ресторана" : "Мои задачи")}
             <br />
-            <em>{actor.role === "manager" ? "Сегодня" : "На сегодня"}</em>
+            <em>{tr(actor.role === "manager" ? "Сегодня" : "На сегодня")}</em>
           </h2>
           <p>
-            {actor.name}, сегодня{" "}
-            {tasks.filter((t) => t.due <= localDate()).length} актуальных задач
-            {actor.role === "manager"
-              ? ` и ${deliveries.length} ожидаемых поставок`
-              : ""}
-            .<br />
-            Задачи, поставки и ответственные.
+            {tr("Задачи на сегодня: {0}", [
+              tasks.filter((t) => t.due <= localDate()).length,
+            ])}
+            {actor.role === "manager" && (
+              <> · {tr("Ожидаемые поставки: {0}", [deliveries.length])}</>
+            )}
+            <br />
+            {tr("Задачи, поставки и ответственные.")}
           </p>
           <Button variant="dark" icon="arrow" onClick={() => navigate("tasks")}>
-            Открыть задачи
+            {tr("Открыть задачи")}
           </Button>
         </div>
       </div>
       <div className="metrics">
         <Metric
-          label="Задачи на сегодня"
+          label={tr("Задачи на сегодня")}
           value={tasks.filter((t) => t.due <= localDate()).length}
-          detail={`${tasks.filter((t) => t.due < localDate()).length} требуют внимания по сроку`}
+          detail={tr("{0} требуют внимания по сроку", [
+            tasks.filter((t) => t.due < localDate()).length,
+          ])}
           icon="board"
         />
         {actor.role === "manager" ? (
           <>
             <Metric
-              label="Поставки в работе"
+              label={tr("Поставки в работе")}
               value={deliveries.length}
-              detail="Контроль заказа и приёмки"
+              detail={tr("Контроль заказа и приёмки")}
               icon="box"
             />
             <Metric
-              label="На проверке"
+              label={tr("На проверке")}
               value={review.length}
-              detail="Команда ждёт вашего решения"
+              detail={tr("Команда ждёт вашего решения")}
               icon="check"
             />
             <Metric
-              label="Низкий остаток"
+              label={tr("Низкий остаток")}
               value={state.products.filter((p) => p.stock < p.min).length}
-              detail="Позиции для пополнения"
+              detail={tr("Позиции для пополнения")}
               icon="cart"
               tone="warning"
             />
           </>
         ) : (
           <Metric
-            label="Выполнено мной"
+            label={tr("Выполнено мной")}
             value={
               state.tasks.filter(
                 (t) => t.owner === actor.name && t.status === "done",
               ).length
             }
-            detail="Подтверждённые задачи"
+            detail={tr("Подтверждённые задачи")}
             icon="check"
           />
         )}
       </div>
       <div className="dashboard-grid">
         <Section
-          title="В фокусе сегодня"
+          title={tr("В фокусе сегодня")}
           aside={
             <button className="text-button" onClick={() => navigate("tasks")}>
-              Все задачи <Icon name="arrow" size={15} />
+              {tr("Все задачи")} <Icon name="arrow" size={15} />
             </button>
           }
         >
@@ -110,45 +115,58 @@ export function Today({ state, actor, open, navigate }) {
           {!tasks.length && <Empty />}
         </Section>
         <Section
-          title="Команда и смены сегодня"
-          aside={<Badge tone="green">{new Set((state.schedule || []).filter(s => s.date === localDate()).map(s => s.person)).size} на смене</Badge>}
+          title={tr("Команда и смены сегодня")}
+          aside={
+            <Badge tone="green">
+              {
+                new Set(
+                  (state.schedule || [])
+                    .filter((s) => s.date === localDate())
+                    .map((s) => s.person),
+                ).size
+              }{" "}
+              {tr("на смене")}
+            </Badge>
+          }
         >
           {state.people.map((p) => (
             <div className="person-row" key={p.id}>
               <Avatar name={p.name} />
               <div className="grow">
-                <strong>{p.name}</strong>
-                <small>{p.role}</small>
+                <strong>{demoText(p, "name")}</strong>
+                <small>{tr(p.role)}</small>
               </div>
               <span>
-                {(state.schedule || [])
-                  .filter((s) => s.person === p.id && s.date === localDate())
-                  .map((s) => `${s.start}–${s.end}`)
-                  .join(", ") || "Смена не назначена"}
+                {tr(
+                  (state.schedule || [])
+                    .filter((s) => s.person === p.id && s.date === localDate())
+                    .map((s) => `${s.start}–${s.end}`)
+                    .join(", ") || "Смена не назначена",
+                )}
               </span>
             </div>
           ))}
           <Button variant="wide" onClick={() => navigate("team")}>
-            Открыть смену <Icon name="arrow" size={16} />
+            {tr("Открыть смену")} <Icon name="arrow" size={16} />
           </Button>
         </Section>
         <Section
-          title="Передача смены"
+          title={tr("Передача смены")}
           aside={
             <Button icon="plus" onClick={() => open("handover")}>
-              Запись
+              {tr("Запись")}
             </Button>
           }
         >
           {state.handover.slice(0, 2).map((h) => (
             <div className="handover" key={h.id}>
               <Badge tone={h.ack ? "green" : "orange"}>
-                {h.ack ? "Принято" : "Нужно прочитать"}
+                {tr(h.ack ? "Принято" : "Нужно прочитать")}
               </Badge>
-              <p>{h.text}</p>
+              <p>{demoText(h, "text")}</p>
               <small>
                 {h.author} ·{" "}
-                {new Date(h.at).toLocaleTimeString("ru-RU", {
+                {new Date(h.at).toLocaleTimeString(locale(), {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
@@ -156,7 +174,7 @@ export function Today({ state, actor, open, navigate }) {
             </div>
           ))}
         </Section>
-        <Section title="Последние действия">
+        <Section title={tr("Последние действия")}>
           <Activity state={state} limit={4} />
         </Section>
       </div>
@@ -170,10 +188,10 @@ export function Activity({ state, limit = 20 }) {
         <div key={a.id}>
           <i />
           <div>
-            <strong>{a.text}</strong>
+            <strong>{tr(a.text)}</strong>
             <small>
               {a.actor} ·{" "}
-              {new Date(a.at).toLocaleTimeString("ru-RU", {
+              {new Date(a.at).toLocaleTimeString(locale(), {
                 hour: "2-digit",
                 minute: "2-digit",
               })}
@@ -189,18 +207,19 @@ export function Stock({ state, open, query }) {
     <>
       <div className="notice">
         <Icon name="box" />
-        Остатки меняются только через приёмку и списание. Все движения
-        сохраняются в журнале.
+        {tr(
+          "Остатки меняются только через приёмку и списание. Все движения сохраняются в журнале.",
+        )}
       </div>
-      <Section title="Остатки продуктов">
+      <Section title={tr("Остатки продуктов")}>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Продукт</th>
-                <th>На складе</th>
-                <th>Минимум</th>
-                <th>Состояние</th>
+                <th>{tr("Продукт")}</th>
+                <th>{tr("На складе")}</th>
+                <th>{tr("Минимум")}</th>
+                <th>{tr("Состояние")}</th>
                 <th />
               </tr>
             </thead>
@@ -212,20 +231,20 @@ export function Stock({ state, open, query }) {
                 .map((p) => (
                   <tr key={p.id}>
                     <td>
-                      <strong>{p.name}</strong>
-                      <small>{p.category}</small>
+                      <strong>{demoText(p, "name")}</strong>
+                      <small>{tr(p.category)}</small>
                     </td>
                     <td>
                       <strong>
-                        {p.stock} {p.unit}
+                        {p.stock} {tr(p.unit)}
                       </strong>
                     </td>
                     <td>
-                      {p.min} {p.unit}
+                      {p.min} {tr(p.unit)}
                     </td>
                     <td>
                       <Badge tone={p.stock < p.min ? "orange" : "green"}>
-                        {p.stock < p.min ? "Нужно пополнить" : "В норме"}
+                        {tr(p.stock < p.min ? "Нужно пополнить" : "В норме")}
                       </Badge>
                     </td>
                     <td>
@@ -238,10 +257,10 @@ export function Stock({ state, open, query }) {
                             })
                           }
                         >
-                          Закупить
+                          {tr("Закупить")}
                         </Button>
                         <Button onClick={() => open("writeoff", p.id)}>
-                          Списать
+                          {tr("Списать")}
                         </Button>
                       </div>
                     </td>
@@ -251,7 +270,7 @@ export function Stock({ state, open, query }) {
           </table>
         </div>
       </Section>
-      <Section title="Журнал движений">
+      <Section title={tr("Журнал движений")}>
         {state.movements.length ? (
           state.movements.map((m) => (
             <div className="list-row" key={m.id}>
@@ -261,19 +280,21 @@ export function Stock({ state, open, query }) {
                   {state.products.find((p) => p.id === m.product).name}
                 </strong>
                 <small>
-                  {m.reason} · {new Date(m.at).toLocaleString("ru-RU")}
+                  {demoText(m, "reason")} ·{" "}
+                  {new Date(m.at).toLocaleString(locale())}
                 </small>
               </div>
               <Badge tone={m.qty > 0 ? "green" : "orange"}>
-                {m.qty > 0 ? "+" : ""}
+                {tr(m.qty > 0 ? "+" : "")}
                 {m.qty}
               </Badge>
             </div>
           ))
         ) : (
           <Empty>
-            Примите поставку или зарегистрируйте списание — здесь появится
-            движение.
+            {tr(
+              "Примите поставку или зарегистрируйте списание — здесь появится движение.",
+            )}
           </Empty>
         )}
       </Section>
@@ -284,10 +305,10 @@ export function Team({ state, actor, open, dispatch, navigate }) {
   return (
     <>
       <Section
-        title="Команда и расписание"
+        title={tr("Команда и расписание")}
         aside={
           <Button onClick={() => navigate("schedule")}>
-            Открыть календарь смен
+            {tr("Открыть календарь смен")}
           </Button>
         }
       >
@@ -295,20 +316,20 @@ export function Team({ state, actor, open, dispatch, navigate }) {
           {state.people.map((p) => (
             <article className="team-card" key={p.id}>
               <Avatar name={p.name} />
-              <h3>{p.name}</h3>
-              <p>{p.role}</p>
-              <Badge>{p.department}</Badge>
+              <h3>{demoText(p, "name")}</h3>
+              <p>{tr(p.role)}</p>
+              <Badge>{tr(p.department)}</Badge>
               <small>
                 {
                   state.tasks.filter(
                     (t) => t.owner === p.name && t.status !== "done",
                   ).length
                 }{" "}
-                открытых задач
+                {tr("открытых задач")}
               </small>
               {actor.role === "manager" && (
                 <Button onClick={() => navigate("schedule")}>
-                  Планировать смены
+                  {tr("Планировать смены")}
                 </Button>
               )}
             </article>
@@ -316,10 +337,10 @@ export function Team({ state, actor, open, dispatch, navigate }) {
         </div>
       </Section>
       <Section
-        title="Передача смены"
+        title={tr("Передача смены")}
         aside={
           <Button icon="plus" onClick={() => open("handover")}>
-            Добавить запись
+            {tr("Добавить запись")}
           </Button>
         }
       >
@@ -328,13 +349,13 @@ export function Team({ state, actor, open, dispatch, navigate }) {
             <div className="row between">
               <strong>{h.author}</strong>
               <Badge tone={h.ack ? "green" : "orange"}>
-                {h.ack ? "Принято" : "Ожидает подтверждения"}
+                {tr(h.ack ? "Принято" : "Ожидает подтверждения")}
               </Badge>
             </div>
-            <p>{h.text}</p>
+            <p>{demoText(h, "text")}</p>
             {!h.ack && (
               <Button onClick={() => dispatch("handover.ack", { id: h.id })}>
-                Принял смену
+                {tr("Принял смену")}
               </Button>
             )}
           </div>
@@ -348,8 +369,9 @@ export function Documents({ state, open, query, actor }) {
     <>
       <div className="notice">
         <Icon name="doc" />
-        Локальная библиотека: PDF, PNG, JPEG до 1 МБ. Для проверки используйте
-        только демонстрационные файлы.
+        {tr(
+          "Локальная библиотека: PDF, PNG, JPEG до 1 МБ. Для проверки используйте только демонстрационные файлы.",
+        )}
       </div>
       <div className="card-grid">
         {state.documents
@@ -363,17 +385,19 @@ export function Documents({ state, open, query, actor }) {
               <span className="document-icon">
                 <Icon name="doc" size={30} />
               </span>
-              <Badge>{d.category}</Badge>
-              <h3>{d.name}</h3>
+              <Badge>{tr(d.category)}</Badge>
+              <h3>{demoText(d, "name")}</h3>
               <p>
-                Версия {d.version} ·{" "}
-                {new Date(d.at).toLocaleDateString("ru-RU")}
+                {tr("Версия")} {d.version} ·{" "}
+                {new Date(d.at).toLocaleDateString(locale())}
               </p>
               <div className="row between">
                 <span>
-                  {d.acks.includes(actor.name)
-                    ? "✓ Вы ознакомились"
-                    : "Открыть документ"}
+                  {tr(
+                    d.acks.includes(actor.name)
+                      ? "✓ Вы ознакомились"
+                      : "Открыть документ",
+                  )}
                 </span>
                 <Icon name="arrow" />
               </div>
@@ -417,7 +441,7 @@ export function DocumentForm({ document, dispatch, close }) {
   }
   return (
     <Form
-      submit={reading ? "Чтение файла…" : "Сохранить документ"}
+      submit={tr(reading ? "Чтение файла…" : "Сохранить документ")}
       onSubmit={(p) => {
         if (reading || error) return;
         if (
@@ -427,43 +451,46 @@ export function DocumentForm({ document, dispatch, close }) {
       }}
     >
       <Field
-        label="Название"
+        label={tr("Название")}
         name="name"
         required
         defaultValue={document?.name}
       />
-      <Field label="Категория">
+      <Field label={tr("Категория")}>
         <select
           name="category"
           defaultValue={document?.category || "Инструкции"}
         >
           {["Инструкции", "Кухня", "Обучение", "Договоры", "Поставки"].map(
             (x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>
+                {tr(x)}
+              </option>
             ),
           )}
         </select>
       </Field>
-      <Field label="Содержание">
+      <Field label={tr("Содержание")}>
         <textarea name="text" rows={8} defaultValue={document?.text} />
       </Field>
-      <Field label="Файл · PDF, PNG, JPEG">
+      <Field label={tr("Файл · PDF, PNG, JPEG")}>
         <input
           type="file"
           accept="application/pdf,image/png,image/jpeg"
           onChange={select}
         />
       </Field>
-      {fileName && <p>{fileName}</p>}
+      {fileName && <p>{tr(fileName)}</p>}
       {error && (
         <p className="error" role="alert">
-          {error}
+          {tr(error)}
         </p>
       )}
       {document && (
         <p className="hint">
-          Предыдущая версия останется в истории. Отметки ознакомления будут
-          сброшены.
+          {tr(
+            "Предыдущая версия останется в истории. Отметки ознакомления будут сброшены.",
+          )}
         </p>
       )}
     </Form>
@@ -473,20 +500,20 @@ export function Equipment({ state, open }) {
   return (
     <div className="card-grid">
       {state.equipment.map((e) => (
-        <Section key={e.id} title={e.name} aside={<Icon name="tool" />}>
+        <Section key={e.id} title={tr(e.name)} aside={<Icon name="tool" />}>
           <Badge tone={e.status === "ok" ? "green" : "orange"}>
-            {e.status === "ok" ? "Работает" : "Требует внимания"}
+            {tr(e.status === "ok" ? "Работает" : "Требует внимания")}
           </Badge>
           <dl className="definition">
-            <dt>Расположение</dt>
-            <dd>{e.zone}</dd>
-            <dt>Плановый сервис</dt>
-            <dd>{e.service}</dd>
-            <dt>Заявки</dt>
+            <dt>{tr("Расположение")}</dt>
+            <dd>{tr(e.zone)}</dd>
+            <dt>{tr("Плановый сервис")}</dt>
+            <dd>{tr(e.service)}</dd>
+            <dt>{tr("Заявки")}</dt>
             <dd>{state.tasks.filter((t) => t.equipment === e.id).length}</dd>
           </dl>
           <Button onClick={() => open("issue", e.id)}>
-            Сообщить о проблеме
+            {tr("Сообщить о проблеме")}
           </Button>
         </Section>
       ))}
@@ -497,24 +524,26 @@ export function Events({ state, dispatch, open }) {
   return (
     <div className="card-grid">
       {state.events.map((e) => (
-        <Section key={e.id} title={e.name} aside={<Icon name="calendar" />}>
+        <Section key={e.id} title={tr(e.name)} aside={<Icon name="calendar" />}>
           <Badge tone="purple">
             {e.date} · {e.time}
           </Badge>
           <div className="event-numbers">
             <div>
               <strong>{e.guests}</strong>
-              <small>гостей</small>
+              <small>{tr("гостей")}</small>
             </div>
             <div>
               <strong>{money(e.budget)}</strong>
-              <small>плановый бюджет</small>
+              <small>{tr("плановый бюджет")}</small>
             </div>
           </div>
-          <p>Предоплата по демоплану: {money(e.deposit)}</p>
+          <p>
+            {tr("Предоплата по демоплану:")} {money(e.deposit)}
+          </p>
           {e.tasksCreated ? (
             <>
-              <Badge tone="green">Подготовка запущена</Badge>
+              <Badge tone="green">{tr("Подготовка запущена")}</Badge>
               {state.tasks
                 .filter((t) => t.event === e.id)
                 .map((t) => (
@@ -523,8 +552,8 @@ export function Events({ state, dispatch, open }) {
                     key={t.id}
                     onClick={() => open("task", t.id)}
                   >
-                    <span className="grow">{t.title}</span>
-                    <Badge>{stages[t.status]}</Badge>
+                    <span className="grow">{demoText(t, "title")}</span>
+                    <Badge>{tr(stages[t.status])}</Badge>
                   </button>
                 ))}
             </>
@@ -533,7 +562,7 @@ export function Events({ state, dispatch, open }) {
               variant="primary"
               onClick={() => dispatch("event.tasks", { id: e.id })}
             >
-              Создать план подготовки
+              {tr("Создать план подготовки")}
             </Button>
           )}
         </Section>
@@ -547,37 +576,37 @@ export function Reports({ state }) {
     <>
       <div className="metrics">
         <Metric
-          label="Задач выполнено"
+          label={tr("Задач выполнено")}
           value={`${complete} / ${state.tasks.length}`}
-          detail="Текущее состояние демопространства"
+          detail={tr("Текущее состояние демопространства")}
           icon="check"
         />
         <Metric
-          label="Поставок с расхождениями"
+          label={tr("Поставок с расхождениями")}
           value={
             state.orders.filter((o) => o.receipts.some((r) => r.note)).length
           }
-          detail="По комментариям при приёмке"
+          detail={tr("По комментариям при приёмке")}
           icon="box"
         />
         <Metric
-          label="Учтено оплат"
+          label={tr("Учтено оплат")}
           value={money(state.invoices.reduce((a, i) => a + i.paid, 0))}
-          detail="По локальному журналу платежей"
+          detail={tr("По локальному журналу платежей")}
           icon="wallet"
         />
       </div>
       <div className="dashboard-grid">
-        <Section title="Задачи по отделам">
+        <Section title={tr("Задачи по отделам")}>
           {["Зал", "Кухня", "Бар", "Техника", "Мероприятия"].map((d) => {
             const all = state.tasks.filter((t) => t.department === d);
             const done = all.filter((t) => t.status === "done").length;
             return (
               <div className="report-bar" key={d}>
                 <div className="row between">
-                  <strong>{d}</strong>
+                  <strong>{tr(d)}</strong>
                   <span>
-                    {done} / {all.length}
+                    {tr(done)} / {all.length}
                   </span>
                 </div>
                 <div className="check-progress">
@@ -591,7 +620,7 @@ export function Reports({ state }) {
             );
           })}
         </Section>
-        <Section title="Журнал действий">
+        <Section title={tr("Журнал действий")}>
           <Activity state={state} />
         </Section>
       </div>

@@ -1,3 +1,5 @@
+import { demoText } from "./i18n/demoText.js";
+import { tr, locale, getLanguage, setLanguage } from "./i18n/messages.js";
 import { Timekeeping } from "./components/Timekeeping.jsx";
 import { Schedule } from "./components/Schedule.jsx";
 import React, { useEffect, useState } from "react";
@@ -69,9 +71,25 @@ function download(data, name, type = "application/json") {
 }
 export default function App() {
   const [tenant, setTenant] = useState("casa");
-  return <Workspace key={tenant} tenant={tenant} setTenant={setTenant} />;
+  const [language, updateLanguage] = useState(getLanguage);
+  const changeLanguage = (next) => {
+    setLanguage(next);
+    updateLanguage(next);
+  };
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+  return (
+    <Workspace
+      key={tenant}
+      tenant={tenant}
+      setTenant={setTenant}
+      language={language}
+      changeLanguage={changeLanguage}
+    />
+  );
 }
-function Workspace({ tenant, setTenant }) {
+function Workspace({ tenant, setTenant, language, changeLanguage }) {
   const [state, setState] = useState(() => {
     try {
       return load(tenant);
@@ -131,7 +149,7 @@ function Workspace({ tenant, setTenant }) {
   const navigate = (key) => {
     if (
       scheduleDirty &&
-      !window.confirm("Отменить неопубликованный черновик графика?")
+      !window.confirm(tr("Отменить неопубликованный черновик графика?"))
     )
       return false;
     setScheduleDirty(false);
@@ -143,8 +161,10 @@ function Workspace({ tenant, setTenant }) {
   if (!state)
     return (
       <main className="recovery">
-        <h1>Не удалось прочитать локальные данные</h1>
-        <p>Демонстрационные данные повреждены. Production не затронут.</p>
+        <h1>{tr("Не удалось прочитать локальные данные")}</h1>
+        <p>
+          {tr("Демонстрационные данные повреждены. Production не затронут.")}
+        </p>
         <Button
           onClick={() =>
             download(
@@ -155,17 +175,19 @@ function Workspace({ tenant, setTenant }) {
             )
           }
         >
-          Скачать исходные данные
+          {tr("Скачать исходные данные")}
         </Button>
         <Button
           onClick={() => {
             if (
-              window.confirm("Сбросить локальные демоданные этого ресторана?")
+              window.confirm(
+                tr("Сбросить локальные демоданные этого ресторана?"),
+              )
             )
               setState(reset(tenant));
           }}
         >
-          Сбросить демо
+          {tr("Сбросить демо")}
         </Button>
       </main>
     );
@@ -227,28 +249,30 @@ function Workspace({ tenant, setTenant }) {
           </div>
         </a>
         <div className="restaurant-select">
-          <div className="restaurant-avatar">{restaurant.initials}</div>
+          <div className="restaurant-avatar">{tr(restaurant.initials)}</div>
           <select
-            aria-label="Ресторан"
+            aria-label={tr("Ресторан")}
             value={tenant}
             onChange={(e) => {
               if (
                 !scheduleDirty ||
-                window.confirm("Отменить неопубликованный черновик графика?")
+                window.confirm(
+                  tr("Отменить неопубликованный черновик графика?"),
+                )
               )
                 setTenant(e.target.value);
             }}
           >
             {restaurants.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.name}
+                {demoText(r, "name")}
               </option>
             ))}
           </select>
         </div>
-        <div className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <div className="nav-label">{tr("РАБОЧЕЕ ПРОСТРАНСТВО")}</div>
         <label className="mobile-section-select">
-          Раздел
+          {tr("Раздел")}
           <select value={page} onChange={(e) => navigate(e.target.value)}>
             {navigation
               .filter(
@@ -258,12 +282,12 @@ function Workspace({ tenant, setTenant }) {
               )
               .map(([key, , label]) => (
                 <option value={key} key={key}>
-                  {label}
+                  {tr(label)}
                 </option>
               ))}
           </select>
         </label>
-        <nav aria-label="Разделы Workspace">
+        <nav aria-label={tr("Разделы Workspace")}>
           {navigation
             .filter(
               ([key]) =>
@@ -277,7 +301,7 @@ function Workspace({ tenant, setTenant }) {
                 onClick={() => navigate(key)}
               >
                 <Icon name={icon} />
-                <span>{label}</span>
+                <span>{tr(label)}</span>
                 {key === "tasks" && (
                   <b>
                     {
@@ -294,27 +318,27 @@ function Workspace({ tenant, setTenant }) {
         </nav>
         <div className="sidebar-bottom">
           <div className="demo-chip">
-            <span /> Локальная демоверсия
+            <span /> {tr("Локальная демоверсия")}
           </div>
           <button onClick={() => open("settings")}>
             <Icon name="settings" />
-            Данные и возможности
+            {tr("Данные и возможности")}
           </button>
           <div className="profile">
-            <span className="profile-avatar">{actor.name[0]}</span>
+            <span className="profile-avatar">{tr(actor.name[0])}</span>
             <div>
               <strong>{actor.name}</strong>
               <select
-                aria-label="Демонстрационная роль"
+                aria-label={tr("Демонстрационная роль")}
                 value={role}
                 onChange={(e) => {
                   if (navigate("today")) setRole(e.target.value);
                 }}
               >
-                <option value="owner">Владелец · демо</option>
-                <option value="manager">Управляющий · демо</option>
-                <option value="staff">Сотрудник · демо</option>
-                <option value="chef">Шеф-повар · демо</option>
+                <option value="owner">{tr("Владелец · демо")}</option>
+                <option value="manager">{tr("Управляющий · демо")}</option>
+                <option value="staff">{tr("Сотрудник · демо")}</option>
+                <option value="chef">{tr("Шеф-повар · демо")}</option>
               </select>
             </div>
           </div>
@@ -324,17 +348,29 @@ function Workspace({ tenant, setTenant }) {
         <header className="topbar">
           <div className="breadcrumb">
             Workspace <Icon name="chevron" size={14} />
-            <strong>{current[2]}</strong>
+            <strong>{tr(current[2])}</strong>
           </div>
           <div className="top-actions">
+            <label className="workspace-language">
+              <span className="sr-only">{tr("Язык интерфейса")}</span>
+              <select
+                aria-label={tr("Язык интерфейса")}
+                value={language}
+                onChange={(event) => changeLanguage(event.target.value)}
+              >
+                <option value="bg">BG · Български</option>
+                <option value="en">EN · English</option>
+                <option value="ru">RU · Русский</option>
+              </select>
+            </label>
             {["tasks", "purchasing", "stock", "finance", "documents"].includes(
               page,
             ) && (
               <label className="search">
                 <Icon name="search" size={18} />
                 <input
-                  aria-label="Поиск в текущем разделе"
-                  placeholder="Поиск в разделе…"
+                  aria-label={tr("Поиск в текущем разделе")}
+                  placeholder={tr("Поиск в разделе…")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -342,14 +378,14 @@ function Workspace({ tenant, setTenant }) {
             )}
             <button
               className="icon-button"
-              aria-label="Переключить тему"
+              aria-label={tr("Переключить тему")}
               onClick={() => setDark(!dark)}
             >
               <Icon name="sun" />
             </button>
             <button
               className="icon-button"
-              aria-label="Открыть задачи на проверке"
+              aria-label={tr("Открыть задачи на проверке")}
               onClick={() => navigate("tasks")}
             >
               <Icon name="bell" />
@@ -361,18 +397,20 @@ function Workspace({ tenant, setTenant }) {
           <div className="page-heading">
             <div>
               <div className="eyebrow">
-                {new Date().toLocaleDateString("ru-RU", {
+                {new Date().toLocaleDateString(locale(), {
                   weekday: "long",
                   day: "numeric",
                   month: "long",
                 })}
               </div>
               <h1>
-                {page === "today" && role === "staff"
-                  ? "Моя смена"
-                  : current[2]}
+                {tr(
+                  page === "today" && role === "staff"
+                    ? "Моя смена"
+                    : current[2],
+                )}
               </h1>
-              <p>{current[3]}</p>
+              <p>{tr(current[3])}</p>
             </div>
             {["manager", "owner"].includes(role) &&
               !["schedule", "timekeeping"].includes(page) && (
@@ -381,13 +419,14 @@ function Workspace({ tenant, setTenant }) {
                   icon="plus"
                   onClick={() => open(primary[page]?.[1] || "newTask")}
                 >
-                  {primary[page]?.[0] || "Создать задачу"}
+                  {tr(primary[page]?.[0] || "Создать задачу")}
                 </Button>
               )}
           </div>
           <div className="demo-banner">
-            <span className="live-dot" /> Демоданные · изменения сохраняются в
-            этом браузере<span>Без подключения к production</span>
+            <span className="live-dot" />{" "}
+            {tr("Демоданные · изменения сохраняются в этом браузере")}
+            <span>{tr("Без подключения к production")}</span>
           </div>
           {page === "today" && <Today {...common} />}
           {page === "tasks" && <Tasks {...common} />}
@@ -406,7 +445,7 @@ function Workspace({ tenant, setTenant }) {
           </footer>
         </main>
       </div>
-      <nav className="mobile-bottom-nav" aria-label="Быстрая навигация">
+      <nav className="mobile-bottom-nav" aria-label={tr("Быстрая навигация")}>
         {navigation
           .filter(([key]) => ["today", "tasks", "schedule"].includes(key))
           .map(([key, icon, label]) => (
@@ -417,12 +456,15 @@ function Workspace({ tenant, setTenant }) {
               onClick={() => navigate(key)}
             >
               <Icon name={icon} />
-              <span>{label}</span>
+              <span>{tr(label)}</span>
             </button>
           ))}
-        <button aria-label="Все разделы" onClick={() => open("navigation")}>
+        <button
+          aria-label={tr("Все разделы")}
+          onClick={() => open("navigation")}
+        >
           <Icon name="board" />
-          <span>Ещё</span>
+          <span>{tr("Ещё")}</span>
         </button>
       </nav>
       {message && (
@@ -431,9 +473,9 @@ function Workspace({ tenant, setTenant }) {
           role={message.error ? "alert" : "status"}
         >
           <Icon name={message.error ? "close" : "check"} />
-          {message.text}
+          {tr(message.text)}
           <button
-            aria-label="Скрыть уведомление"
+            aria-label={tr("Скрыть уведомление")}
             onClick={() => setMessage(null)}
           >
             ×
@@ -442,7 +484,7 @@ function Workspace({ tenant, setTenant }) {
       )}
       {drawer && (
         <Drawer
-          title={
+          title={tr(
             drawer.type === "task"
               ? task?.title
               : drawer.type === "order"
@@ -451,8 +493,8 @@ function Workspace({ tenant, setTenant }) {
                   ? invoice?.number
                   : drawer.type === "document"
                     ? doc?.name
-                    : titles[drawer.type]
-          }
+                    : titles[drawer.type],
+          )}
           onClose={close}
         >
           {message && (
@@ -460,7 +502,7 @@ function Workspace({ tenant, setTenant }) {
               className={message.error ? "notice error" : "notice"}
               role={message.error ? "alert" : "status"}
             >
-              {message.text}
+              {tr(message.text)}
             </div>
           )}
           {drawer.type === "newTask" && (
@@ -501,15 +543,15 @@ function Workspace({ tenant, setTenant }) {
           )}
           {drawer.type === "newInvoice" && (
             <Form
-              submit="Добавить на проверку"
+              submit={tr("Добавить на проверку")}
               onSubmit={(p) => {
                 if (dispatch("invoice.create", { ...p, order: drawer.id }))
                   close();
               }}
             >
-              <Field label="Номер счёта" name="number" required />
+              <Field label={tr("Номер счёта")} name="number" required />
               <Field
-                label="Сумма с доставкой, €"
+                label={tr("Сумма с доставкой, €")}
                 name="amount"
                 type="number"
                 min="0.01"
@@ -518,21 +560,22 @@ function Workspace({ tenant, setTenant }) {
                 defaultValue={orderTotal(order)}
               />
               <Field
-                label="Срок оплаты"
+                label={tr("Срок оплаты")}
                 name="due"
                 type="date"
                 required
                 defaultValue={localDate(7)}
               />
               <p className="hint">
-                В демоверсии один счёт на заказ. При расхождениях потребуется
-                основание согласования.
+                {tr(
+                  "В демоверсии один счёт на заказ. При расхождениях потребуется основание согласования.",
+                )}
               </p>
             </Form>
           )}
           {drawer.type === "writeoff" && (
             <Form
-              submit="Подтвердить списание"
+              submit={tr("Подтвердить списание")}
               onSubmit={(p) => {
                 if (dispatch("stock.writeoff", { ...p, product: drawer.id }))
                   close();
@@ -540,7 +583,7 @@ function Workspace({ tenant, setTenant }) {
             >
               <p>{state.products.find((p) => p.id === drawer.id).name}</p>
               <Field
-                label="Количество"
+                label={tr("Количество")}
                 name="qty"
                 type="number"
                 min="0.01"
@@ -548,10 +591,10 @@ function Workspace({ tenant, setTenant }) {
                 required
               />
               <Field
-                label="Причина"
+                label={tr("Причина")}
                 name="reason"
                 required
-                placeholder="Например: повреждённая упаковка"
+                placeholder={tr("Например: повреждённая упаковка")}
               />
             </Form>
           )}
@@ -561,7 +604,7 @@ function Workspace({ tenant, setTenant }) {
                 if (dispatch("handover.add", p)) close();
               }}
             >
-              <Field label="Что должна знать следующая смена?">
+              <Field label={tr("Что должна знать следующая смена?")}>
                 <textarea name="text" rows={6} required />
               </Field>
             </Form>
@@ -573,7 +616,7 @@ function Workspace({ tenant, setTenant }) {
               }}
             >
               <Field
-                label="Смена"
+                label={tr("Смена")}
                 name="shift"
                 required
                 defaultValue={
@@ -592,9 +635,9 @@ function Workspace({ tenant, setTenant }) {
           {drawer.type === "document" && doc && (
             <>
               <Badge tone="purple">
-                {doc.category} · версия {doc.version}
+                {tr(doc.category)} {tr("· версия")} {doc.version}
               </Badge>
-              <div className="document-text">{doc.text}</div>
+              <div className="document-text">{demoText(doc, "text")}</div>
               {doc.file && (
                 <Button
                   icon="doc"
@@ -605,7 +648,7 @@ function Workspace({ tenant, setTenant }) {
                     a.click();
                   }}
                 >
-                  Скачать {doc.fileName}
+                  {tr("Скачать")} {doc.fileName}
                 </Button>
               )}
               <div className="spaced">
@@ -614,24 +657,30 @@ function Workspace({ tenant, setTenant }) {
                   disabled={doc.acks.includes(actor.name)}
                   onClick={() => dispatch("document.ack", { id: doc.id })}
                 >
-                  {doc.acks.includes(actor.name)
-                    ? "Вы ознакомились"
-                    : "Подтвердить ознакомление"}
+                  {tr(
+                    doc.acks.includes(actor.name)
+                      ? "Вы ознакомились"
+                      : "Подтвердить ознакомление",
+                  )}
                 </Button>
               </div>
-              <p>Ознакомились: {doc.acks.join(", ") || "пока никто"}</p>
+              <p>
+                {tr("Ознакомились:")} {tr(doc.acks.join(", ") || "пока никто")}
+              </p>
               {role === "manager" && (
                 <Button onClick={() => open("version", doc.id)}>
-                  Загрузить новую версию
+                  {tr("Загрузить новую версию")}
                 </Button>
               )}
               {doc.history?.length > 0 && (
                 <>
-                  <h3>Предыдущие версии</h3>
+                  <h3>{tr("Предыдущие версии")}</h3>
                   {doc.history.map((h) => (
                     <details key={h.version}>
-                      <summary>Версия {h.version}</summary>
-                      <p className="document-text">{h.text}</p>
+                      <summary>
+                        {tr("Версия")} {h.version}
+                      </summary>
+                      <p className="document-text">{demoText(h, "text")}</p>
                       {h.file && (
                         <Button
                           onClick={() => {
@@ -641,7 +690,7 @@ function Workspace({ tenant, setTenant }) {
                             a.click();
                           }}
                         >
-                          Скачать файл версии
+                          {tr("Скачать файл версии")}
                         </Button>
                       )}
                     </details>
@@ -652,7 +701,7 @@ function Workspace({ tenant, setTenant }) {
           )}
           {drawer.type === "issue" && (
             <Form
-              submit="Создать заявку на ремонт"
+              submit={tr("Создать заявку на ремонт")}
               onSubmit={(p) => {
                 if (
                   dispatch("equipment.issue", {
@@ -664,40 +713,41 @@ function Workspace({ tenant, setTenant }) {
                   close();
               }}
             >
-              <Field label="Что произошло?">
+              <Field label={tr("Что произошло?")}>
                 <textarea name="text" required rows={5} />
               </Field>
               <p className="hint">
-                Задача будет назначена управляющему. Оборудование получит
-                отметку «Требует внимания».
+                {tr(
+                  "Задача будет назначена управляющему. Оборудование получит отметку «Требует внимания».",
+                )}
               </p>
             </Form>
           )}
           {drawer.type === "newEvent" && (
             <Form
-              submit="Создать мероприятие"
+              submit={tr("Создать мероприятие")}
               onSubmit={(p) => {
                 if (dispatch("event.create", p)) close();
               }}
             >
-              <Field label="Название" name="name" required />
+              <Field label={tr("Название")} name="name" required />
               <div className="form-grid">
                 <Field
-                  label="Дата"
+                  label={tr("Дата")}
                   name="date"
                   type="date"
                   required
                   defaultValue={localDate(2)}
                 />
                 <Field
-                  label="Время"
+                  label={tr("Время")}
                   name="time"
                   type="time"
                   required
                   defaultValue="19:00"
                 />
                 <Field
-                  label="Гостей"
+                  label={tr("Гостей")}
                   name="guests"
                   type="number"
                   min="1"
@@ -705,7 +755,7 @@ function Workspace({ tenant, setTenant }) {
                   defaultValue="12"
                 />
                 <Field
-                  label="Бюджет, €"
+                  label={tr("Бюджет, €")}
                   name="budget"
                   type="number"
                   min="0"
@@ -714,7 +764,7 @@ function Workspace({ tenant, setTenant }) {
                   defaultValue="0"
                 />
                 <Field
-                  label="Предоплата, €"
+                  label={tr("Предоплата, €")}
                   name="deposit"
                   type="number"
                   min="0"
@@ -727,27 +777,28 @@ function Workspace({ tenant, setTenant }) {
           )}
           {drawer.type === "template" && (
             <Form
-              submit="Создать чек-лист"
+              submit={tr("Создать чек-лист")}
               onSubmit={(p) => {
                 if (dispatch("template.run", p)) close();
               }}
             >
-              <Field label="Шаблон">
+              <Field label={tr("Шаблон")}>
                 <select name="template">
-                  <option value="opening">Открытие ресторана</option>
-                  <option value="closing">Закрытие ресторана</option>
+                  <option value="opening">{tr("Открытие ресторана")}</option>
+                  <option value="closing">{tr("Закрытие ресторана")}</option>
                 </select>
               </Field>
               <Field
-                label="Дата смены"
+                label={tr("Дата смены")}
                 name="date"
                 type="date"
                 required
                 defaultValue={localDate()}
               />
               <p className="hint">
-                Один экземпляр на дату. Автоматический запуск по расписанию
-                потребует серверного планировщика.
+                {tr(
+                  "Один экземпляр на дату. Автоматический запуск по расписанию потребует серверного планировщика.",
+                )}
               </p>
             </Form>
           )}
@@ -766,7 +817,7 @@ function Workspace({ tenant, setTenant }) {
                     aria-current={page === key ? "page" : undefined}
                   >
                     <Icon name={icon} />
-                    <span>{label}</span>
+                    <span>{tr(label)}</span>
                     <Icon name="chevron" />
                   </button>
                 ))}
@@ -774,24 +825,25 @@ function Workspace({ tenant, setTenant }) {
           )}
           {drawer.type === "settings" && (
             <>
-              <Badge tone="orange">Локальная версия для обсуждения</Badge>
-              <h3>Что можно проверить</h3>
+              <Badge tone="orange">
+                {tr("Локальная версия для обсуждения")}
+              </Badge>
+              <h3>{tr("Что можно проверить")}</h3>
               <p>
-                Задачи и чек-листы, закупки, частичную приёмку, остатки, счета и
-                учёт оплат, документы и версии, передачу смены, заявки на ремонт
-                и подготовку мероприятий.
+                {tr(
+                  "Задачи и чек-листы, закупки, частичную приёмку, остатки, счета и учёт оплат, документы и версии, передачу смены, заявки на ремонт и подготовку мероприятий.",
+                )}
               </p>
-              <h3>Границы демонстрации</h3>
+              <h3>{tr("Границы демонстрации")}</h3>
               <p>
-                Данные хранятся в браузере отдельно для каждого ресторана.
-                Переключение роли — демонстрация интерфейса, не защита доступа.
-                Нет реальных платежей, писем, отправки заказов,
-                многопользовательской синхронизации и интеграций с кассой.
+                {tr(
+                  "Данные хранятся в браузере отдельно для каждого ресторана. Переключение роли — демонстрация интерфейса, не защита доступа. Нет реальных платежей, писем, отправки заказов, многопользовательской синхронизации и интеграций с кассой.",
+                )}
               </p>
               <p>
-                Партии и сроки годности, перемещения между ресторанами,
-                банковские интеграции, автоматические повторения и распознавание
-                накладных — следующие этапы.
+                {tr(
+                  "Партии и сроки годности, перемещения между ресторанами, банковские интеграции, автоматические повторения и распознавание накладных — следующие этапы.",
+                )}
               </p>
               <Button
                 icon="doc"
@@ -802,7 +854,7 @@ function Workspace({ tenant, setTenant }) {
                   )
                 }
               >
-                Экспортировать демоданные
+                {tr("Экспортировать демоданные")}
               </Button>
               <div className="spaced">
                 <Button
@@ -810,7 +862,9 @@ function Workspace({ tenant, setTenant }) {
                   onClick={() => {
                     if (
                       window.confirm(
-                        `Сбросить только локальные демоданные ${restaurant.name}?`,
+                        tr("Сбросить только локальные демоданные {0}?", [
+                          restaurant.name,
+                        ]),
                       )
                     ) {
                       setState(reset(tenant));
@@ -818,7 +872,7 @@ function Workspace({ tenant, setTenant }) {
                     }
                   }}
                 >
-                  Сбросить демонстрацию
+                  {tr("Сбросить демонстрацию")}
                 </Button>
               </div>
             </>

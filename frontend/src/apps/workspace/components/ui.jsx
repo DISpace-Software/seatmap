@@ -1,3 +1,4 @@
+import { tr } from "../i18n/messages.js";
 import React, { useEffect, useRef } from "react";
 const paths = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3z",
@@ -61,15 +62,15 @@ export function Empty({ children }) {
   return (
     <div className="empty">
       <Icon name="check" size={28} />
-      <h3>Здесь всё спокойно</h3>
-      <p>{children || "Нет записей по выбранным условиям."}</p>
+      <h3>{tr("Здесь всё спокойно")}</h3>
+      <p>{tr(children || "Нет записей по выбранным условиям.")}</p>
     </div>
   );
 }
 export function Field({ label, children, ...props }) {
   return (
     <label className="field">
-      <span>{label}</span>
+      <span>{tr(label)}</span>
       {children || <input {...props} />}
     </label>
   );
@@ -85,7 +86,7 @@ export function Form({ onSubmit, children, submit = "Сохранить" }) {
       {children}
       <div className="form-footer">
         <Button variant="primary" type="submit" icon="check">
-          {submit}
+          {tr(submit)}
         </Button>
       </div>
     </form>
@@ -103,7 +104,7 @@ export function Drawer({ title, subtitle, onClose, children }) {
   return (
     <dialog
       className="drawer"
-      aria-label={title}
+      aria-label={tr(title)}
       ref={ref}
       onCancel={onClose}
       onClick={(e) => {
@@ -114,12 +115,12 @@ export function Drawer({ title, subtitle, onClose, children }) {
         <header>
           <div>
             <span className="eyebrow">SEATMAP WORKSPACE</span>
-            <h2>{title}</h2>
-            {subtitle && <p>{subtitle}</p>}
+            <h2>{tr(title)}</h2>
+            {subtitle && <p>{tr(subtitle)}</p>}
           </div>
           <button
             className="icon-button"
-            aria-label="Закрыть"
+            aria-label={tr("Закрыть")}
             onClick={onClose}
           >
             <Icon name="close" />
@@ -134,7 +135,7 @@ export function Section({ title, aside, children, className = "" }) {
   return (
     <section className={`panel ${className}`}>
       <div className="section-head">
-        <h2>{title}</h2>
+        <h2>{tr(title)}</h2>
         {aside}
       </div>
       {children}
@@ -145,11 +146,11 @@ export function Metric({ label, value, detail, icon, tone = "" }) {
   return (
     <div className={`metric ${tone}`}>
       <div className="metric-label">
-        {label}
+        {tr(label)}
         <Icon name={icon} />
       </div>
       <strong>{value}</strong>
-      <span>{detail}</span>
+      <span>{tr(detail)}</span>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { demoText } from "../i18n/demoText.js";
+import { tr, locale } from "../i18n/messages.js";
 import React, { useState, useEffect } from "react";
 import { Button, Field, Badge, Section, Empty } from "./ui.jsx";
 import { localDate } from "../data/seed.js";
@@ -17,7 +19,7 @@ export function Schedule(props) {
   const [week, setWeek] = useState(monday(localDate()));
   const [dirty, setDirty] = useState(false);
   const changeWeek = (next) => {
-    if (!dirty || window.confirm("Отменить неопубликованный черновик?")) {
+    if (!dirty || window.confirm(tr("Отменить неопубликованный черновик?"))) {
       setDirty(false);
       setWeek(next);
     }
@@ -29,7 +31,7 @@ export function Schedule(props) {
     <>
       <div
         className="segmented calendar-view-toggle"
-        aria-label="Вид календаря"
+        aria-label={tr("Вид календаря")}
       >
         {[
           ["month", "Месяц"],
@@ -43,7 +45,7 @@ export function Schedule(props) {
             onClick={() => {
               if (
                 !dirty ||
-                window.confirm("Отменить неопубликованный черновик?")
+                window.confirm(tr("Отменить неопубликованный черновик?"))
               ) {
                 setDirty(false);
                 props.setScheduleDirty(false);
@@ -51,7 +53,7 @@ export function Schedule(props) {
               }
             }}
           >
-            {label}
+            {tr(label)}
           </button>
         ))}
       </div>
@@ -64,7 +66,7 @@ export function Schedule(props) {
               aria-pressed={department === name}
               onClick={() => setDepartment(name)}
             >
-              {name}
+              {tr(name)}
             </button>
           ))}
         </div>
@@ -85,11 +87,11 @@ export function Schedule(props) {
             <div
               className="week-switcher"
               role="group"
-              aria-label="Выбор недели"
+              aria-label={tr("Выбор недели")}
             >
               <button
                 className="week-arrow"
-                aria-label="Предыдущая неделя"
+                aria-label={tr("Предыдущая неделя")}
                 onClick={() => changeWeek(addDays(week, -7))}
               >
                 ‹
@@ -97,29 +99,29 @@ export function Schedule(props) {
               <details className="week-picker">
                 <summary>
                   <span className="week-caption">
-                    {week === monday(localDate()) ? "Эта неделя" : "Неделя"}
+                    {tr(week === monday(localDate()) ? "Эта неделя" : "Неделя")}
                   </span>
                   <strong>
-                    {new Date(`${week}T12:00:00`).toLocaleDateString("ru-RU", {
+                    {new Date(`${week}T12:00:00`).toLocaleDateString(locale(), {
                       day: "numeric",
                       month: "short",
                     })}{" "}
                     —{" "}
                     {new Date(
                       `${addDays(week, 6)}T12:00:00`,
-                    ).toLocaleDateString("ru-RU", {
+                    ).toLocaleDateString(locale(), {
                       day: "numeric",
                       month: "short",
                       year: "numeric",
                     })}
                   </strong>
-                  <span className="week-picker-hint">Выбрать дату</span>
+                  <span className="week-picker-hint">{tr("Выбрать дату")}</span>
                 </summary>
                 <div className="week-popover">
                   <label>
-                    Перейти к дате
+                    {tr("Перейти к дате")}
                     <input
-                      aria-label="Перейти к дате"
+                      aria-label={tr("Перейти к дате")}
                       type="date"
                       value={week}
                       onChange={(e) => {
@@ -131,7 +133,7 @@ export function Schedule(props) {
               </details>
               <button
                 className="week-arrow"
-                aria-label="Следующая неделя"
+                aria-label={tr("Следующая неделя")}
                 onClick={() => changeWeek(addDays(week, 7))}
               >
                 ›
@@ -142,13 +144,13 @@ export function Schedule(props) {
               disabled={week === monday(localDate())}
               onClick={() => changeWeek(monday(localDate()))}
             >
-              Текущая неделя
+              {tr("Текущая неделя")}
             </button>
             {props.actor.role === "manager" && (
               <div
                 className="department-tabs"
                 role="group"
-                aria-label="Отдел графика"
+                aria-label={tr("Отдел графика")}
               >
                 {["Зал", "Кухня", "Бар"].map((name) => (
                   <button
@@ -159,14 +161,16 @@ export function Schedule(props) {
                       if (
                         department !== name &&
                         (!dirty ||
-                          window.confirm("Отменить неопубликованный черновик?"))
+                          window.confirm(
+                            tr("Отменить неопубликованный черновик?"),
+                          ))
                       ) {
                         setDirty(false);
                         setDepartment(name);
                       }
                     }}
                   >
-                    {name}
+                    {tr(name)}
                   </button>
                 ))}
               </div>
@@ -282,45 +286,48 @@ function WeekSchedule({
   return (
     <>
       <div className="notice">
-        {planning
-          ? "Вы составляете график отдела. Изменения становятся видны сотрудникам только после публикации. Перед уходом с неопубликованным черновиком появится подтверждение."
-          : "Здесь показаны только ваши опубликованные смены. Недоступность можно отметить, пока на день не назначена смена."}
+        {tr(
+          planning
+            ? "Вы составляете график отдела. Изменения становятся видны сотрудникам только после публикации. Перед уходом с неопубликованным черновиком появится подтверждение."
+            : "Здесь показаны только ваши опубликованные смены. Недоступность можно отметить, пока на день не назначена смена.",
+        )}
       </div>
       <div className="row between schedule-summary">
         <strong>
-          {week} — {addDays(week, 6)}
+          {tr(week)} — {addDays(week, 6)}
         </strong>
         <Badge tone={draft ? "orange" : "green"}>
-          {draft ? "Не опубликован" : "Опубликованные смены"}
+          {tr(draft ? "Не опубликован" : "Опубликованные смены")}
         </Badge>
         <span>
-          {displayed.length} смен ·{" "}
-          {displayed.reduce((n, s) => n + hours(s), 0)} ч
+          {displayed.length} {tr("смен ·")}{" "}
+          {displayed.reduce((n, s) => n + hours(s), 0)}
+          {tr("ч")}
         </span>
       </div>
       {planning && (
         <details className="panel schedule-assistant">
-          <summary>Помощник составления графика</summary>
+          <summary>{tr("Помощник составления графика")}</summary>
           <p className="hint">
-            Распределяет смены среди сотрудников отдела с меньшей недельной
-            нагрузкой. Учитывает недоступность, пересечения и отдых. Если людей
-            не хватает, показывает незакрытые места.
+            {tr(
+              "Распределяет смены среди сотрудников отдела с меньшей недельной нагрузкой. Учитывает недоступность, пересечения и отдых. Если людей не хватает, показывает незакрытые места.",
+            )}
           </p>
           <div className="form-grid">
             <Field
-              label="Начало смены"
+              label={tr("Начало смены")}
               type="time"
               value={start}
               onChange={(e) => setStart(e.target.value)}
             />
             <Field
-              label="Окончание смены"
+              label={tr("Окончание смены")}
               type="time"
               value={end}
               onChange={(e) => setEnd(e.target.value)}
             />
             <Field
-              label="Сотрудников на смену"
+              label={tr("Сотрудников на смену")}
               type="number"
               min="1"
               max="10"
@@ -328,7 +335,7 @@ function WeekSchedule({
               onChange={(e) => setCount(Number(e.target.value))}
             />
             <Field
-              label="Лимит часов в неделю"
+              label={tr("Лимит часов в неделю")}
               type="number"
               min="1"
               max="80"
@@ -338,7 +345,7 @@ function WeekSchedule({
               }
             />
             <Field
-              label="Отдых между сменами, часов"
+              label={tr("Отдых между сменами, часов")}
               type="number"
               min="0"
               max="48"
@@ -362,30 +369,31 @@ function WeekSchedule({
                     )
                   }
                 />
-                {d}
+                {tr(d)}
               </label>
             ))}
           </div>
           <p className="hint">
-            40 часов и 12 часов отдыха — настройки этой демонстрации, а не
-            проверка трудового законодательства. Время указано по местному
-            времени ресторана. Перерывы пока не вычитаются.
+            {tr(
+              "40 часов и 12 часов отдыха — настройки этой демонстрации, а не проверка трудового законодательства. Время указано по местному времени ресторана. Перерывы пока не вычитаются.",
+            )}
           </p>
           <Button variant="primary" onClick={propose}>
-            Предложить график
+            {tr("Предложить график")}
           </Button>
         </details>
       )}
       {feedback && (
         <p role="status" className="notice">
-          {feedback}
+          {tr(feedback)}
         </p>
       )}
       {!!shortages.length && (
-        <Section title="Не хватает сотрудников">
+        <Section title={tr("Не хватает сотрудников")}>
           {shortages.map((x) => (
             <p key={x.date}>
-              {x.date}: не закрыто мест — {x.missing}
+              {x.date}
+              {tr(": не закрыто мест —")} {tr(x.missing)}
             </p>
           ))}
         </Section>
@@ -404,7 +412,7 @@ function WeekSchedule({
               })
             }
           >
-            + Добавить смену
+            {tr("+ Добавить смену")}
           </Button>
           {draft !== null && (
             <>
@@ -425,7 +433,7 @@ function WeekSchedule({
                   }
                 }}
               >
-                Опубликовать график
+                {tr("Опубликовать график")}
               </Button>
               <Button
                 onClick={() => {
@@ -434,14 +442,14 @@ function WeekSchedule({
                   setFeedback("Черновик отменён.");
                 }}
               >
-                Отменить черновик
+                {tr("Отменить черновик")}
               </Button>
             </>
           )}
         </div>
       )}
       {edit && (
-        <Section title="Смена">
+        <Section title={tr("Смена")}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -462,7 +470,7 @@ function WeekSchedule({
             }}
           >
             <div className="form-grid">
-              <Field label="Сотрудник">
+              <Field label={tr("Сотрудник")}>
                 <select
                   required
                   value={edit.person}
@@ -470,13 +478,13 @@ function WeekSchedule({
                 >
                   {people.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name}
+                      {demoText(p, "name")}
                     </option>
                   ))}
                 </select>
               </Field>
               <Field
-                label="Дата"
+                label={tr("Дата")}
                 type="date"
                 required
                 min={week}
@@ -485,14 +493,14 @@ function WeekSchedule({
                 onChange={(e) => setEdit({ ...edit, date: e.target.value })}
               />
               <Field
-                label="С"
+                label={tr("С")}
                 type="time"
                 required
                 value={edit.start}
                 onChange={(e) => setEdit({ ...edit, start: e.target.value })}
               />
               <Field
-                label="До"
+                label={tr("До")}
                 type="time"
                 required
                 value={edit.end}
@@ -501,9 +509,9 @@ function WeekSchedule({
             </div>
             <div className="stage-actions">
               <Button type="submit" variant="primary">
-                Сохранить в черновик
+                {tr("Сохранить в черновик")}
               </Button>
-              <Button onClick={() => setEdit(null)}>Закрыть</Button>
+              <Button onClick={() => setEdit(null)}>{tr("Закрыть")}</Button>
               {displayed.some((s) => s.id === edit.id) && (
                 <Button
                   onClick={() => {
@@ -511,7 +519,7 @@ function WeekSchedule({
                     setEdit(null);
                   }}
                 >
-                  Убрать смену из графика
+                  {tr("Убрать смену из графика")}
                 </Button>
               )}
             </div>
@@ -521,17 +529,17 @@ function WeekSchedule({
       <div
         className={`mobile-week-strip ${view === "day" ? "show-day-strip" : ""}`}
         role="group"
-        aria-label="Дни недели"
+        aria-label={tr("Дни недели")}
       >
         {dates.map((date, i) => (
           <button
             key={date}
             aria-pressed={selectedDay === date}
-            aria-label={`${weekdays[i]}, ${date}`}
+            aria-label={tr(`${weekdays[i]}, ${date}`)}
             className={selectedDay === date ? "active" : ""}
             onClick={() => setSelectedDay(date)}
           >
-            <span>{weekdays[i]}</span>
+            <span>{tr(weekdays[i])}</span>
             <strong>{Number(date.slice(8))}</strong>
             <i
               className={
@@ -546,20 +554,20 @@ function WeekSchedule({
           <table>
             <thead>
               <tr>
-                <th>Сотрудник</th>
+                <th>{tr("Сотрудник")}</th>
                 {dates.map((date, i) => (
                   <th key={date}>
-                    {weekdays[i]} · {date.slice(8)}
+                    {tr(weekdays[i])} · {date.slice(8)}
                   </th>
                 ))}
-                <th>Часы</th>
+                <th>{tr("Часы")}</th>
               </tr>
             </thead>
             <tbody>
               {people.map((person) => (
                 <tr key={person.id}>
                   <td>
-                    <strong>{person.name}</strong>
+                    <strong>{demoText(person, "name")}</strong>
                   </td>
                   {dates.map((date) => (
                     <td key={date}>
@@ -578,7 +586,10 @@ function WeekSchedule({
                         ))}
                       <button
                         className="text-button"
-                        aria-label={`Добавить смену: ${person.name}, ${date}`}
+                        aria-label={tr("Добавить смену: {0}, {1}", [
+                          person.name,
+                          date,
+                        ])}
                         onClick={() =>
                           setEdit({
                             id: crypto.randomUUID(),
@@ -590,7 +601,7 @@ function WeekSchedule({
                           })
                         }
                       >
-                        + Смена
+                        {tr("+ Смена")}
                       </button>
                     </td>
                   ))}
@@ -598,7 +609,7 @@ function WeekSchedule({
                     {displayed
                       .filter((s) => s.person === person.id)
                       .reduce((n, s) => n + hours(s), 0)}{" "}
-                    ч
+                    {tr("ч")}
                   </td>
                 </tr>
               ))}
@@ -615,7 +626,7 @@ function WeekSchedule({
             key={date}
           >
             <h2>
-              {weekdays[i]}{" "}
+              {tr(weekdays[i])}{" "}
               <span>
                 {date.slice(8)}.{date.slice(5, 7)}
               </span>
@@ -636,20 +647,25 @@ function WeekSchedule({
                     <span>
                       {state.people.find((p) => p.id === s.person)?.name}
                     </span>
-                    <small>{hours(s)} ч · Изменить</small>
+                    <small>
+                      {hours(s)} {tr("ч · Изменить")}
+                    </small>
                   </button>
                 ) : (
                   <article className="schedule-shift" key={s.id}>
                     <strong>
                       {s.start}–{s.end}
                     </strong>
-                    <span>{s.department}</span>
-                    <small>{hours(s)} ч</small>
+                    <span>{tr(s.department)}</span>
+                    <small>
+                      {hours(s)}
+                      {tr("ч")}
+                    </small>
                   </article>
                 ),
               )}
             {!displayed.some((s) => s.date === date) && (
-              <p className="muted">Нет назначенных смен</p>
+              <p className="muted">{tr("Нет назначенных смен")}</p>
             )}
             {planning && (
               <Button
@@ -664,22 +680,24 @@ function WeekSchedule({
                   })
                 }
               >
-                + Смена
+                {tr("+ Смена")}
               </Button>
             )}
           </section>
         ))}
       </div>
       {!people.length && <Empty />}
-      <Section title={planning ? "Нагрузка и доступность" : "Моя доступность"}>
+      <Section
+        title={tr(planning ? "Нагрузка и доступность" : "Моя доступность")}
+      >
         {people.map((p) => (
           <div className="schedule-person" key={p.id}>
             <strong>
-              {p.name} ·{" "}
+              {demoText(p, "name")} ·{" "}
               {displayed
                 .filter((s) => s.person === p.id)
                 .reduce((n, s) => n + hours(s), 0)}{" "}
-              ч
+              {tr("ч")}
             </strong>
             <div className="schedule-days">
               {dates.map((date, i) => {
@@ -702,7 +720,7 @@ function WeekSchedule({
                         })
                       }
                     />
-                    {weekdays[i]} · недоступен
+                    {tr(weekdays[i])} {tr("· недоступен")}
                   </label>
                 );
               })}
@@ -737,33 +755,34 @@ function MonthCalendar({ state, actor, onSelect, department }) {
       <div className="month-heading">
         <button
           className="week-arrow"
-          aria-label="Предыдущий месяц"
+          aria-label={tr("Предыдущий месяц")}
           onClick={() => move(-1)}
         >
           ‹
         </button>
         <h2>
-          {new Date(`${first}T12:00:00`).toLocaleDateString("ru-RU", {
+          {new Date(`${first}T12:00:00`).toLocaleDateString(locale(), {
             month: "long",
             year: "numeric",
           })}
         </h2>
         <button
           className="week-arrow"
-          aria-label="Следующий месяц"
+          aria-label={tr("Следующий месяц")}
           onClick={() => move(1)}
         >
           ›
         </button>
       </div>
       <p className="hint">
-        Нажмите на дату, чтобы открыть смены. Здесь показан опубликованный
-        график.
+        {tr(
+          "Нажмите на дату, чтобы открыть смены. Здесь показан опубликованный график.",
+        )}
       </p>
       <div className="month-grid">
         {weekdays.map((d) => (
           <div className="month-weekday" key={d}>
-            {d}
+            {tr(d)}
           </div>
         ))}
         {Array.from({ length: 42 }, (_, i) => addDays(start, i)).map((date) => {
@@ -772,7 +791,7 @@ function MonthCalendar({ state, actor, onSelect, department }) {
             <button
               key={date}
               className={`month-cell ${date.startsWith(month) ? "" : "outside-month"} ${date === localDate() ? "today" : ""}`}
-              aria-label={`${date}, смен: ${list.length}`}
+              aria-label={tr("{0}, смен: {1}", [date, list.length])}
               onClick={() => onSelect(date)}
             >
               <strong>{Number(date.slice(8))}</strong>
@@ -783,10 +802,16 @@ function MonthCalendar({ state, actor, onSelect, department }) {
                     {state.people.find((p) => p.id === s.person)?.name}
                   </span>
                 ))}
-                {list.length > 2 && <small>Ещё {list.length - 2}</small>}
+                {list.length > 2 && (
+                  <small>
+                    {tr("Ещё")} {list.length - 2}
+                  </small>
+                )}
               </div>
               {!!list.length && (
-                <span className="month-count">{list.length} смен</span>
+                <span className="month-count">
+                  {list.length} {tr("смен")}
+                </span>
               )}
             </button>
           );

@@ -2626,3 +2626,23 @@ select option {
     display: grid;
   }
 }
+
+/* The language control stays available in every role and on small screens. */
+.workspace-language select {
+  width: auto;
+  max-width: 150px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .workspace-language select {
+    max-width: 115px;
+    font-size: 12px;
+  }
+}

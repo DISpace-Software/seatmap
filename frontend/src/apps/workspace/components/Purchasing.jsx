@@ -1,3 +1,5 @@
+import { demoText } from "../i18n/demoText.js";
+import { tr, locale } from "../i18n/messages.js";
 import React, { useState } from "react";
 import {
   Badge,
@@ -22,29 +24,29 @@ export function Purchasing({ state, open, query }) {
     <>
       <div className="metrics">
         <Metric
-          label="Ожидаем поставки"
+          label={tr("Ожидаем поставки")}
           value={
             state.orders.filter((o) =>
               ["ordered", "partial"].includes(o.status),
             ).length
           }
-          detail="Включая частичные доставки"
+          detail={tr("Включая частичные доставки")}
           icon="box"
         />
         <Metric
-          label="Нужно согласовать"
+          label={tr("Нужно согласовать")}
           value={state.orders.filter((o) => o.status === "draft").length}
-          detail="Заявки от команды"
+          detail={tr("Заявки от команды")}
           icon="check"
         />
         <Metric
-          label="Заказано"
+          label={tr("Заказано")}
           value={money(
             state.orders
               .filter((o) => o.status !== "draft")
               .reduce((a, o) => a + orderTotal(o), 0),
           )}
-          detail="Сумма демозаказов, не расходы"
+          detail={tr("Сумма демозаказов, не расходы")}
           icon="wallet"
         />
       </div>
@@ -54,26 +56,33 @@ export function Purchasing({ state, open, query }) {
             className={tab === "orders" ? "active" : ""}
             onClick={() => setTab("orders")}
           >
-            Заказы и доставки
+            {tr("Заказы и доставки")}
           </button>
           <button
             className={tab === "suppliers" ? "active" : ""}
             onClick={() => setTab("suppliers")}
           >
-            Поставщики
+            {tr("Поставщики")}
           </button>
         </div>
       </div>
       {tab === "orders" ? (
-        <Section title="Закупки" aside={<Badge>{orders.length} заказа</Badge>}>
+        <Section
+          title={tr("Закупки")}
+          aside={
+            <Badge>
+              {orders.length} {tr("заказа")}
+            </Badge>
+          }
+        >
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Заказ / поставщик</th>
-                  <th>Ожидаем</th>
-                  <th>Состояние</th>
-                  <th>Сумма</th>
+                  <th>{tr("Заказ / поставщик")}</th>
+                  <th>{tr("Ожидаем")}</th>
+                  <th>{tr("Состояние")}</th>
+                  <th>{tr("Сумма")}</th>
                   <th />
                 </tr>
               </thead>
@@ -102,13 +111,13 @@ export function Purchasing({ state, open, query }) {
                               : "purple"
                         }
                       >
-                        {orderStages[o.status]}
+                        {tr(orderStages[o.status])}
                       </Badge>
                     </td>
                     <td className="number">{money(orderTotal(o))}</td>
                     <td>
                       <Button onClick={() => open("order", o.id)} icon="arrow">
-                        Открыть
+                        {tr("Открыть")}
                       </Button>
                     </td>
                   </tr>
@@ -121,20 +130,20 @@ export function Purchasing({ state, open, query }) {
       ) : (
         <div className="card-grid">
           {state.suppliers.map((s) => (
-            <Section key={s.id} title={s.name}>
-              <p>{s.contact}</p>
+            <Section key={s.id} title={tr(s.name)}>
+              <p>{demoText(s, "contact")}</p>
               <dl className="definition">
-                <dt>Поставки</dt>
-                <dd>{s.days}</dd>
-                <dt>Условия</dt>
-                <dd>{s.terms}</dd>
-                <dt>Минимальный заказ</dt>
+                <dt>{tr("Поставки")}</dt>
+                <dd>{demoText(s, "days")}</dd>
+                <dt>{tr("Условия")}</dt>
+                <dd>{demoText(s, "terms")}</dd>
+                <dt>{tr("Минимальный заказ")}</dt>
                 <dd>{money(s.minimum)}</dd>
               </dl>
               <Button
                 onClick={() => open("newOrder", null, { supplier: s.id })}
               >
-                Создать заявку
+                {tr("Создать заявку")}
               </Button>
             </Section>
           ))}
@@ -154,32 +163,32 @@ export function NewOrder({ state, dispatch, close, defaults = {} }) {
   ]);
   return (
     <Form
-      submit="Создать заявку"
+      submit={tr("Создать заявку")}
       onSubmit={(p) => {
         if (dispatch("order.create", { ...p, lines })) close();
       }}
     >
-      <Field label="Поставщик">
+      <Field label={tr("Поставщик")}>
         <select name="supplier" defaultValue={defaults.supplier || "s1"}>
           {state.suppliers.map((x) => (
             <option value={x.id} key={x.id}>
-              {x.name}
+              {demoText(x, "name")}
             </option>
           ))}
         </select>
       </Field>
       <Field
-        label="Дата доставки"
+        label={tr("Дата доставки")}
         type="date"
         name="due"
         required
         defaultValue={localDate(1)}
       />
-      <h3>Товары</h3>
+      <h3>{tr("Товары")}</h3>
       {lines.map((l, i) => (
         <div className="purchase-line" key={i}>
           <select
-            aria-label={`Товар ${i + 1}`}
+            aria-label={tr("Товар {0}", [i + 1])}
             value={l.product}
             onChange={(e) =>
               setLines(
@@ -199,12 +208,12 @@ export function NewOrder({ state, dispatch, close, defaults = {} }) {
           >
             {state.products.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} · {p.unit}
+                {demoText(p, "name")} · {tr(p.unit)}
               </option>
             ))}
           </select>
           <Field
-            label="Количество"
+            label={tr("Количество")}
             type="number"
             min="0.01"
             step="0.01"
@@ -219,7 +228,7 @@ export function NewOrder({ state, dispatch, close, defaults = {} }) {
             }
           />
           <Field
-            label="Цена, €"
+            label={tr("Цена, €")}
             type="number"
             min="0"
             step="0.01"
@@ -238,7 +247,7 @@ export function NewOrder({ state, dispatch, close, defaults = {} }) {
               type="button"
               onClick={() => setLines(lines.filter((_, j) => j !== i))}
             >
-              Убрать
+              {tr("Убрать")}
             </Button>
           )}
         </div>
@@ -250,10 +259,10 @@ export function NewOrder({ state, dispatch, close, defaults = {} }) {
           setLines([...lines, { product: "p1", qty: 1, price: 3.2 }])
         }
       >
-        Добавить товар
+        {tr("Добавить товар")}
       </Button>
       <Field
-        label="Стоимость доставки, €"
+        label={tr("Стоимость доставки, €")}
         type="number"
         name="delivery"
         min="0"
@@ -262,8 +271,9 @@ export function NewOrder({ state, dispatch, close, defaults = {} }) {
         required
       />
       <p className="hint">
-        Демонстрационный заказ сохраняется локально. Поставщику ничего не
-        отправляется.
+        {tr(
+          "Демонстрационный заказ сохраняется локально. Поставщику ничего не отправляется.",
+        )}
       </p>
     </Form>
   );
@@ -278,29 +288,30 @@ export function OrderDetail({ order, state, dispatch, open }) {
   return (
     <>
       <div className="detail-summary">
-        <Badge tone="purple">{orderStages[order.status]}</Badge>
-        <h3>{supplier.name}</h3>
+        <Badge tone="purple">{tr(orderStages[order.status])}</Badge>
+        <h3>{demoText(supplier, "name")}</h3>
         <p>
-          Доставка: {order.due} · {supplier.terms}
+          {tr("Доставка:")} {order.due} · {demoText(supplier, "terms")}
         </p>
       </div>
       <div className="process">
-        <span className="complete">Заявка</span>
+        <span className="complete">{tr("Заявка")}</span>
         <Icon name="chevron" size={14} />
-        <span>Заказ</span>
+        <span>{tr("Заказ")}</span>
         <Icon name="chevron" size={14} />
-        <span>Приёмка</span>
+        <span>{tr("Приёмка")}</span>
         <Icon name="chevron" size={14} />
-        <span>Счёт</span>
+        <span>{tr("Счёт")}</span>
       </div>
       {order.lines.map((l, i) => {
         const p = state.products.find((p) => p.id === l.product);
         return (
           <div className="line-item" key={i}>
             <div>
-              <strong>{p.name}</strong>
+              <strong>{demoText(p, "name")}</strong>
               <small>
-                Заказано {l.qty} {p.unit} · принято {l.received} {p.unit}
+                {tr("Заказано")} {l.qty} {tr(p.unit)} {tr("· принято")}{" "}
+                {l.received} {tr(p.unit)}
               </small>
             </div>
             <strong>{money(l.qty * l.price)}</strong>
@@ -308,11 +319,11 @@ export function OrderDetail({ order, state, dispatch, open }) {
         );
       })}
       <div className="line-item">
-        <span>Доставка</span>
+        <span>{tr("Доставка")}</span>
         <span>{money(order.delivery)}</span>
       </div>
       <div className="total">
-        <span>Итого</span>
+        <span>{tr("Итого")}</span>
         <strong>{money(orderTotal(order))}</strong>
       </div>
       {["draft", "approved"].includes(order.status) && (
@@ -320,9 +331,11 @@ export function OrderDetail({ order, state, dispatch, open }) {
           variant="primary"
           onClick={() => dispatch("order.advance", { id: order.id })}
         >
-          {order.status === "draft"
-            ? "Согласовать заявку"
-            : "Отметить заказанным · демо"}
+          {tr(
+            order.status === "draft"
+              ? "Согласовать заявку"
+              : "Отметить заказанным · демо",
+          )}
         </Button>
       )}
       {["ordered", "partial"].includes(order.status) && !receipt && (
@@ -334,7 +347,7 @@ export function OrderDetail({ order, state, dispatch, open }) {
             setReceipt(true);
           }}
         >
-          Принять поставку
+          {tr("Принять поставку")}
         </Button>
       )}
       {receipt && (
@@ -345,11 +358,14 @@ export function OrderDetail({ order, state, dispatch, open }) {
               setReceipt(false);
           }}
         >
-          <h3>Фактически принято</h3>
+          <h3>{tr("Фактически принято")}</h3>
           {order.lines.map((l, i) => (
             <Field
               key={i}
-              label={`${state.products.find((p) => p.id === l.product).name} · осталось ${l.qty - l.received}`}
+              label={tr("{0} · осталось {1}", [
+                state.products.find((p) => p.id === l.product).name,
+                l.qty - l.received,
+              ])}
               type="number"
               required
               min="0"
@@ -363,15 +379,15 @@ export function OrderDetail({ order, state, dispatch, open }) {
               }
             />
           ))}
-          <Field label="Расхождения / комментарий">
+          <Field label={tr("Расхождения / комментарий")}>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Обязательно при частичной приёмке"
+              placeholder={tr("Обязательно при частичной приёмке")}
             />
           </Field>
           <Button variant="primary" type="submit">
-            Подтвердить приёмку
+            {tr("Подтвердить приёмку")}
           </Button>
         </form>
       )}
@@ -386,22 +402,22 @@ export function OrderDetail({ order, state, dispatch, open }) {
                 )
               }
             >
-              Открыть связанный счёт
+              {tr("Открыть связанный счёт")}
             </Button>
           ) : (
             <Button onClick={() => open("newInvoice", order.id)}>
-              Добавить счёт
+              {tr("Добавить счёт")}
             </Button>
           )}
         </div>
       )}
       {order.receipts.length > 0 && (
         <>
-          <h3>История поставок</h3>
+          <h3>{tr("История поставок")}</h3>
           {order.receipts.map((r) => (
             <div className="comment" key={r.id}>
-              <strong>{new Date(r.at).toLocaleString("ru-RU")}</strong>
-              <p>{r.note || "Принято без замечаний"}</p>
+              <strong>{new Date(r.at).toLocaleString(locale())}</strong>
+              <p>{tr(r.note || "Принято без замечаний")}</p>
               <small>
                 {r.quantities
                   .map(
@@ -423,43 +439,44 @@ export function Finance({ state, open, query }) {
     <>
       <div className="metrics">
         <Metric
-          label="К оплате"
+          label={tr("К оплате")}
           value={money(pending.reduce((a, i) => a + i.amount - i.paid, 0))}
-          detail="Остаток по всем демосчетам"
+          detail={tr("Остаток по всем демосчетам")}
           icon="wallet"
         />
         <Metric
-          label="Просрочено"
+          label={tr("Просрочено")}
           value={money(
             pending
               .filter((i) => i.due < localDate())
               .reduce((a, i) => a + i.amount - i.paid, 0),
           )}
-          detail="Требует внимания управляющего"
+          detail={tr("Требует внимания управляющего")}
           icon="clock"
           tone="warning"
         />
         <Metric
-          label="Учтено оплат"
+          label={tr("Учтено оплат")}
           value={money(state.invoices.reduce((a, i) => a + i.paid, 0))}
-          detail="Учёт вручную · без отправки денег"
+          detail={tr("Учёт вручную · без отправки денег")}
           icon="check"
         />
       </div>
       <div className="notice">
         <Icon name="wallet" />
-        Локальный финансовый учёт. Кнопка оплаты фиксирует запись, а не
-        банковский перевод.
+        {tr(
+          "Локальный финансовый учёт. Кнопка оплаты фиксирует запись, а не банковский перевод.",
+        )}
       </div>
-      <Section title="Счета поставщиков">
+      <Section title={tr("Счета поставщиков")}>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Счёт</th>
-                <th>Срок</th>
-                <th>Состояние</th>
-                <th>Сумма / остаток</th>
+                <th>{tr("Счёт")}</th>
+                <th>{tr("Срок")}</th>
+                <th>{tr("Состояние")}</th>
+                <th>{tr("Сумма / остаток")}</th>
                 <th />
               </tr>
             </thead>
@@ -493,25 +510,29 @@ export function Finance({ state, open, query }) {
                               : "purple"
                         }
                       >
-                        {i.status === "paid"
-                          ? "Оплачен"
-                          : i.status === "review"
-                            ? "На проверке"
-                            : i.paid
-                              ? "Частично оплачен"
-                              : "К оплате"}
+                        {tr(
+                          i.status === "paid"
+                            ? "Оплачен"
+                            : i.status === "review"
+                              ? "На проверке"
+                              : i.paid
+                                ? "Частично оплачен"
+                                : "К оплате",
+                        )}
                       </Badge>
                     </td>
                     <td>
                       <strong>{money(i.amount)}</strong>
-                      <small>Осталось {money(i.amount - i.paid)}</small>
+                      <small>
+                        {tr("Осталось")} {money(i.amount - i.paid)}
+                      </small>
                     </td>
                     <td>
                       <Button
                         onClick={() => open("invoice", i.id)}
                         icon="arrow"
                       >
-                        Открыть
+                        {tr("Открыть")}
                       </Button>
                     </td>
                   </tr>
@@ -528,46 +549,51 @@ export function InvoiceDetail({ invoice, state, dispatch }) {
     <>
       <div className="detail-summary">
         <Badge tone={invoice.status === "paid" ? "green" : "orange"}>
-          {invoice.status === "paid"
-            ? "Оплачен"
-            : invoice.status === "review"
-              ? "На проверке"
-              : "Согласован"}
+          {tr(
+            invoice.status === "paid"
+              ? "Оплачен"
+              : invoice.status === "review"
+                ? "На проверке"
+                : "Согласован",
+          )}
         </Badge>
         <h3>{state.suppliers.find((s) => s.id === invoice.supplier).name}</h3>
-        <p>Срок оплаты: {invoice.due}</p>
+        <p>
+          {tr("Срок оплаты:")} {invoice.due}
+        </p>
         {invoice.order && (
           <p>
-            Заказ: {state.orders.find((o) => o.id === invoice.order).number}
+            {tr("Заказ:")}{" "}
+            {state.orders.find((o) => o.id === invoice.order).number}
           </p>
         )}
       </div>
       <div className="total">
-        <span>Осталось оплатить</span>
+        <span>{tr("Осталось оплатить")}</span>
         <strong>{money(invoice.amount - invoice.paid)}</strong>
       </div>
       {invoice.status === "review" && (
         <Form
-          submit="Согласовать счёт"
+          submit={tr("Согласовать счёт")}
           onSubmit={(p) =>
             dispatch("invoice.approve", { ...p, id: invoice.id })
           }
         >
-          <Field label="Основание при расхождении с поставкой">
+          <Field label={tr("Основание при расхождении с поставкой")}>
             <textarea
               name="reason"
-              placeholder="Проверьте количество, цену и доставку"
+              placeholder={tr("Проверьте количество, цену и доставку")}
             />
           </Field>
         </Form>
       )}
       {invoice.status === "approved" && (
         <Form
-          submit="Учесть оплату · демо"
+          submit={tr("Учесть оплату · демо")}
           onSubmit={(p) => dispatch("invoice.pay", { ...p, id: invoice.id })}
         >
           <Field
-            label="Сумма платежа, €"
+            label={tr("Сумма платежа, €")}
             name="amount"
             type="number"
             required
@@ -577,30 +603,31 @@ export function InvoiceDetail({ invoice, state, dispatch }) {
             defaultValue={invoice.amount - invoice.paid}
           />
           <Field
-            label="Подтверждение / номер операции"
+            label={tr("Подтверждение / номер операции")}
             name="reference"
             required
-            placeholder="Например: платёжное поручение DEMO-12"
+            placeholder={tr("Например: платёжное поручение DEMO-12")}
           />
           <p className="hint">
-            Деньги не отправляются. Это запись о платеже в локальной
-            демонстрации.
+            {tr(
+              "Деньги не отправляются. Это запись о платеже в локальной демонстрации.",
+            )}
           </p>
         </Form>
       )}
-      <h3>История оплат</h3>
+      <h3>{tr("История оплат")}</h3>
       {invoice.payments.length ? (
         invoice.payments.map((p, i) => (
           <div className="line-item" key={i}>
             <div>
-              <strong>{p.reference}</strong>
-              <small>{new Date(p.at).toLocaleString("ru-RU")}</small>
+              <strong>{demoText(p, "reference")}</strong>
+              <small>{new Date(p.at).toLocaleString(locale())}</small>
             </div>
             <strong>{money(p.amount)}</strong>
           </div>
         ))
       ) : (
-        <Empty>Платежей ещё нет.</Empty>
+        <Empty>{tr("Платежей ещё нет.")}</Empty>
       )}
     </>
   );
