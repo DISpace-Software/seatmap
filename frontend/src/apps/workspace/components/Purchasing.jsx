@@ -11,7 +11,9 @@ import {
   Metric,
   Section,
 } from "./ui.jsx";
-import { money, orderTotal, orderStages } from "../domain/workspace.js";
+import { money } from "../i18n/money.js";
+import { orderStages } from "../i18n/statusLabels.js";
+import { orderTotal } from "../domain/orderTotal.js";
 import { localDate } from "../data/seed.js";
 export function Purchasing({ state, open, query }) {
   const [tab, setTab] = useState("orders");

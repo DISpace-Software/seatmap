@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execute } from "../domain/workspace.js";
+import { execute } from "../application/execute.js";
 import { seed, localDate } from "../data/seed.js";
 const manager = { name: "Елена", role: "manager" },
   staff = { name: "Мартин", role: "staff" };
@@ -205,7 +205,13 @@ test("repository prevents stale overwrites and isolates tenant keys", async () =
     setItem: (k, v) => storage.set(k, v),
     removeItem: (k) => storage.delete(k),
   };
-  const { load, save } = await import("../data/repository.js");
+  const { createLocalStorageRepository } = await import(
+    "../infrastructure/localStorageRepository.js"
+  );
+  const { load, save } = createLocalStorageRepository({
+    storage: globalThis.localStorage,
+    seed,
+  });
   const a = load("casa");
   const changed = run(a, "handover.add", { text: "Смена" });
   save(changed, 0);

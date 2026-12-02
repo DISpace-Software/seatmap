@@ -1,10 +1,11 @@
+import { activityText } from "./i18n/activityText.js";
 import { demoText } from "./i18n/demoText.js";
 import { tr, locale, getLanguage, setLanguage } from "./i18n/messages.js";
 import { Timekeeping } from "./components/Timekeeping.jsx";
 import { Schedule } from "./components/Schedule.jsx";
 import React, { useEffect, useState } from "react";
-import { execute, orderTotal } from "./domain/workspace.js";
-import { load, save, reset } from "./data/repository.js";
+import { orderTotal } from "./domain/orderTotal.js";
+import { workspaceService } from "./runtime.js";
 import { restaurants, localDate } from "./data/seed.js";
 import {
   Icon,
@@ -92,7 +93,7 @@ export default function App() {
 function Workspace({ tenant, setTenant, language, changeLanguage }) {
   const [state, setState] = useState(() => {
     try {
-      return load(tenant);
+      return workspaceService.load(tenant);
     } catch {
       return null;
     }
@@ -133,10 +134,9 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
   }, [message]);
   function dispatch(type, payload) {
     try {
-      const next = execute(state, { type, payload }, actor);
-      save(next, state.revision);
+      const next = workspaceService.dispatch(state, { type, payload }, actor);
       setState(next);
-      setMessage({ text: next.activity[0].text });
+      setMessage({ activity: next.activity[0] });
       return true;
     } catch (error) {
       setMessage({ error: true, text: error.message });
@@ -168,8 +168,7 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
         <Button
           onClick={() =>
             download(
-              localStorage.getItem(`seatmap.workspace.preview.v1.${tenant}`) ||
-                "",
+              workspaceService.readRaw(tenant) || "",
               `${tenant}-recovery.txt`,
               "text/plain",
             )
@@ -184,7 +183,7 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
                 tr("Сбросить локальные демоданные этого ресторана?"),
               )
             )
-              setState(reset(tenant));
+              setState(workspaceService.reset(tenant));
           }}
         >
           {tr("Сбросить демо")}
@@ -473,7 +472,7 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
           role={message.error ? "alert" : "status"}
         >
           <Icon name={message.error ? "close" : "check"} />
-          {tr(message.text)}
+          {message.activity ? activityText(message.activity) : tr(message.text)}
           <button
             aria-label={tr("Скрыть уведомление")}
             onClick={() => setMessage(null)}
@@ -502,7 +501,9 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
               className={message.error ? "notice error" : "notice"}
               role={message.error ? "alert" : "status"}
             >
-              {tr(message.text)}
+              {message.activity
+                ? activityText(message.activity)
+                : tr(message.text)}
             </div>
           )}
           {drawer.type === "newTask" && (
@@ -867,7 +868,7 @@ function Workspace({ tenant, setTenant, language, changeLanguage }) {
                         ]),
                       )
                     ) {
-                      setState(reset(tenant));
+                      setState(workspaceService.reset(tenant));
                       close();
                     }
                   }}

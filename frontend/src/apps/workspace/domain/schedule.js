@@ -136,7 +136,8 @@ export function suggestWeek({
         break;
       }
       const shift = {
-        id: crypto.randomUUID(),
+        // Stable draft identity makes the same planning input reproducible.
+        id: `suggested:${candidate.person.id}:${date}:${start}:${end}`,
         person: candidate.person.id,
         department,
         date,

@@ -8,7 +8,7 @@ import {
   addDays,
 } from "../domain/schedule.js";
 import { seed } from "../data/seed.js";
-import { execute } from "../domain/workspace.js";
+import { execute } from "../application/execute.js";
 const people = seed("casa").people;
 const week = "2026-12-07";
 const shift = (overrides = {}) => ({

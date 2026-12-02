@@ -1,10 +1,10 @@
+import { clockTime } from "../i18n/dateTime.js";
 import { demoText } from "../i18n/demoText.js";
 import { tr, locale, formatNumber } from "../i18n/messages.js";
 import React, { useEffect, useState } from "react";
 import { Button, Badge, Field, Form, Section, Metric, Empty } from "./ui.jsx";
 import {
   civilDate,
-  clockTime,
   minutesWorked,
   monthTotals,
   localStamp,

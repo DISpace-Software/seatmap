@@ -11,7 +11,7 @@ import {
   Icon,
   Section,
 } from "./ui.jsx";
-import { stages } from "../domain/workspace.js";
+import { stages } from "../i18n/statusLabels.js";
 import { localDate } from "../data/seed.js";
 export function TaskCard({ task, onClick, dragProps = {} }) {
   const late = task.due < localDate() && task.status !== "done";

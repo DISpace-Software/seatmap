@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execute } from "../domain/workspace.js";
+import { execute } from "../application/execute.js";
 import { seed } from "../data/seed.js";
 import {
   minutesWorked,

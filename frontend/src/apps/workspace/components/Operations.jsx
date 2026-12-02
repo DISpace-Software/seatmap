@@ -1,3 +1,4 @@
+import { activityText } from "../i18n/activityText.js";
 import { demoText } from "../i18n/demoText.js";
 import { tr, locale } from "../i18n/messages.js";
 import React, { useState } from "react";
@@ -12,7 +13,8 @@ import {
   Metric,
   Section,
 } from "./ui.jsx";
-import { money, stages } from "../domain/workspace.js";
+import { money } from "../i18n/money.js";
+import { stages } from "../i18n/statusLabels.js";
 import { localDate } from "../data/seed.js";
 import { TaskCard } from "./Tasks.jsx";
 export function Today({ state, actor, open, navigate }) {
@@ -188,7 +190,7 @@ export function Activity({ state, limit = 20 }) {
         <div key={a.id}>
           <i />
           <div>
-            <strong>{tr(a.text)}</strong>
+            <strong>{activityText(a)}</strong>
             <small>
               {a.actor} ·{" "}
               {new Date(a.at).toLocaleTimeString(locale(), {

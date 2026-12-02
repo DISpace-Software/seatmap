@@ -48,11 +48,11 @@ builds. Do not deploy this demo as an authenticated staff application.
 
 - `src/apps/workspace/App.jsx`: local shell, navigation, demo identity and drawers.
 - `components/`: presentation and command forms, grouped by workflow.
-- `domain/workspace.js`: pure command handler; validates transitions, task ownership,
+- `application/execute.js` and `domain/commands/`: command transaction and business modules; validate transitions, task ownership,
   receipt quantities, invoice reconciliation and payments. Copies state first, so
   an invalid multi-line receipt cannot partially mutate inventory.
 - `data/seed.js`: fictional fixtures; dates relative to local day on first creation.
-- `data/repository.js`: browser-only persistence, namespaced by tenant. Saves before
+- `infrastructure/localStorageRepository.js`: browser-only persistence, namespaced by tenant. Saves before
   rendering success, rejects stale revision writes and surfaces quota errors.
 - `tests/`: business invariants and tenant persistence checks.
 
@@ -145,3 +145,7 @@ Workspace defaults to Bulgarian, irrespective of the browser language. The heade
 `i18n/demoText.js` translates only untouched known demo fixtures and built-in checklist items. Employee names, user-created tasks/comments/documents and edited fixture content stay verbatim. Existing records require no migration. Browser storage failures fall back to Bulgarian and language selection remains usable for the current session.
 
 Verification: default Bulgarian and live English switching inspected in Chrome, including timekeeping; Bulgarian also observed for Cofein. Automated checks cover complete BG/EN catalogs and placeholder parity, defaults and blocked storage, persistence, locale formatting, legacy activity and preservation of user content. Full device acceptance testing remains outstanding. This change is local to Workspace; it does not deploy or modify the guest mobile app.
+
+### Architecture refactor
+
+See [Workspace architecture](workspace-architecture.md) for implemented module boundaries, command/repository contracts, audit findings, limitations and the production migration path.

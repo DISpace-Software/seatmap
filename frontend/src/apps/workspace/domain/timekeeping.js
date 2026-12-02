@@ -8,16 +8,10 @@ export const civilDate = (value) =>
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(value));
-export const clockTime = (value) =>
-  new Intl.DateTimeFormat("ru-RU", {
-    timeZone: zone,
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
 const check = (condition, message) => {
   if (!condition) throw Error(message);
 };
-export const minutesWorked = (entry, until = new Date().toISOString()) => {
+export const minutesWorked = (entry, until = entry.end) => {
   const end = Date.parse(entry.end || until);
   const pause = (entry.breaks || []).reduce(
     (n, b) =>
@@ -102,7 +96,7 @@ export function calculateSegments(entry, rates) {
   }
   return result;
 }
-export function applyTimeCommand(s, type, p, actor, now) {
+export function applyTimeCommand(s, type, p, actor, now, createId) {
   const own = s.people.find((x) => x.name === actor.name);
   check(own, "Сотрудник не найден");
   s.timeEntries ||= [];
@@ -131,7 +125,7 @@ export function applyTimeCommand(s, type, p, actor, now) {
       "На эту дату ставка уже задана. Добавьте новую дату действия.",
     );
     s.payRates.push({
-      id: crypto.randomUUID(),
+      id: createId(),
       person: p.person,
       from: p.from,
       cents: Math.round(Number(p.rate) * 100),
@@ -153,7 +147,7 @@ export function applyTimeCommand(s, type, p, actor, now) {
       (x) => x.person === own.id && x.date === date,
     );
     entries.push({
-      id: crypto.randomUUID(),
+      id: createId(),
       person: own.id,
       start: now,
       end: null,
