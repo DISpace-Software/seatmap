@@ -1,3 +1,4 @@
+import { Schedule } from "./components/Schedule.jsx";
 import React, { useEffect, useState } from "react";
 import { execute, orderTotal } from "./domain/workspace.js";
 import { load, save, reset } from "./data/repository.js";
@@ -35,13 +36,21 @@ const navigation = [
   ["purchasing", "cart", "Закупки", "От заявки до принятой поставки"],
   ["stock", "box", "Склад", "Остатки и движения продуктов"],
   ["finance", "wallet", "Финансы", "Счета, согласования и учёт оплат"],
+  ["schedule", "calendar", "График", "Смены, доступность и нагрузка"],
   ["team", "team", "Команда", "Люди, смены и передача дел"],
   ["documents", "doc", "Документы", "Инструкции, файлы и версии"],
   ["equipment", "tool", "Оборудование", "Сервис и заявки на ремонт"],
   ["events", "calendar", "Мероприятия", "План, бюджет и задачи"],
   ["reports", "chart", "Отчёты", "Показатели и история действий"],
 ];
-const staffPages = ["today", "tasks", "team", "documents", "equipment"];
+const staffPages = [
+  "today",
+  "tasks",
+  "schedule",
+  "team",
+  "documents",
+  "equipment",
+];
 function download(data, name, type = "application/json") {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement("a");
@@ -62,6 +71,7 @@ function Workspace({ tenant, setTenant }) {
       return null;
     }
   });
+  const [scheduleDirty, setScheduleDirty] = useState(false);
   const [page, setPage] = useState("today");
   const [role, setRole] = useState("manager");
   const [query, setQuery] = useState("");
@@ -107,9 +117,16 @@ function Workspace({ tenant, setTenant }) {
     setDrawer({ type, id, defaults });
   const close = () => setDrawer(null);
   const navigate = (key) => {
+    if (
+      scheduleDirty &&
+      !window.confirm("Отменить неопубликованный черновик графика?")
+    )
+      return false;
+    setScheduleDirty(false);
     setPage(key);
     setQuery("");
     close();
+    return true;
   };
   if (!state)
     return (
@@ -141,7 +158,15 @@ function Workspace({ tenant, setTenant }) {
       </main>
     );
   const current = navigation.find((x) => x[0] === page);
-  const common = { state, actor, open, dispatch, query, navigate };
+  const common = {
+    state,
+    actor,
+    open,
+    dispatch,
+    query,
+    navigate,
+    setScheduleDirty,
+  };
   const titles = {
     task: "Карточка задачи",
     newTask: "Новая задача",
@@ -193,7 +218,13 @@ function Workspace({ tenant, setTenant }) {
           <select
             aria-label="Ресторан"
             value={tenant}
-            onChange={(e) => setTenant(e.target.value)}
+            onChange={(e) => {
+              if (
+                !scheduleDirty ||
+                window.confirm("Отменить неопубликованный черновик графика?")
+              )
+                setTenant(e.target.value);
+            }}
           >
             {restaurants.map((r) => (
               <option key={r.id} value={r.id}>
@@ -257,12 +288,12 @@ function Workspace({ tenant, setTenant }) {
                 aria-label="Демонстрационная роль"
                 value={role}
                 onChange={(e) => {
-                  setRole(e.target.value);
-                  navigate("today");
+                  if (navigate("today")) setRole(e.target.value);
                 }}
               >
                 <option value="manager">Управляющий · демо</option>
                 <option value="staff">Сотрудник · демо</option>
+                <option value="chef">Шеф-повар · демо</option>
               </select>
             </div>
           </div>
@@ -322,7 +353,7 @@ function Workspace({ tenant, setTenant }) {
               </h1>
               <p>{current[3]}</p>
             </div>
-            {role === "manager" && (
+            {role === "manager" && page !== "schedule" && (
               <Button
                 variant="primary"
                 icon="plus"
@@ -342,6 +373,7 @@ function Workspace({ tenant, setTenant }) {
           {page === "stock" && <Stock {...common} />}
           {page === "finance" && <Finance {...common} />}
           {page === "team" && <Team {...common} />}
+          {page === "schedule" && <Schedule {...common} />}
           {page === "documents" && <Documents {...common} />}
           {page === "equipment" && <Equipment {...common} />}
           {page === "events" && <Events {...common} />}

@@ -110,8 +110,8 @@ export function Today({ state, actor, open, navigate }) {
           {!tasks.length && <Empty />}
         </Section>
         <Section
-          title="Команда на смене"
-          aside={<Badge tone="green">{state.people.length} в демоплане</Badge>}
+          title="Команда и смены сегодня"
+          aside={<Badge tone="green">{new Set((state.schedule || []).filter(s => s.date === localDate()).map(s => s.person)).size} на смене</Badge>}
         >
           {state.people.map((p) => (
             <div className="person-row" key={p.id}>
@@ -120,7 +120,12 @@ export function Today({ state, actor, open, navigate }) {
                 <strong>{p.name}</strong>
                 <small>{p.role}</small>
               </div>
-              <span>{p.shift}</span>
+              <span>
+                {(state.schedule || [])
+                  .filter((s) => s.person === p.id && s.date === localDate())
+                  .map((s) => `${s.start}–${s.end}`)
+                  .join(", ") || "Смена не назначена"}
+              </span>
             </div>
           ))}
           <Button variant="wide" onClick={() => navigate("team")}>
@@ -275,12 +280,16 @@ export function Stock({ state, open, query }) {
     </>
   );
 }
-export function Team({ state, actor, open, dispatch }) {
+export function Team({ state, actor, open, dispatch, navigate }) {
   return (
     <>
       <Section
         title="Команда и расписание"
-        aside={<Badge>Демонстрационная смена</Badge>}
+        aside={
+          <Button onClick={() => navigate("schedule")}>
+            Открыть календарь смен
+          </Button>
+        }
       >
         <div className="team-grid">
           {state.people.map((p) => (
@@ -288,7 +297,7 @@ export function Team({ state, actor, open, dispatch }) {
               <Avatar name={p.name} />
               <h3>{p.name}</h3>
               <p>{p.role}</p>
-              <Badge tone="green">{p.shift}</Badge>
+              <Badge>{p.department}</Badge>
               <small>
                 {
                   state.tasks.filter(
@@ -298,8 +307,8 @@ export function Team({ state, actor, open, dispatch }) {
                 открытых задач
               </small>
               {actor.role === "manager" && (
-                <Button onClick={() => open("shift", p.id)}>
-                  Изменить смену
+                <Button onClick={() => navigate("schedule")}>
+                  Планировать смены
                 </Button>
               )}
             </article>

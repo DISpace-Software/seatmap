@@ -113,3 +113,13 @@ Tasks can be dragged between stages with a mouse. Each card also provides a nati
 On an initial phone-width visit the task list is selected. Board view remains available. Mobile navigation uses a section selector; forms become single-column and task details occupy the full viewport. These are responsive web changes, not changes to the Flutter guest app.
 
 Verification: 17 domain/repository tests pass, Vite build and ESLint pass. Desktop board rendering inspected in Chrome. The actual pointer-drag check was interrupted by the computer tool reporting `noWindowsAvailable`; physical phone/tablet testing remains outstanding. Do not equate unit tests with device acceptance testing.
+
+### Weekly scheduling
+
+The Graph/График section supports manual shifts, a deterministic scheduling assistant, draft review and explicit publication. Managers plan each department; the demo chef can publish only kitchen shifts. Employees see their own published calendar and may mark days unavailable unless a published shift already exists. Availability records do not collect private absence reasons.
+
+The assistant fills selected days/time ranges with employees of the department, prioritizing lower weekly hours. It preserves current assignments, checks unavailability, overlapping shifts, minimum rest including adjacent weeks, and a weekly hours cap. It explicitly returns staffing shortages. It is a greedy heuristic, not a mathematically optimal solver. Publication validates the entire department/week atomically and preserves other departments and weeks. Constraints are demo configuration, not legal compliance checks. Shifts are same-day, at most 12 hours; overnight shifts, breaks/payroll, leave approval, swapping, individual contract limits and notifications are not implemented. Dates/times are restaurant civil dates; holiday/DST elapsed payroll calculation is outside scope.
+
+Drafts remain in memory until published; leaving the page/week/department or reloading prompts about unsaved changes. Published shifts persist in the existing tenant-local repository. There is still no server authentication or multi-device distribution: roles are simulations and publication is local only.
+
+Validation: 25 unit tests pass including 8 scheduling cases. Chrome UI walkthrough generated 5 shifts, displayed a 24/16-hour distribution and successfully published the demo week. Mobile CSS provides a day-by-day agenda, but physical phone/tablet testing remains outstanding.
