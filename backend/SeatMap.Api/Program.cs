@@ -1,3 +1,4 @@
+using SeatMap.Api.Services.Ekipo.Calendar;
 using SeatMap.Api.Services.Ekipo;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
@@ -50,6 +51,9 @@ builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddScoped<ICurrentTenant>(provider => provider.GetRequiredService<CurrentTenant>());
 builder.Services.AddScoped<TenantDatabaseConnectionResolver>();
 builder.Services.AddScoped<EkipoDatabaseConfiguration>();
+builder.Services.AddScoped<GoogleCalendarSync>();
+builder.Services.AddHttpClient("GoogleCalendar", client => client.Timeout = TimeSpan.FromSeconds(15));
+if (ekipoOnly) builder.Services.AddHostedService<GoogleCalendarWorker>();
 builder.Services.AddDbContext<EkipoDbContext>((provider, options) => {
     options.UseNpgsql(EF.IsDesignTime ? "Host=127.0.0.1;Database=ekipo_design_only;Username=design" : provider.GetRequiredService<EkipoDatabaseConfiguration>().Resolve());
 });

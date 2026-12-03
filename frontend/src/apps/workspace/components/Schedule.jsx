@@ -1,3 +1,4 @@
+import { GoogleCalendar } from "./GoogleCalendar.jsx";
 import { Leave } from "./Leave.jsx";
 import { demoText } from "../i18n/demoText.js";
 import { tr, locale } from "../i18n/messages.js";
@@ -31,6 +32,7 @@ export function Schedule(props) {
   return (
     <>
       <Leave {...props} />
+      <GoogleCalendar />
       <div
         className="segmented calendar-view-toggle"
         aria-label={tr("Вид календаря")}

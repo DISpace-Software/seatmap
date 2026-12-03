@@ -1,3 +1,5 @@
+import 'features/google_calendar_screen.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'brand/ekipo_brand.dart';
@@ -477,6 +479,15 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
             );
             if (mounted) setState(() {});
           },
+        ),
+      ),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.event_available_outlined),
+        label: const Text('Google Calendar'),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => GoogleCalendarScreen(store: widget.store),
+          ),
         ),
       ),
       Card(

@@ -180,4 +180,75 @@ Check(await api.DecideLeave(sick,new("approve",null)) is OkObjectResult,"documen
 Actor(2,"Waiter");
 Check(Body(await api.Leaves(2027)).GetProperty("mine").GetProperty("paidUsed").GetInt32()==0,"sickness never consumes paid allowance");
 
+// Google Calendar: local fake transport, never sends employee data to Google.
+var calendarConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
+    ["GoogleCalendar:ClientId"]="test-client", ["GoogleCalendar:ClientSecret"]="test-secret",
+    ["GoogleCalendar:PublicApiUrl"]="https://api.example.test", ["GoogleCalendar:EncryptionKey"]=Convert.ToBase64String(new byte[32])
+}).Build();
+var transport = new CalendarFake();
+var calendars = new SeatMap.Api.Services.Ekipo.Calendar.GoogleCalendarSync(store,db,tenant,calendarConfig,transport);
+Check(calendars.Configured,"calendar requires complete configuration");
+var startUrl = await calendars.Start(2);
+var ticket = Uri.UnescapeDataString(new Uri(startUrl).Query.Split('=')[1]);
+Check(await calendars.Authorize(ticket+"x") == null,"reject altered OAuth ticket");
+var calendarAuth = await calendars.Authorize(ticket);
+Check(calendarAuth != null && calendarAuth.Value.Url.Contains("code_challenge_method=S256"),"OAuth uses PKCE");
+Check(await calendars.Authorize(ticket) == null,"browser handoff ticket single-use");
+Check(!await calendars.Complete(ticket,"wrong-cookie","code"),"OAuth requires originating browser cookie");
+Check(await calendars.Complete(ticket,calendarAuth!.Value.Cookie,"code"),"OAuth valid callback connects");
+Check(!await calendars.Complete(ticket,calendarAuth.Value.Cookie,"code"),"OAuth callback cannot replay");
+var stored = await calendars.Read(2);
+Check(stored.RefreshToken != null && !stored.RefreshToken.Contains("fake-refresh"),"refresh token encrypted at rest");
+var fixture = new EkipoWorkspace {
+ Shifts = [new("night",2,new DateTime(2026,12,5),"22:00","06:00","Bar"),new("other",1,new DateTime(2026,12,5),"10:00","12:00","Kitchen")],
+ LeaveRequests = [new("sickness",2,"Worker","sick",new DateOnly(2026,12,10),new DateOnly(2026,12,11),[],"approved",DateTime.UtcNow,"secret-medical-document"),
+ new("pending",2,"Worker","paid",new DateOnly(2026,12,15),new DateOnly(2026,12,16),[],"pending",DateTime.UtcNow)]
+};
+var projection = SeatMap.Api.Services.Ekipo.Calendar.CalendarProjection.Build(fixture,2,"Casa");
+Check(projection.Count==2,"calendar exports own shifts and only approved absence");
+var projected = JsonSerializer.Serialize(projection);
+Check(!projected.Contains("secret-medical") && !projected.Contains("sick") && !projected.Contains("Worker"),"calendar excludes clinical and identity details");
+Check(projected.Contains("2026-12-06T06:00:00") && projected.Contains("2026-12-12"),"overnight shift and exclusive all-day end dates");
+var workspaceRow = await store.Documents.SingleAsync(x=>x.Key=="ekipo.workspace.v1");
+workspaceRow.Value = JsonSerializer.Serialize(fixture,new JsonSerializerOptions(JsonSerializerDefaults.Web)); await store.SaveChangesAsync();
+await calendars.Sync(2);
+Check(transport.Inserts == 2 && (await calendars.Read(2)).LastSyncedAt != null,"first sync creates calendar and two events");
+await calendars.Sync(2);
+Check(transport.Inserts == 2,"unchanged sync does not duplicate events");
+fixture.Shifts.Clear(); workspaceRow.Value=JsonSerializer.Serialize(fixture,new JsonSerializerOptions(JsonSerializerDefaults.Web)); await store.SaveChangesAsync();
+await calendars.Sync(2);
+Check(transport.Deletes==1,"removed shift removes managed event");
+fixture.LeaveRequests.Clear(); workspaceRow.Value=JsonSerializer.Serialize(fixture,new JsonSerializerOptions(JsonSerializerDefaults.Web)); await store.SaveChangesAsync();
+transport.FailDelete=true; await calendars.Sync(2);
+Check((await calendars.Read(2)).Status=="retry" && (await calendars.Read(2)).Events.Count==1,"failed deletion stays queued for retry");
+transport.FailDelete=false; await calendars.Sync(2);
+Check((await calendars.Read(2)).Events.Count==0,"retry reconciles cancelled absence");
+transport.Revoked=true; await calendars.Sync(2);
+Check((await calendars.Read(2)).Status=="reconnect","revoked Google grant asks for reconnection");
+transport.Revoked=false;
+await calendars.Disconnect(2);
+Check((await calendars.Read(2)).RefreshToken==null,"disconnect removes stored credential");
+var calls=transport.Calls; await calendars.Sync(2); Check(transport.Calls==calls,"disconnected calendar never calls Google");
+
 Console.WriteLine($"{checks} checks passed");
+
+sealed class CalendarFake : HttpMessageHandler, IHttpClientFactory
+{
+ public int Inserts, Deletes, Calls;
+ public bool FailDelete, Revoked;
+ private readonly HashSet<string> ids = [];
+ public HttpClient CreateClient(string name) => new(this, false);
+ protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+ {
+  Calls++; var path=req.RequestUri!.AbsolutePath; var code=System.Net.HttpStatusCode.OK; object body=new {};
+  if(path=="/token" && Revoked) code=System.Net.HttpStatusCode.BadRequest;
+  else if(path=="/token") body=new {access_token="fake-access",refresh_token="fake-refresh",scope=SeatMap.Api.Services.Ekipo.Calendar.GoogleCalendarSync.Scope};
+  else if(path=="/calendar/v3/calendars") body=new {id="test-calendar"};
+  else if(req.Method==HttpMethod.Post && path.EndsWith("/events")) {
+    var data=JsonSerializer.Deserialize<JsonElement>(await req.Content!.ReadAsStringAsync(ct)); ids.Add(data.GetProperty("id").GetString()!); Inserts++;
+  } else if(req.Method==HttpMethod.Put && !ids.Contains(path.Split('/').Last())) code=System.Net.HttpStatusCode.NotFound;
+  else if(req.Method==HttpMethod.Delete && FailDelete) code=System.Net.HttpStatusCode.TooManyRequests;
+  else if(req.Method==HttpMethod.Delete) {ids.Remove(path.Split('/').Last()); Deletes++;}
+  return new HttpResponseMessage(code){Content=System.Net.Http.Json.JsonContent.Create(body)};
+ }
+}
