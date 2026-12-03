@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter_svg/flutter_svg.dart';
+import 'brand/ekipo_brand.dart';
 
 import 'core/ekipo_store.dart';
 import 'features/tasks_screen.dart';
@@ -17,10 +17,13 @@ Future<void> main() async {
   const demo = bool.fromEnvironment('EKIPO_DEMO', defaultValue: false);
   if (!demo) {
     runApp(
-      ServerEntry(
-        url: const String.fromEnvironment('EKIPO_API_URL'),
-        tenant: const String.fromEnvironment('EKIPO_TENANT_ID'),
-        workspace: (store, logout) => EkipoApp(store: store, onLogout: logout),
+      EkipoStartup(
+        child: ServerEntry(
+          url: const String.fromEnvironment('EKIPO_API_URL'),
+          tenant: const String.fromEnvironment('EKIPO_TENANT_ID'),
+          workspace: (store, logout) =>
+              EkipoApp(store: store, onLogout: logout),
+        ),
       ),
     );
     return;
@@ -28,7 +31,7 @@ Future<void> main() async {
   final store = EkipoStore();
   try {
     await store.load();
-    runApp(EkipoApp(store: store));
+    runApp(EkipoStartup(child: EkipoApp(store: store)));
   } catch (_) {
     runApp(
       const MaterialApp(
@@ -196,24 +199,7 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
     return Scaffold(
       appBar: AppBar(
         centerTitle: false,
-        title: Row(
-          children: [
-            SvgPicture.asset('assets/brand/mark.svg', width: 34, height: 34),
-            const SizedBox(width: 10),
-            const Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  'EKIPO',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        title: const EkipoBrand(size: 34),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 18),

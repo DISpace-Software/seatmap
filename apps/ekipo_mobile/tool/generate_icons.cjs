@@ -8,11 +8,12 @@ const svg = fs.readFileSync(path.join(root, 'assets/brand/mark.svg'), 'utf8');
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    const page = await browser.newPage({ deviceScaleFactor: 1 });
     const render = async (file, size) => {
-      await page.setViewportSize({ width: size, height: size });
+      const page = await browser.newPage({ deviceScaleFactor: 1, viewport: { width: size, height: size } });
       await page.setContent(`<style>html,body{margin:0;width:100%;height:100%;background:#211b36}svg{display:block;width:100%;height:100%}</style>${svg}`);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.screenshot({path: path.join(root, file), omitBackground: false});
+      await page.close();
     };
     const folder = 'ios/Runner/Assets.xcassets/AppIcon.appiconset';
     const icons = JSON.parse(fs.readFileSync(path.join(root, folder, 'Contents.json'))).images;
@@ -27,5 +28,8 @@ const svg = fs.readFileSync(path.join(root, 'assets/brand/mark.svg'), 'utf8');
       await render(`web/icons/Icon-maskable-${size}.png`,size);
     }
     await render('web/favicon.png',32);
+    for (const scale of [1,2,3]) {
+      await render(`ios/Runner/Assets.xcassets/LaunchImage.imageset/LaunchImage${scale === 1 ? '' : '@'+scale+'x'}.png`,128*scale);
+    }
   } finally { await browser.close(); }
 })();

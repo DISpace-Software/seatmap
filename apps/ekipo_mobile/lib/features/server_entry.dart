@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../brand/ekipo_brand.dart';
 import '../core/ekipo_api.dart';
 import '../core/ekipo_store.dart';
 
@@ -167,13 +168,7 @@ class _ServerEntryState extends State<ServerEntry> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'EKIPO',
-                      style: TextStyle(
-                        fontSize: 38,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                    const EkipoBrand(size: 64),
                     const SizedBox(height: 12),
                     const Text(
                       'Влезте със служебния си профил. Достъпът до ресторанта се определя от управляващия.',
