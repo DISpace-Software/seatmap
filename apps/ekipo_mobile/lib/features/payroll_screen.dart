@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/ekipo_store.dart';
+import '../brand/ekipo_brand.dart';
+import '../brand/restaurant_identity.dart';
 
 /// Owner-only monthly view. The server owns time boundaries and pay arithmetic;
 /// the device never recalculates wages from locally cached shifts.
@@ -86,6 +88,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
         builder: (context, update) => PopScope(
           canPop: !saving,
           child: AlertDialog(
+            scrollable: true,
             title: Text(tr('Почасова ставка', 'Hourly rate')),
             content: Form(
               key: form,
@@ -196,7 +199,28 @@ class _PayrollScreenState extends State<PayrollScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const EkipoBrand(size: 30),
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: RestaurantIdentity(name: widget.store.restaurantName),
+        ),
+      ],
+    ),
+    body: SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: _content(context),
+        ),
+      ),
+    ),
+  );
+
+  Widget _content(BuildContext context) {
     if (!_allowed || widget.store.api == null) {
       return Center(
         child: Padding(
@@ -213,12 +237,14 @@ class _PayrollScreenState extends State<PayrollScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(20),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           Text(
-            tr('Възнаграждения', 'Payroll'),
-            style: Theme.of(context).textTheme.headlineSmall,
+            tr('Заплати на екипа', 'Team payroll'),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           Text(
@@ -226,6 +252,8 @@ class _PayrollScreenState extends State<PayrollScreen> {
               'Ориентировъчни брутни начисления по отчетено време. Не е фиш за заплата и не включва данъци или удръжки. Периодът е по часовата зона на София.',
               'Estimated gross accruals from recorded time. Not a payslip; taxes and deductions are not included. Periods use Sofia time.',
             ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(height: 1.45),
           ),
           const SizedBox(height: 16),
           Row(
@@ -345,7 +373,11 @@ class _PayrollScreenState extends State<PayrollScreen> {
     children: [
       Text(label, style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 4),
-      Text(value, style: Theme.of(context).textTheme.titleLarge),
+      Text(
+        value,
+        style: Theme.of(context).textTheme.titleMedium
+            ?.copyWith(fontSize: 20, fontWeight: FontWeight.w700),
+      ),
     ],
   );
 }
