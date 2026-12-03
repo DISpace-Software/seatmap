@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="EKIPO"><style>
+.join-a,.join-b,.assembly{transform-origin:32px 32px;animation-duration:3.2s;animation-fill-mode:both;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+.join-a{animation-name:joinA}.join-b{animation-name:joinB}.assembly{animation-name:settle}
+@keyframes joinA{0%,8%{opacity:0;transform:translate(-18px,-14px) rotate(-12deg)}24%{opacity:1}50%{transform:translate(1px,1px) rotate(0)}61%,100%{opacity:1;transform:translate(0,0)}}
+@keyframes joinB{0%,18%{opacity:0;transform:translate(18px,14px) rotate(12deg)}34%{opacity:1}54%{transform:translate(-1px,-1px) rotate(0)}65%,100%{opacity:1;transform:translate(0,0)}}
+@keyframes settle{0%,48%{transform:scale(1)}57%{transform:scale(1.045)}72%,100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.join-a,.join-b,.assembly{animation:none}}
+</style><rect width="64" height="64" rx="18" fill="#211b36"/><g class="assembly"><g class="join-a"><path d="M25 14H40Q44 14 43 18L41 25Q40 28 37 28H30Q27 28 26 31L23 43Q22 46 19 46H15Q12 46 13 42L18 22Q20 14 25 14Z" fill="#c6b0ff"/></g><g class="join-b"><path d="M25 14H40Q44 14 43 18L41 25Q40 28 37 28H30Q27 28 26 31L23 43Q22 46 19 46H15Q12 46 13 42L18 22Q20 14 25 14Z" transform="rotate(180 32 32)" fill="#dbf59a"/></g></g></svg>

@@ -49,17 +49,18 @@
     {
       "id": "ekipo",
       "name": "EKIPO",
-      "kind": "Команда ресторана · локальный прототип",
+      "kind": "Команда ресторана · демоверсия",
       "source": "frontend/src/apps/workspace",
       "sourceBranch": "feat/workspace-preview",
       "workspace": "workspace",
       "icon": "assets/ekipo.svg",
       "local": "http://127.0.0.1:5180",
-      "note": "Веб-прототип: задачи, чат, график, учёт времени, закупки и документы. Данные сохраняются только в браузере; этот интерфейс пока не синхронизирован с API. Для просмотра запустите npm run dev:workspace в frontend.",
+      "note": "Демонстрационная веб-версия: данные сохраняются только в этом браузере и не синхронизируются с API. Для реальных кадровых и медицинских данных используйте подключённое приложение.",
       "dependsOn": [],
       "guide": "docs/features/workspace-preview.md",
       "product": "ekipo",
-      "category": "apps"
+      "category": "apps",
+      "production": "/ekipo-preview/workspace.html"
     },
     {
       "id": "ekipo-mobile",
