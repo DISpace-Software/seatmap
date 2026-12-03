@@ -120,9 +120,11 @@ class _TasksScreenState extends State<TasksScreen> {
           )
           .toList();
       return CustomScrollView(
+        key: const PageStorageKey('tasks'),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,7 +231,7 @@ class _TasksScreenState extends State<TasksScreen> {
               ),
             ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             sliver: SliverList.builder(
               itemCount: tasks.length,
               itemBuilder: (context, index) {

@@ -51,7 +51,7 @@ const fields = page => page.locator('flt-semantics input, flt-semantics textarea
       await page.waitForTimeout(300);
       await page.keyboard.insertText(password);
       await button(page, 'Вход').click();
-      await page.getByText('Свързано · обновяване на всеки 8 сек.', { exact: true }).waitFor({ timeout: 30000 });
+      await page.getByRole('tab', { name: 'Задачи', exact: true }).waitFor({ timeout: 30000 });
       return page;
     }
     const owner = await login(ownerEmail);

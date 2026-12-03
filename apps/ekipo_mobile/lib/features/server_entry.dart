@@ -156,12 +156,37 @@ class _ServerEntryState extends State<ServerEntry> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff7954c5)),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 18,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(color: Color(0xffe6e1ef)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(color: Color(0xffe6e1ef)),
+          ),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+        ),
       ),
       home: Scaffold(
         backgroundColor: const Color(0xfff5f3f9),
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.all(28),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
@@ -178,6 +203,8 @@ class _ServerEntryState extends State<ServerEntry> {
                       controller: _email,
                       enabled: !_busy,
                       keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autocorrect: false,
                       autofillHints: const [AutofillHints.username],
                       decoration: const InputDecoration(
                         labelText: 'Служебен имейл',
@@ -188,6 +215,7 @@ class _ServerEntryState extends State<ServerEntry> {
                       controller: _password,
                       enabled: !_busy,
                       obscureText: true,
+                      textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.password],
                       onSubmitted: (_) => _login(),
                       decoration: const InputDecoration(labelText: 'Парола'),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'brand/ekipo_brand.dart';
+import 'brand/restaurant_identity.dart';
 
 import 'core/ekipo_store.dart';
 import 'features/tasks_screen.dart';
@@ -71,6 +72,8 @@ class EkipoApp extends StatelessWidget {
           backgroundColor: Color(0xfff5f3f9),
           foregroundColor: ink,
           centerTitle: false,
+          elevation: 0,
+          scrolledUnderElevation: 0,
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
@@ -88,6 +91,7 @@ class EkipoApp extends StatelessWidget {
           ),
         ),
         navigationBarTheme: NavigationBarThemeData(
+          height: 70,
           backgroundColor: Colors.white,
           indicatorColor: const Color(0xffe9dfff),
           labelTextStyle: WidgetStateProperty.all(
@@ -199,75 +203,92 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
     return Scaffold(
       appBar: AppBar(
         centerTitle: false,
+        toolbarHeight: 66,
+        titleSpacing: 20,
         title: const EkipoBrand(size: 34),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 18),
-            child: Chip(
-              avatar: const Icon(Icons.restaurant, size: 16),
-              label: Text(s.restaurantName, style: TextStyle(fontSize: 11)),
-            ),
+            padding: const EdgeInsets.only(right: 16),
+            child: RestaurantIdentity(name: s.restaurantName),
           ),
         ],
       ),
       body: SafeArea(
         child: Column(
           children: [
-            Container(
-              width: double.infinity,
-              color: const Color(0xffeee8f6),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
-              child: Text(
-                s.isRemote
-                    ? (s.syncFailed
-                          ? t(
-                              'Няма връзка · промените не са изпратени',
-                              'Offline · changes have not been sent',
-                            )
-                          : t(
-                              'Свързано · обновяване на всеки 8 сек.',
-                              'Connected · updates every 8 sec.',
-                            ))
-                    : t(
-                        'Локална демоверсия · данните са само на това устройство',
-                        'Local demo · data stays on this device',
-                      ),
-                style: const TextStyle(fontSize: 11, color: Color(0xff65547d)),
+            if (!s.isRemote || s.syncFailed)
+              Container(
+                width: double.infinity,
+                color: const Color(0xffeee8f6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 7,
+                ),
+                child: Text(
+                  s.isRemote
+                      ? (s.syncFailed
+                            ? t(
+                                'Няма връзка · промените не са изпратени',
+                                'Offline · changes have not been sent',
+                              )
+                            : t(
+                                'Свързано · обновяване на всеки 8 сек.',
+                                'Connected · updates every 8 sec.',
+                              ))
+                      : t(
+                          'Локална демоверсия · данните са само на това устройство',
+                          'Local demo · data stays on this device',
+                        ),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xff65547d),
+                  ),
+                ),
               ),
-            ),
             Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
-                child: KeyedSubtree(key: ValueKey(tab), child: screens[tab]),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: KeyedSubtree(
+                      key: ValueKey(tab),
+                      child: screens[tab],
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        destinations: List.generate(
-          5,
-          (i) => NavigationDestination(
-            icon: Icon(
-              [
-                Icons.space_dashboard_outlined,
-                Icons.checklist_rounded,
-                Icons.chat_bubble_outline,
-                Icons.calendar_month_outlined,
-                Icons.person_outline,
-              ][i],
+      bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+          ? null
+          : NavigationBar(
+              selectedIndex: tab,
+              onDestinationSelected: (i) => setState(() => tab = i),
+              destinations: List.generate(
+                5,
+                (i) => NavigationDestination(
+                  icon: Icon(
+                    [
+                      Icons.space_dashboard_outlined,
+                      Icons.checklist_rounded,
+                      Icons.chat_bubble_outline,
+                      Icons.calendar_month_outlined,
+                      Icons.person_outline,
+                    ][i],
+                  ),
+                  label: titles[i],
+                ),
+              ),
             ),
-            label: titles[i],
-          ),
-        ),
-      ),
     );
   }
 
   Widget heading(String over, String title) => Padding(
-    padding: const EdgeInsets.only(top: 12, bottom: 22),
+    padding: const EdgeInsets.only(top: 4, bottom: 20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -284,7 +305,7 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
         Text(
           title,
           style: const TextStyle(
-            fontSize: 30,
+            fontSize: 28,
             fontWeight: FontWeight.w800,
             color: ink,
           ),
@@ -314,6 +335,8 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
     final s = widget.store;
     final active = s.activeShiftStartedAt != null;
     return ListView(
+      key: const PageStorageKey('today'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(20),
       children: [
         heading(
@@ -338,15 +361,17 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
                     color: lime,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    t(
-                      active ? 'СМЯНАТА Е АКТИВНА' : 'ГОТОВИ ЗА СМЯНАТА',
-                      active ? 'SHIFT IN PROGRESS' : 'READY FOR YOUR SHIFT',
-                    ),
-                    style: const TextStyle(
-                      color: lime,
-                      fontSize: 11,
-                      letterSpacing: 1.3,
+                  Expanded(
+                    child: Text(
+                      t(
+                        active ? 'СМЯНАТА Е АКТИВНА' : 'ГОТОВИ ЗА СМЯНАТА',
+                        active ? 'SHIFT IN PROGRESS' : 'READY FOR YOUR SHIFT',
+                      ),
+                      style: const TextStyle(
+                        color: lime,
+                        fontSize: 11,
+                        letterSpacing: 1.3,
+                      ),
                     ),
                   ),
                 ],
@@ -419,6 +444,8 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
   }
 
   Widget schedule() => ListView(
+    key: const PageStorageKey('schedule'),
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
     padding: const EdgeInsets.all(20),
     children: [
       heading(
@@ -512,6 +539,8 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
     ],
   );
   Widget profile() => ListView(
+    key: const PageStorageKey('profile'),
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
     padding: const EdgeInsets.all(20),
     children: [
       if (widget.onLogout != null)

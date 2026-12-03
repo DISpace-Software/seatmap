@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../core/ekipo_store.dart';
 import 'voice_recorder.dart';
 
-
 /// Drafts stay on screen until persistence succeeds; links reference existing tasks.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.store});
@@ -153,7 +152,7 @@ class _ChatScreenState extends State<ChatScreen> {
     builder: (context, _) => Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
           child: Row(
             children: [
               Container(
@@ -196,6 +195,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 )
               : ListView.builder(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   controller: _scroll,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 20,
