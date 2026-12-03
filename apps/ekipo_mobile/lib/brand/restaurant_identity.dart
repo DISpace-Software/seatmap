@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 /// Restaurant identity only, never a tenant switcher. Unknown brands retain
 /// their actual name instead of incorrectly showing Casa's artwork.
@@ -18,17 +19,17 @@ class RestaurantIdentity extends StatelessWidget {
         child: Container(
           width: 112,
           height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: casa ? const Color(0xff211d18) : const Color(0xffeee8f6),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: casa ? const Color(0xff514531) : const Color(0xffe6e1ef),
-            ),
-          ),
+          padding: EdgeInsets.symmetric(horizontal: casa ? 0 : 10, vertical: 4),
+          decoration: casa
+              ? null
+              : BoxDecoration(
+                  color: const Color(0xffeee8f6),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xffe6e1ef)),
+                ),
           child: casa
-              ? Image.asset(
-                  'assets/brand/casa-wordmark.png',
+              ? SvgPicture.asset(
+                  'assets/brand/casa-wordmark.svg',
                   fit: BoxFit.contain,
                   excludeFromSemantics: true,
                 )
