@@ -9,6 +9,8 @@ import 'features/tasks_screen.dart';
 import 'features/chat_screen.dart';
 import 'features/server_entry.dart';
 import 'features/payroll_screen.dart';
+import 'features/leave_screen.dart';
+import 'core/leave_service.dart';
 
 const ink = Color(0xff211b36);
 const violet = Color(0xff7954c5);
@@ -461,6 +463,22 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
         t('Смени и почивни дни', 'Shifts and days off'),
         t('Моят график', 'My schedule'),
       ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.beach_access_outlined),
+          label: Text(t('Отпуски и болнични', 'Time off and sickness')),
+          onPressed: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    LeaveScreen(store: widget.store, initialDate: selectedDay),
+              ),
+            );
+            if (mounted) setState(() {});
+          },
+        ),
+      ),
       Card(
         child: CalendarDatePicker(
           initialDate: selectedDay,
@@ -468,6 +486,28 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
           lastDate: DateTime(2100),
           onDateChanged: (day) => setState(() => selectedDay = day),
         ),
+      ),
+      FutureBuilder<Map<String, dynamic>>(
+        future: LeaveService.forStore(widget.store).load(selectedDay.year),
+        builder: (context, snapshot) {
+          final requests = (snapshot.data?['mine']['requests'] as List? ?? [])
+              .where(
+                (r) =>
+                    r['status'] == 'approved' &&
+                    r['from'].compareTo(leaveDate(selectedDay)) <= 0 &&
+                    r['until'].compareTo(leaveDate(selectedDay)) >= 0,
+              );
+          if (requests.isEmpty) return const SizedBox.shrink();
+          return Card(
+            child: ListTile(
+              leading: const Icon(Icons.event_available, color: Colors.green),
+              title: Text(t('Одобрено отсъствие', 'Approved time off')),
+              subtitle: Text(
+                requests.map((r) => '${r['from']} — ${r['until']}').join('\n'),
+              ),
+            ),
+          );
+        },
       ),
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),

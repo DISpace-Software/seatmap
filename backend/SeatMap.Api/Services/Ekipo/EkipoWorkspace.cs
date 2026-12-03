@@ -4,6 +4,8 @@ namespace SeatMap.Api.Services.Ekipo;
 // commands, never replacement documents, so one device cannot erase another's work.
 public sealed class EkipoWorkspace
 {
+    public List<EkipoLeave> LeaveRequests { get; set; } = [];
+    public Dictionary<string, EkipoLeavePolicy> LeavePolicies { get; set; } = [];
     public List<EkipoReceipt> Receipts { get; set; } = [];
     public List<EkipoTask> Tasks { get; set; } = [];
     public List<EkipoMessage> Messages { get; set; } = [];

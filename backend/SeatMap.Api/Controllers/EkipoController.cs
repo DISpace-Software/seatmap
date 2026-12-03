@@ -12,7 +12,7 @@ using SeatMap.Api.Services.Tenancy;
 namespace SeatMap.Api.Controllers;
 
 [ApiController, Route("api/ekipo"), AdminAuthorize, EkipoCommandFingerprint]
-public sealed class EkipoController(AppDbContext db, ICurrentTenant tenant, EkipoDbContext store) : ControllerBase
+public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tenant, EkipoDbContext store) : ControllerBase
 {
     private const string Key = "ekipo.workspace.v1";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -60,6 +60,7 @@ public sealed class EkipoController(AppDbContext db, ICurrentTenant tenant, Ekip
         var from = TimeZoneInfo.ConvertTimeToUtc(month, zone);
         var until = TimeZoneInfo.ConvertTimeToUtc(month.AddMonths(1), zone);
         return new {
+            leave = LeaveSnapshot(state, Actor.Id, local.Year),
             tasks = state.Tasks, messages = state.Messages.TakeLast(500),
             shifts = state.Shifts.Where(x => x.UserId == Actor.Id),
             sessions = own.Where(x => x.End != null).Select(x => new { x.Start, end = x.End!.Value }),
@@ -215,6 +216,7 @@ public sealed class EkipoController(AppDbContext db, ICurrentTenant tenant, Ekip
         if (!Manager) return StatusCode(403);
         if (!TimeOnly.TryParseExact(input.Start, "HH:mm", out var start) || !TimeOnly.TryParseExact(input.End, "HH:mm", out var end) || start >= end || input.Date == default || string.IsNullOrWhiteSpace(input.Department) || input.Department.Length > 50 || !await db.AdminUsers.AnyAsync(x => x.Id == input.UserId && x.IsActive)) return BadRequest();
         if (s.Shifts.Any(x => x.UserId == input.UserId && x.Date.Date == input.Date.Date && string.CompareOrdinal(x.Start, input.End) < 0 && string.CompareOrdinal(x.End, input.Start) > 0)) return Conflict(new { message = "Shift overlaps." });
+        if (s.LeaveRequests.Any(x => x.UserId == input.UserId && x.Status == "approved" && x.From <= DateOnly.FromDateTime(input.Date) && x.Until >= DateOnly.FromDateTime(input.Date))) return Conflict(new { message = "Approved absence overlaps this shift." });
         var shift = new EkipoShift(Guid.NewGuid().ToString(), input.UserId, input.Date.Date, input.Start, input.End, input.Department.Trim());
         s.Shifts.Add(shift); Audit("ekipo.shift-created", shift.Id, null, shift); return null;
     });

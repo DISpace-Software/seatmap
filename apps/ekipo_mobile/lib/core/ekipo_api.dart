@@ -81,6 +81,24 @@ class EkipoApi {
 
   Map<String, dynamic> decode(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      // Only explicitly public business failures may cross this boundary.
+      const publicErrors = {
+        'No chargeable days in range.': 'no-days',
+        'Absence overlaps an existing request.': 'overlap',
+        'Attach medical certificate first.': 'certificate',
+        'Insufficient leave balance.': 'balance',
+        'Published shifts conflict. Reassign or remove them first.': 'shifts',
+        'Choose a range within one calendar year.': 'date-range',
+        'Use PDF, PNG or JPEG up to 5 MiB.': 'file',
+        'Document storage limit reached.': 'storage',
+      };
+      try {
+        final body = jsonDecode(response.body);
+        final code = body is Map ? publicErrors[body['message']] : null;
+        if (code != null) throw EkipoApiException(response.statusCode, code);
+      } on FormatException {
+        /* non-JSON response uses a generic message */
+      }
       // Do not surface database diagnostics or credentials in user-facing errors.
       throw EkipoApiException(
         response.statusCode,
@@ -143,6 +161,42 @@ class EkipoApi {
         .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       throw EkipoApiException(response.statusCode, 'Audio unavailable');
+    }
+    return response.bodyBytes;
+  }
+
+  Future<void> uploadCertificate(
+    String id,
+    Uint8List bytes,
+    String mime,
+  ) async {
+    final path = '/api/ekipo/leave/${Uri.encodeComponent(id)}/document';
+    final fingerprint = '$token:$path:${sha256.convert(bytes)}';
+    final req = http.MultipartRequest('POST', uri(path))
+      ..headers.addAll({...headers}..remove('Content-Type'))
+      ..headers['X-Idempotency-Key'] = _keyFor(fingerprint)
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: 'certificate',
+          contentType: MediaType.parse(mime),
+        ),
+      );
+    final response = await _send(req, const Duration(seconds: 45));
+    if (_settled(response.statusCode)) _pendingKeys.remove(fingerprint);
+    decode(response);
+  }
+
+  Future<Uint8List> certificate(String id) async {
+    final response = await client
+        .get(
+          uri('/api/ekipo/leave/${Uri.encodeComponent(id)}/document'),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw EkipoApiException(response.statusCode, 'Certificate unavailable');
     }
     return response.bodyBytes;
   }
