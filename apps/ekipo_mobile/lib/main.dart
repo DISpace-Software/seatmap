@@ -6,7 +6,7 @@ import 'brand/ekipo_brand.dart';
 import 'brand/restaurant_identity.dart';
 
 import 'core/ekipo_store.dart';
-import 'core/demo_data.dart';
+import 'features/demo_entry.dart';
 import 'features/tasks_screen.dart';
 import 'features/chat_screen.dart';
 import 'features/server_entry.dart';
@@ -34,31 +34,17 @@ Future<void> main() async {
     );
     return;
   }
-  final store = EkipoStore(repository: ShowcaseRepository());
-  try {
-    await store.load();
-    store.role = 'Developer';
-    store.payroll = {
-      'month':
-          '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}',
-      'estimatedGross': store.workedMinutes / 60 * 12,
-      'hourlyRate': 12,
-      'currency': 'EUR',
-    };
-    runApp(EkipoStartup(child: EkipoApp(store: store)));
-  } catch (_) {
-    runApp(
-      const MaterialApp(
-        home: Scaffold(
-          body: Center(
-            child: Text(
-              'Неуспешно зареждане на локалните данни. Рестартирайте приложението.',
-            ),
-          ),
+  runApp(
+    EkipoStartup(
+      child: DemoEntry(
+        workspace: (store, logout) => EkipoApp(
+          key: ValueKey(store.actorId),
+          store: store,
+          onLogout: logout,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class EkipoApp extends StatelessWidget {
@@ -582,8 +568,8 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
                           const SizedBox(height: 6),
                           Text(
                             t(
-                              'Салон · Casa di Fratelli',
-                              'Dining · Casa di Fratelli',
+                              '${s.department} · ${widget.store.restaurantName}',
+                              '${s.department} · ${widget.store.restaurantName}',
                             ),
                             style: const TextStyle(color: Colors.grey),
                           ),
@@ -628,7 +614,7 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
         Icons.verified_user_outlined,
         widget.store.isRemote
             ? widget.store.role
-            : t('Управляващ · демопрофил', 'Manager · demo profile'),
+            : '${widget.store.role} · DEMO',
         widget.store.restaurantName,
       ),
       tile(

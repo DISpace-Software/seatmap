@@ -5,6 +5,8 @@ import 'repository.dart';
 /// Isolated device-only showcase. No API is constructed and nothing is uploaded.
 /// A cold start restores the examples; edits are held only for this process.
 class ShowcaseRepository implements EkipoRepository {
+  final String department;
+  ShowcaseRepository({this.department = 'dining'});
   String? _value;
   @override
   Future<String?> read() async => _value ?? jsonEncode(_snapshot());
@@ -80,7 +82,7 @@ class ShowcaseRepository implements EkipoRepository {
               'date': today.add(Duration(days: i)).toIso8601String(),
               'start': i.isEven ? '10:00' : '14:00',
               'end': i.isEven ? '18:00' : '22:00',
-              'department': 'dining',
+              'department': department,
             },
       ],
       'sessions': [

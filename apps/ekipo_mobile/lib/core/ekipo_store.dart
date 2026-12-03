@@ -364,7 +364,7 @@ class EkipoStore extends ChangeNotifier {
             TeamMessage(
               id: _id(),
               text: clean,
-              author: actor,
+              author: actorName,
               createdAt: _clock(),
               taskId: taskId,
             ),
@@ -374,7 +374,7 @@ class EkipoStore extends ChangeNotifier {
       ? _command('DELETE', '/messages/$id')
       : _change(() {
           final message = _messages.where((m) => m.id == id).firstOrNull;
-          if (message == null || message.author != actor) {
+          if (message == null || message.author != actorName) {
             throw StateError('Only your own messages can be deleted');
           }
           _messages = _messages.where((m) => m.id != id).toList();
