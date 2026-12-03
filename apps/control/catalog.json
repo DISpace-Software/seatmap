@@ -47,6 +47,57 @@
       "guide": "docs/developers/admin.md"
     },
     {
+      "id": "ekipo",
+      "name": "EKIPO",
+      "kind": "Команда ресторана · локальный прототип",
+      "source": "frontend/src/apps/workspace",
+      "sourceBranch": "feat/workspace-preview",
+      "workspace": "workspace",
+      "icon": "assets/ekipo.svg",
+      "local": "http://127.0.0.1:5180",
+      "note": "Задачи, график смен, учёт времени, расчёт оплаты, закупки и документы. Сейчас демонстрационные данные в браузере; подключение к production API и авторизация сотрудников ещё не реализованы. Для просмотра запустите npm run dev:workspace в frontend.",
+      "dependsOn": [],
+      "guide": "docs/features/workspace-preview.md"
+    },
+    {
+      "id": "ekipo-mobile",
+      "name": "EKIPO Mobile",
+      "kind": "Flutter · iOS и Android · серверный пилот",
+      "source": "apps/ekipo_mobile",
+      "sourceBranch": "feat/ekipo-connected-api",
+      "workspace": "ekipo-mobile",
+      "icon": "assets/ekipo.svg",
+      "local": "http://127.0.0.1:5190",
+      "note": "Flutter-пилот: сотрудники, задачи, чат, голосовые сообщения, смены и начисления. API Casa работает на Render; настройки config/casa.production.json. Push и проверка физического iPhone ещё не завершены.",
+      "dependsOn": ["ekipo-api"],
+      "guide": "apps/ekipo_mobile/README.md"
+    },
+    {
+      "id": "ekipo-api",
+      "name": "EKIPO API",
+      "kind": "Сотрудники · .NET 8 · Render",
+      "source": "backend/SeatMap.Api",
+      "sourceBranch": "feat/ekipo-connected-api",
+      "workspace": "backend",
+      "production": "https://ekipo-api.onrender.com",
+      "hosting": "https://dashboard.render.com/web/srv-dc8dig7lot8c73advfn0",
+      "note": "Отдельный API без фоновых задач бронирований. Учётные записи Casa используются для входа; рабочие данные хранятся отдельно. Автодеплой отключён, миграции EKIPO выполняются перед запуском.",
+      "dependsOn": ["ekipo-casa-database", "restaurant-databases"],
+      "guide": "docs/features/ekipo-render-rollout.md"
+    },
+    {
+      "id": "ekipo-casa-database",
+      "name": "EKIPO · база Casa di Fratelli",
+      "kind": "PostgreSQL 18 · отдельные данные ресторана",
+      "source": "backend/SeatMap.Api/Services/Ekipo",
+      "sourceBranch": "feat/ekipo-connected-api",
+      "workspace": "backend",
+      "hosting": "https://dashboard.render.com/d/dpg-dc8dfmc9v7es738quj40-a",
+      "note": "1 ГБ, Ohio, $6,30/месяц. Публичный доступ закрыт. Подключение только по внутренней сети Render; пароли в каталоге не хранятся.",
+      "dependsOn": [],
+      "guide": "docs/features/ekipo-render-rollout.md"
+    },
+    {
       "id": "api",
       "name": "SeatMap API",
       "kind": "Общий сервер · .NET 8",
