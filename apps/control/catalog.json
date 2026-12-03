@@ -55,9 +55,11 @@
       "workspace": "workspace",
       "icon": "assets/ekipo.svg",
       "local": "http://127.0.0.1:5180",
-      "note": "Задачи, график смен, учёт времени, расчёт оплаты, закупки и документы. Сейчас демонстрационные данные в браузере; подключение к production API и авторизация сотрудников ещё не реализованы. Для просмотра запустите npm run dev:workspace в frontend.",
+      "note": "Веб-прототип: задачи, чат, график, учёт времени, закупки и документы. Данные сохраняются только в браузере; этот интерфейс пока не синхронизирован с API. Для просмотра запустите npm run dev:workspace в frontend.",
       "dependsOn": [],
-      "guide": "docs/features/workspace-preview.md"
+      "guide": "docs/features/workspace-preview.md",
+      "product": "ekipo",
+      "category": "apps"
     },
     {
       "id": "ekipo-mobile",
@@ -67,10 +69,13 @@
       "sourceBranch": "feat/ekipo-connected-api",
       "workspace": "ekipo-mobile",
       "icon": "assets/ekipo.svg",
-      "local": "http://127.0.0.1:5190",
-      "note": "Flutter-пилот: сотрудники, задачи, чат, голосовые сообщения, смены и начисления. API Casa работает на Render; настройки config/casa.production.json. Push и проверка физического iPhone ещё не завершены.",
-      "dependsOn": ["ekipo-api"],
-      "guide": "apps/ekipo_mobile/README.md"
+      "note": "Flutter для iOS и Android. Серверный пилот Casa и отдельная локальная демоверсия. Установлено на iPhone; push ещё не подключён. Сборка и установка — через Flutter и Xcode, ссылки для установки из магазина пока нет.",
+      "dependsOn": [
+        "ekipo-api"
+      ],
+      "guide": "apps/ekipo_mobile/README.md",
+      "product": "ekipo",
+      "category": "apps"
     },
     {
       "id": "ekipo-api",
@@ -82,8 +87,13 @@
       "production": "https://ekipo-api.onrender.com",
       "hosting": "https://dashboard.render.com/web/srv-dc8dig7lot8c73advfn0",
       "note": "Отдельный API без фоновых задач бронирований. Учётные записи Casa используются для входа; рабочие данные хранятся отдельно. Автодеплой отключён, миграции EKIPO выполняются перед запуском.",
-      "dependsOn": ["ekipo-casa-database", "restaurant-databases"],
-      "guide": "docs/features/ekipo-render-rollout.md"
+      "dependsOn": [
+        "ekipo-casa-database",
+        "restaurant-databases"
+      ],
+      "guide": "docs/features/ekipo-render-rollout.md",
+      "product": "ekipo",
+      "category": "infrastructure"
     },
     {
       "id": "ekipo-casa-database",
@@ -95,7 +105,9 @@
       "hosting": "https://dashboard.render.com/d/dpg-dc8dfmc9v7es738quj40-a",
       "note": "1 ГБ, Ohio, $6,30/месяц. Публичный доступ закрыт. Подключение только по внутренней сети Render; пароли в каталоге не хранятся.",
       "dependsOn": [],
-      "guide": "docs/features/ekipo-render-rollout.md"
+      "guide": "docs/features/ekipo-render-rollout.md",
+      "product": "ekipo",
+      "category": "infrastructure"
     },
     {
       "id": "api",

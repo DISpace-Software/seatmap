@@ -2,6 +2,7 @@
 // Vercel Deployment Protection, before any file is served (see README.md).
 let catalog;
 let filter = 'all';
+const product = document.body.dataset.product;
 const cards = document.querySelector('#cards');
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -22,7 +23,9 @@ function render() {
   const query = document.querySelector('#search').value.trim().toLocaleLowerCase();
   const visible = catalog.components.filter(item => {
     const restaurant = ['casa', 'cofein'].includes(item.id);
-    return (filter === 'all' || (filter === 'sites' ? restaurant : !restaurant)) &&
+    const inScope = !product || item.product === product;
+    const matchesFilter = filter === 'all' || (product ? item.category === filter : (filter === 'sites' ? restaurant : !restaurant));
+    return inScope && matchesFilter &&
       `${item.name} ${item.kind} ${item.source}`.toLocaleLowerCase().includes(query);
   });
   cards.replaceChildren();
@@ -36,7 +39,7 @@ function render() {
     card.append(node('p', item.kind, 'eyebrow'), node('h2', item.name), node('code', item.source, 'source'));
     if (item.note) card.append(node('p', item.note, 'note'));
     const actions = node('div', null, 'controls');
-    if (item.production) actions.append(link(item.id === 'api' ? 'Адрес API ↗' : 'Открыть ↗', item.production));
+    if (item.production) actions.append(link(item.id.endsWith('api') ? 'Адрес API ↗' : 'Открыть ↗', item.production));
     if (item.local) actions.append(link('Локальный прототип ↗', item.local));
     if (item.admin) actions.append(link('Админка ресторана ↗', item.admin));
     card.append(actions);
