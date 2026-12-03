@@ -1,4 +1,4 @@
-# SeatMap Workspace — local review version
+# EKIPO — local review version
 
 ## Run and inspect
 

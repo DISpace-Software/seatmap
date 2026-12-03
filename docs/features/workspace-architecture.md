@@ -1,4 +1,4 @@
-# SeatMap Workspace architecture
+# EKIPO architecture
 
 Status: local browser demo, December 2026. This document describes implemented boundaries, not a claim that the prototype is production-ready.
 
@@ -79,9 +79,9 @@ The synchronous local port exposes `load(tenant)`, `save(next, expectedRevision)
 
 For a new command: implement its rules in the owning module, register the exact command name, add failure/atomicity tests, then connect a form. For a new storage system: implement the application contract deliberately, keeping storage access outside domain modules. No production deployment or guest-app changes are part of this refactor.
 
-## Briganta identity and membership (local preview)
+## EKIPO identity and membership (local preview)
 
-Briganta is the provisional employee operations brand; SeatMap remains the reservation ecosystem. Brand/trademark clearance is not complete. Existing storage keys and repository paths deliberately remain compatible.
+EKIPO is the selected employee operations brand; SeatMap remains the reservation ecosystem. Brand/trademark clearance is not complete. Existing storage keys and repository paths deliberately remain compatible.
 
 The workspace now receives an immutable demo membership (tenant, person ID, role). Restaurant and role selectors are removed from its normal shell. A separate entry screen demonstrates an invitation with read-only assigned restaurant/person/role. Only fixture IDs are restored from session storage; malformed IDs return to entry. Signing out clears that tab's preview session. Demo profiles are explicitly fictional and never authenticate a real employee.
 

@@ -1,6 +1,15 @@
 import { tr } from "../i18n/messages.js";
 import React, { useEffect, useRef } from "react";
 const paths = {
+  urgent: "M12 3 2 21h20L12 3z M12 9v5 M12 18h.01",
+  high: "m6 13 6-6 6 6 M12 7v14 M6 7l6-5 6 5",
+  normal: "M5 9h14 M5 15h14",
+  low: "M12 3v16 M6 13l6 6 6-6",
+  message: "M3 3h18v14H8l-5 4V3z M7 7h10 M7 11h7",
+  kitchen: "M5 10a4 4 0 0 1 1-8 5 5 0 0 1 8 0 4 4 0 1 1 5 8v10H5z M5 15h14",
+  bar: "M3 3h18L12 12 3 3z M12 12v9 M7 21h10",
+  blocked: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M5 5l14 14",
+
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3z",
   board: "M3 4h5v16H3z M10 4h5v10h-5z M17 4h4v13h-4z",
   cart: "M3 3h2l3 12h10l3-9H6 M9 21h.01 M18 21h.01",
@@ -114,7 +123,7 @@ export function Drawer({ title, subtitle, onClose, children }) {
       <div className="drawer-inner">
         <header>
           <div>
-            <span className="eyebrow">SEATMAP WORKSPACE</span>
+            <span className="eyebrow">EKIPO</span>
             <h2>{tr(title)}</h2>
             {subtitle && <p>{tr(subtitle)}</p>}
           </div>

@@ -1,3 +1,4 @@
+import { Brand } from "./Brand.jsx";
 import React, { useEffect, useState } from "react";
 import { restaurants } from "../data/seed.js";
 import { tr } from "../i18n/messages.js";
@@ -7,16 +8,14 @@ import { tr } from "../i18n/messages.js";
 export function Entry({ memberships, onEnter, language, changeLanguage }) {
   const [invitation, setInvitation] = useState(null);
   useEffect(() => {
-    document.title = "Briganta · " + tr("Вход в команду");
+    document.title = "EKIPO · " + tr("Вход в команду");
   }, [language]);
   const restaurant = restaurants.find((item) => item.id === invitation?.tenant);
   return (
-    <main className="briganta-entry">
+    <main className="ekipo-entry">
       <section className="entry-card">
         <header>
-          <strong className="entry-brand">
-            briganta<span>●</span>
-          </strong>
+          <Brand />
           <select
             aria-label={tr("Язык интерфейса")}
             value={language}

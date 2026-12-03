@@ -38,6 +38,7 @@ export function scheduling(type, { s, p, actor, manage, manager }) {
           "Смена вне выбранного отдела или недели",
         );
         requireValue(!checked.some((x) => x.id === shift.id), "Повтор смены");
+        requireValue(!(s.leaveRequests || []).some(x => x.person === shift.person && x.status === "approved" && x.from <= shift.date && x.until >= shift.date), "Смена пересекается с подтверждённым отсутствием");
         const error = validateShift(
           shift,
           checked,

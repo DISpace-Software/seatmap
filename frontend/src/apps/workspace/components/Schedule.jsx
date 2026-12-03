@@ -1,3 +1,4 @@
+import { Leave } from "./Leave.jsx";
 import { demoText } from "../i18n/demoText.js";
 import { tr, locale } from "../i18n/messages.js";
 import React, { useState, useEffect } from "react";
@@ -29,6 +30,7 @@ export function Schedule(props) {
   );
   return (
     <>
+      <Leave {...props} />
       <div
         className="segmented calendar-view-toggle"
         aria-label={tr("Вид календаря")}
@@ -234,7 +236,9 @@ function WeekSchedule({
         : week,
   );
   const all = state.schedule || [],
-    unavailable = state.unavailable || [];
+    unavailable = [...(state.unavailable || []), ...(state.leaveRequests || []).filter(r => r.status === "approved").flatMap(r => {
+      const days=[]; for(let date=r.from; date<=r.until; date=addDays(date,1)) days.push({person:r.person,date}); return days;
+    })];
   const published = all.filter(
     (s) => monday(s.date) === week && s.department === department,
   );
@@ -787,6 +791,7 @@ function MonthCalendar({ state, actor, onSelect, department }) {
         ))}
         {Array.from({ length: 42 }, (_, i) => addDays(start, i)).map((date) => {
           const list = shifts.filter((s) => s.date === date);
+          const absences=(state.leaveRequests || []).filter(r=>r.status==='approved' && r.from<=date && r.until>=date && (actor.isOwner || ['owner','developer'].includes(actor.role) || r.person===actor.personId));
           return (
             <button
               key={date}
@@ -796,6 +801,7 @@ function MonthCalendar({ state, actor, onSelect, department }) {
             >
               <strong>{Number(date.slice(8))}</strong>
               <div className="month-shifts">
+                {absences.map(r=><span className="calendar-absence" key={r.id}>{r.name} · {tr("Отсъствие")}</span>)}
                 {list.slice(0, 2).map((s) => (
                   <span key={s.id}>
                     {s.start} ·{" "}

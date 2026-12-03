@@ -1,3 +1,4 @@
+import { taskPriorities, isOverdue, sortTasks } from "../domain/taskPriority.js";
 import { demoText, demoChecklist } from "../i18n/demoText.js";
 import { tr } from "../i18n/messages.js";
 import React, { useState } from "react";
@@ -13,56 +14,54 @@ import {
 } from "./ui.jsx";
 import { stages } from "../i18n/statusLabels.js";
 import { localDate } from "../data/seed.js";
+const priorityLabels = { urgent: "Срочно", high: "Высокий", normal: "Обычный", low: "Неспешно" };
+const departmentIcons = { "Зал": "team", "Кухня": "kitchen", "Бар": "bar", "Техника": "tool", "Мероприятия": "calendar" };
+function PriorityBadge({ priority = "normal" }) {
+  const value = taskPriorities.includes(priority) ? priority : "normal";
+  return <span className={`task-priority priority-${value}`}><Icon name={value} size={14} />{tr(priorityLabels[value])}</span>;
+}
+function PriorityOptions() {
+  return taskPriorities.map(value => <option key={value} value={value}>{tr(priorityLabels[value])}</option>);
+}
+function TaskSignals({ task }) {
+  const late = isOverdue(task, localDate());
+  return <span className="task-signals">
+    {late && <span className="task-overdue"><Icon name="clock" size={13} />{tr("Просрочено")}</span>}
+    {task.status === "blocked" && <span className="task-blocked"><Icon name="blocked" size={13} />{tr("Заблокировано")}</span>}
+  </span>;
+}
 export function TaskCard({ task, onClick, dragProps = {} }) {
-  const late = task.due < localDate() && task.status !== "done";
+  const completed = task.checklist.filter(x => x.done).length;
+  const late = isOverdue(task, localDate());
   return (
-    <button className="task-card" onClick={onClick} {...dragProps}>
-      <div className="row between">
-        <span
-          className={`category ${task.department === "Кухня" ? "orange" : "purple"}`}
-        >
-          {tr(task.department)}
-        </span>
-        {task.priority === "high" && (
-          <span className="priority" title={tr("Высокий приоритет")}>
-            ↑
-          </span>
-        )}
+    <button className={`task-card task-priority-${task.priority || "normal"} ${task.status === "done" ? "task-completed" : ""}`} onClick={onClick} {...dragProps}>
+      <div className="task-card-labels">
+        <span className="task-department"><Icon name={departmentIcons[task.department] || "doc"} size={14} />{tr(task.department)}</span>
+        <PriorityBadge priority={task.priority} />
       </div>
       <h3>{demoText(task, "title")}</h3>
-      {task.status === "blocked" && (
-        <p className="block-reason">{demoText(task, "reason")}</p>
-      )}
-      {task.checklist.length > 0 && (
-        <div className="check-progress">
-          <span
-            style={{
-              width: `${(task.checklist.filter((x) => x.done).length / task.checklist.length) * 100}%`,
-            }}
-          />
+      <TaskSignals task={task} />
+      {task.status === "blocked" && <p className="block-reason">{demoText(task, "reason")}</p>}
+      {task.checklist.length > 0 && <div className="task-checklist-summary">
+        <span><Icon name="check" size={13} />{tr("Чек-лист")} <b>{completed}/{task.checklist.length}</b></span>
+        <div className="check-progress" role="progressbar" aria-label={tr("Чек-лист")} aria-valuenow={completed} aria-valuemin={0} aria-valuemax={task.checklist.length}>
+          <span style={{width: `${completed / task.checklist.length * 100}%`}} />
         </div>
-      )}
+      </div>}
       <div className="row between card-bottom">
-        <span className={late ? "late" : ""}>
-          <Icon name="calendar" size={14} />
-          {tr(
-            task.due === localDate()
-              ? "Сегодня"
-              : task.due.slice(5).split("-").reverse().join("."),
-          )}
-        </span>
-        <span>
-          {tr(
-            task.checklist.length > 0 &&
-              `${task.checklist.filter((x) => x.done).length}/${task.checklist.length}`,
-          )}{" "}
-          <Avatar name={task.owner} />
-        </span>
+        <span className={late ? "late" : ""}><Icon name="calendar" size={14} />{task.due === localDate() ? tr("Сегодня") : task.due?.slice(5).split("-").reverse().join(".") || "—"}</span>
+        <span className="task-comment-count" aria-label={tr("Комментарии: {0}", [task.comments.length])}><Icon name="message" size={14} />{task.comments.length}</span>
       </div>
+      <div className="task-card-footer"><span className="task-reference" title={task.id}>#{task.id.slice(0, 8).toUpperCase()}</span><span className="task-owner"><Avatar name={task.owner} /><span>{task.owner}</span></span></div>
     </button>
   );
 }
 export function Tasks({ state, actor, open, query, dispatch }) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [priority, setPriority] = useState("all");
+  const [focus, setFocus] = useState("all");
+  const [sort, setSort] = useState("priority");
+  const [search, setSearch] = useState("");
   const [department, setDepartment] = useState("Все отделы");
   const [view, setView] = useState(() =>
     window.matchMedia("(max-width: 760px)").matches ? "list" : "board",
@@ -103,12 +102,19 @@ export function Tasks({ state, actor, open, query, dispatch }) {
       </select>
     </label>
   );
-  const list = state.tasks.filter(
-    (t) =>
-      (actor.role === "manager" || t.owner === actor.name) &&
-      (department === "Все отделы" || department === t.department) &&
-      `${t.title} ${t.owner}`.toLowerCase().includes(query.toLowerCase()),
-  );
+  // Scope first: counts and filters must never expose another employee's tasks.
+  const available = state.tasks.filter(t => actor.role === "manager" || t.owner === actor.name);
+  const matchesFocus = (t, value) => ({
+    all: true, mine: t.owner === actor.name && t.status !== "done",
+    overdue: isOverdue(t, localDate()), urgent: t.priority === "urgent" && t.status !== "done",
+    blocked: t.status === "blocked",
+  })[value];
+  const focusLabels = { all: "Все задачи", mine: "Мои открытые", overdue: "Просрочено", urgent: "Срочно", blocked: "Заблокировано" };
+  const list = sortTasks(available.filter(t =>
+    (department === "Все отделы" || department === t.department) &&
+    (priority === "all" || priority === t.priority) && matchesFocus(t, focus) &&
+    [query, search].every(term => `${demoText(t, "title")} ${t.title} ${t.owner} ${t.id}`.toLowerCase().includes(term.trim().toLowerCase()))
+  ), sort);
   return (
     <>
       <div className="sr-only" role="status" aria-live="polite">
@@ -145,7 +151,12 @@ export function Tasks({ state, actor, open, query, dispatch }) {
           </form>
         </Section>
       )}
-      <div className="toolbar">
+      <div className="task-focus-filters" aria-label={tr("Быстрые фильтры")}>
+        {Object.entries(focusLabels).map(([key, label]) => <button key={key} className={`focus-${key}`} aria-pressed={focus === key} onClick={() => setFocus(key)}>
+          <Icon name={{all:"board", mine:"team", overdue:"clock", urgent:"urgent", blocked:"blocked"}[key]} size={16} />{tr(label)}<b>{available.filter(t => matchesFocus(t, key)).length}</b>
+        </button>)}
+      </div>
+      <div className="toolbar task-toolbar">
         <div className="segmented">
           <button
             aria-pressed={view === "board"}
@@ -162,6 +173,8 @@ export function Tasks({ state, actor, open, query, dispatch }) {
             {tr("Список")}
           </button>
         </div>
+        <button className="task-filter-toggle" aria-expanded={filtersOpen} aria-controls="task-advanced-filters" onClick={() => setFiltersOpen(!filtersOpen)}><Icon name="settings" size={16} />{tr("Фильтры и поиск")}</button>
+        <div id="task-advanced-filters" className={`task-advanced-filters ${filtersOpen ? "is-open" : ""}`}>
         <select
           aria-label={tr("Отдел")}
           value={department}
@@ -175,6 +188,11 @@ export function Tasks({ state, actor, open, query, dispatch }) {
             ),
           )}
         </select>
+        <select aria-label={tr("Приоритет")} value={priority} onChange={e => setPriority(e.target.value)}><option value="all">{tr("Все приоритеты")}</option><PriorityOptions /></select>
+        <select aria-label={tr("Сортировка")} value={sort} onChange={e => setSort(e.target.value)}><option value="priority">{tr("Сначала важные")}</option><option value="due">{tr("Ближайший срок")}</option></select>
+        <label className="task-search"><Icon name="search" size={16} /><input type="search" aria-label={tr("Поиск задач")} placeholder={tr("Название или сотрудник")} value={search} onChange={e => setSearch(e.target.value)} /></label>
+        {(focus !== "all" || priority !== "all" || department !== "Все отделы" || search) && <button className="task-reset" onClick={() => {setFocus("all");setPriority("all");setDepartment("Все отделы");setSearch("");}}>{tr("Сбросить фильтры")}</button>}
+        </div>
         <span className="muted">
           {list.length} {tr("задач")}
         </span>
@@ -184,6 +202,7 @@ export function Tasks({ state, actor, open, query, dispatch }) {
           </Button>
         )}
       </div>
+      <details className="task-legend"><summary>{tr("Что означают цвета?")}</summary><div>{taskPriorities.map(value => <PriorityBadge key={value} priority={value} />)}</div><p>{tr("Приоритет — важность задачи. Этап — состояние работы. Просрочка определяется сроком отдельно.")}</p></details>
       <p className="hint">
         {tr(
           "Откройте карточку, чтобы изменить задачу. Для смены этапа перетащите карточку или выберите этап под ней.",
@@ -276,7 +295,7 @@ export function Tasks({ state, actor, open, query, dispatch }) {
                       {t.owner} · {tr(t.department)} · {t.due}
                     </small>
                   </div>
-                  <Badge>{tr(stages[t.status])}</Badge>
+                  <span className="task-list-signals"><PriorityBadge priority={t.priority} /><TaskSignals task={t} /><Badge>{tr(stages[t.status])}</Badge></span>
                   <Icon name="chevron" />
                 </button>
                 {stageControl(t)}
@@ -296,6 +315,8 @@ export function TaskDetail({ task, actor, dispatch, people }) {
   return (
     <>
       <div className="detail-summary">
+        <PriorityBadge priority={task.priority} />
+        <TaskSignals task={task} />
         <Badge tone="purple">{tr(task.department)}</Badge>
         <Badge>{tr(stages[task.status])}</Badge>
         <p>
@@ -334,8 +355,7 @@ export function TaskDetail({ task, actor, dispatch, people }) {
             />
             <Field label={tr("Приоритет")}>
               <select name="priority" defaultValue={task.priority}>
-                <option value="normal">{tr("Обычный")}</option>
-                <option value="high">{tr("Высокий")}</option>
+                <PriorityOptions />
               </select>
             </Field>
           </Form>
@@ -452,9 +472,8 @@ export function NewTask({ state, dispatch, close }) {
           defaultValue={localDate()}
         />
         <Field label={tr("Приоритет")}>
-          <select name="priority">
-            <option value="normal">{tr("Обычный")}</option>
-            <option value="high">{tr("Высокий")}</option>
+          <select name="priority" defaultValue="normal">
+            <PriorityOptions />
           </select>
         </Field>
       </div>

@@ -1,3 +1,4 @@
+import { taskPriorities } from "../taskPriority.js";
 import { requireValue } from "../shared/rules.js";
 import { taskStatuses } from "../taskStatuses.js";
 
@@ -14,10 +15,11 @@ export function tasks(type, { s, p, actor, now, id, manage, manager, task }) {
         "Укажите название и ответственного",
       );
       requireValue(/^\d{4}-\d{2}-\d{2}$/.test(p.due), "Укажите срок");
+      requireValue(taskPriorities.includes(p.priority ?? t.priority), "Неизвестный приоритет");
       t.title = p.title.trim();
       t.owner = p.owner;
       t.due = p.due;
-      t.priority = p.priority;
+      t.priority = p.priority ?? t.priority;
       message = `Изменена задача «${t.title}»`;
       break;
     }
@@ -28,6 +30,7 @@ export function tasks(type, { s, p, actor, now, id, manage, manager, task }) {
         s.people.some((x) => x.name === p.owner),
         "Выберите ответственного",
       );
+      requireValue(taskPriorities.includes(p.priority || "normal"), "Неизвестный приоритет");
       s.tasks.unshift({
         id: id(),
         title: p.title.trim(),

@@ -1,3 +1,5 @@
+import { Chat } from "./components/Chat.jsx";
+import { Brand } from "./components/Brand.jsx";
 import { Entry } from "./components/Entry.jsx";
 import {
   demoMemberships,
@@ -40,6 +42,7 @@ import {
   Reports,
 } from "./components/Operations.jsx";
 const navigation = [
+  ["chat", "message", "Чат", "Команда, обсуждения и рабочие вопросы"],
   ["today", "home", "Сегодня", "Обзор рабочего дня"],
   ["tasks", "board", "Задачи", "Исполнители, сроки и этапы"],
   ["purchasing", "cart", "Закупки", "От заявки до принятой поставки"],
@@ -59,6 +62,7 @@ const navigation = [
   ["reports", "chart", "Отчёты", "Показатели и история действий"],
 ];
 const staffPages = [
+  "chat",
   "today",
   "tasks",
   "schedule",
@@ -141,6 +145,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
   });
   const [scheduleDirty, setScheduleDirty] = useState(false);
   const [page, setPage] = useState("today");
+  const [chatWindow, setChatWindow] = useState(false);
   const role = membership.role;
   const [query, setQuery] = useState("");
   const [drawer, setDrawer] = useState(null);
@@ -169,7 +174,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
   };
   const restaurant = restaurants.find((x) => x.id === tenant);
   useEffect(() => {
-    document.title = `${restaurant.name} · Briganta`;
+    document.title = `${restaurant.name} · EKIPO`;
   }, [restaurant.name]);
   useEffect(() => {
     if (!message) return;
@@ -274,7 +279,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
     events: ["Новое мероприятие", "newEvent"],
   };
   return (
-    <div className={`workspace ${dark ? "dark" : ""}`}>
+    <div className={`workspace ${dark ? "dark" : ""} page-${page}`}>
       <aside className="sidebar">
         <a
           href="#today"
@@ -284,12 +289,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
             navigate("today");
           }}
         >
-          <span className="brand-symbol">
-            b<span>·</span>
-          </span>
-          <div>
-            briganta<span>TEAM OPERATIONS</span>
-          </div>
+          <Brand />
         </a>
         <div className="restaurant-select">
           <div className="restaurant-avatar">{tr(restaurant.initials)}</div>
@@ -312,7 +312,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
               ))}
           </select>
         </label>
-        <nav aria-label={tr("Разделы Workspace")}>
+        <nav aria-label={tr("Разделы EKIPO")}>
           {navigation
             .filter(
               ([key]) =>
@@ -376,7 +376,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
       <div className="main-shell">
         <header className="topbar">
           <div className="breadcrumb">
-            Briganta <Icon name="chevron" size={14} />
+            EKIPO <Icon name="chevron" size={14} />
             <strong>{tr(current[2])}</strong>
           </div>
           <div className="top-actions">
@@ -442,7 +442,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
               <p>{tr(current[3])}</p>
             </div>
             {["manager", "owner"].includes(role) &&
-              !["schedule", "timekeeping"].includes(page) && (
+              !["schedule", "timekeeping", "chat"].includes(page) && (
                 <Button
                   variant="primary"
                   icon="plus"
@@ -459,6 +459,11 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
           </div>
           {page === "today" && <Today {...common} />}
           {page === "tasks" && <Tasks {...common} />}
+          <div className={page === "chat" ? "chat-full-page" : "chat-floating-window"} hidden={page !== "chat" && !chatWindow}>
+            {page !== "chat" && <header className="chat-window-title"><strong><img src="/ekipo/mark.svg" width="24" height="24" alt=""/> EKIPO · {tr("Чат")}</strong><div><button type="button" onClick={()=>navigate("chat")}>{tr("Открыть полностью")} ↗</button><button type="button" aria-label={tr("Свернуть чат")} onClick={()=>setChatWindow(false)}>−</button></div></header>}
+            <Chat {...common} visible={page === "chat" || chatWindow} />
+          </div>
+          {page !== "chat" && !chatWindow && <button className="chat-launcher" aria-label={tr("Открыть чат")} onClick={()=>setChatWindow(true)}><Icon name="message"/><span>{tr("Чат")}</span></button>}
           {page === "purchasing" && <Purchasing {...common} />}
           {page === "stock" && <Stock {...common} />}
           {page === "finance" && <Finance {...common} />}
@@ -470,13 +475,13 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
           {page === "events" && <Events {...common} />}
           {page === "reports" && <Reports {...common} />}
           <footer className="page-footer">
-            SeatMap Workspace <span></span>
+            EKIPO <span></span>
           </footer>
         </main>
       </div>
       <nav className="mobile-bottom-nav" aria-label={tr("Быстрая навигация")}>
         {navigation
-          .filter(([key]) => ["today", "tasks", "schedule"].includes(key))
+          .filter(([key]) => ["today", "tasks", "chat", "schedule"].includes(key))
           .map(([key, icon, label]) => (
             <button
               key={key}

@@ -45,7 +45,7 @@ export function Today({ state, actor, open, navigate }) {
               <> · {tr("Ожидаемые поставки: {0}", [deliveries.length])}</>
             )}
             <br />
-            {tr("Задачи, поставки и ответственные.")}
+            {" "}{tr("Задачи, поставки и ответственные.")}
           </p>
           <Button variant="dark" icon="arrow" onClick={() => navigate("tasks")}>
             {tr("Открыть задачи")}
