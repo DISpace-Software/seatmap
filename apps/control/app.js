@@ -23,8 +23,8 @@ function render() {
   const query = document.querySelector('#search').value.trim().toLocaleLowerCase();
   const visible = catalog.components.filter(item => {
     const restaurant = ['casa', 'cofein'].includes(item.id);
-    const inScope = !product || item.product === product;
-    const matchesFilter = filter === 'all' || (product ? item.category === filter : (filter === 'sites' ? restaurant : !restaurant));
+    const inScope = !product || (product === 'seatmap' ? item.product !== 'ekipo' : item.product === product);
+    const matchesFilter = filter === 'all' || (product === 'ekipo' ? item.category === filter : (filter === 'sites' ? restaurant : !restaurant));
     return inScope && matchesFilter &&
       `${item.name} ${item.kind} ${item.source}`.toLocaleLowerCase().includes(query);
   });
