@@ -1,0 +1,30 @@
+namespace SeatMap.Api.Services.Ekipo;
+
+// A server-owned document is an incremental persistence boundary. Clients submit
+// commands, never replacement documents, so one device cannot erase another's work.
+public sealed class EkipoWorkspace
+{
+    public List<EkipoLeave> LeaveRequests { get; set; } = [];
+    public Dictionary<string, EkipoLeavePolicy> LeavePolicies { get; set; } = [];
+    public List<EkipoReceipt> Receipts { get; set; } = [];
+    public List<EkipoTask> Tasks { get; set; } = [];
+    public List<EkipoMessage> Messages { get; set; } = [];
+    public List<EkipoShift> Shifts { get; set; } = [];
+    public List<EkipoTime> Times { get; set; } = [];
+    public Dictionary<int, decimal> Rates { get; set; } = [];
+}
+public sealed record EkipoTask(string Id, string Title, string Department, string Priority, string Status, DateTime Due);
+public sealed record EkipoMessage(string Id, string Text, string Author, int AuthorId, DateTime CreatedAt, string? TaskId, bool Voice = false, string? MimeType = null, int? DurationSeconds = null);
+public sealed record EkipoShift(string Id, int UserId, DateTime Date, string Start, string End, string Department);
+public sealed record EkipoTime(string Id, int UserId, DateTime Start, DateTime? End, decimal? HourlyRate);
+
+public static class EkipoRules
+{
+    public static readonly string[] Statuses = ["new", "progress", "blocked", "review", "done"];
+    public static readonly string[] Priorities = ["urgent", "high", "normal", "low"];
+    public static decimal Pay(IEnumerable<EkipoTime> entries, DateTime from, DateTime until) => decimal.Round(entries
+        .Where(x => x.End != null && x.HourlyRate != null)
+        .Sum(x => (decimal)Math.Max(0, ((x.End!.Value < until ? x.End.Value : until) - (x.Start > from ? x.Start : from)).TotalHours) * x.HourlyRate!.Value), 2);
+}
+
+public sealed record EkipoReceipt(int UserId, string Key, string Fingerprint);

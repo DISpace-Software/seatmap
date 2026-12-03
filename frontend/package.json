@@ -18,7 +18,10 @@
     "build:cofein": "vite build --config vite.cofein.config.js",
     "test:cofein": "node --test src/apps/cofein/*.test.js",
     "test:waitlist-browser": "node tests/waitlist.browser.mjs",
-    "dev:casa": "vite --host 127.0.0.1 --port 5173 --strictPort"
+    "dev:casa": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "dev:workspace": "vite --config vite.workspace.config.js",
+    "build:workspace": "vite build --config vite.workspace.config.js",
+    "test:workspace": "node --test src/apps/workspace/tests/*.test.js"
   },
   "dependencies": {
     "react": "^19.2.4",

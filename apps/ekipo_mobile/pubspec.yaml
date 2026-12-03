@@ -1,0 +1,32 @@
+name: ekipo_mobile
+description: EKIPO restaurant team workspace for iOS and Android.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  material_ui: ^1.11.1
+  shared_preferences: ^2.5.4
+  flutter_svg: ^2.2.3
+  record: ^7.2.0
+  audioplayers: ^6.8.1
+  path_provider: ^2.1.6
+  cross_file: ^0.3.5
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  http_parser: ^4.1.2
+  crypto: ^3.0.8
+  file_selector: ^1.1.0
+  open_filex: ^5.0.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/

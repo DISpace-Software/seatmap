@@ -38,5 +38,8 @@ public sealed class TenantDefinition
 
     public string DatabaseMode { get; set; } = "DedicatedDatabase";
 
+    // Optional explicit EKIPO storage key; otherwise EKIPO_DATABASE_<TENANT_ID> is used.
+    public string? EkipoConnectionStringKey { get; set; }
+
     public string ConnectionStringKey { get; set; } = "DefaultConnection";
 }

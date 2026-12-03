@@ -1,0 +1,13 @@
+{
+  "folders": [
+    {
+      "path": "../apps/ekipo_mobile"
+    }
+  ],
+  "extensions": {
+    "recommendations": [
+      "Dart-Code.flutter",
+      "Dart-Code.dart-code"
+    ]
+  }
+}

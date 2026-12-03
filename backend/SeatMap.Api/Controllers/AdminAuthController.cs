@@ -89,13 +89,17 @@ public class AdminAuthController : ControllerBase
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] AdminLoginRequest request)
     {
+        // Dedicated EKIPO deployments reuse provisioned restaurant identities;
+        // they must never bootstrap a fallback owner into the restaurant database.
+        if (_configuration.GetValue<bool>("EkipoOnly") && !await _db.AdminUsers.AnyAsync())
+            return StatusCode(503, new { message = "Restaurant employee accounts are not provisioned." });
         var login = await _auth.LoginAsync(request.Email, request.Password, Request);
         if (login == null)
         {
             return Unauthorized(new { message = "Invalid admin credentials." });
         }
 
-        if (!await _tiers.IsProAsync() &&
+        if (!_configuration.GetValue<bool>("EkipoOnly") && !await _tiers.IsProAsync() &&
             AdminRoleAccess.Normalize(login.User.Role) is AdminRoleAccess.Waiter or AdminRoleAccess.Kitchen or AdminRoleAccess.Bar)
         {
             return Forbid();
@@ -399,10 +403,11 @@ public class AdminAuthController : ControllerBase
 
         await _db.AdminDeviceCredentials.Where(x => x.AdminUserId == user.Id).ExecuteDeleteAsync();
         await _db.AdminSessions.Where(x => x.AdminUserId == user.Id).ExecuteDeleteAsync();
-        _db.AdminUsers.Remove(user);
+        // Preserve employee identity across the independently stored EKIPO payroll history.
+        user.IsActive = false;
 
         await _db.SaveChangesAsync();
-        await _audit.RecordAsync(HttpContext, "delete", "AdminUser", id.ToString(), before: before);
+        await _audit.RecordAsync(HttpContext, "deactivate", "AdminUser", id.ToString(), before: before);
         await transaction.CommitAsync();
 
         return Ok(new { id });
@@ -425,7 +430,11 @@ public class AdminAuthController : ControllerBase
     [AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator)]
     public async Task<IActionResult> Audit()
     {
+        var canReadPayroll = AdminAuthService.Current(HttpContext)?.Role is AdminRoleAccess.Owner or AdminRoleAccess.Developer;
+        // EKIPO time/rate audit evidence contains compensation data. Restaurant
+        // administrators keep operational audit access, without salary disclosure.
         var logs = await _db.AuditLogs
+            .Where(x => canReadPayroll || x.Entity != "Ekipo")
             .OrderByDescending(x => x.CreatedAtUtc)
             .Take(200)
             .ToListAsync();

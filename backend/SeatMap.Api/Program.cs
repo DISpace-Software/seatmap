@@ -1,3 +1,4 @@
+using SeatMap.Api.Services.Ekipo;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using SeatMap.Api.Platform.Auth;
@@ -14,6 +15,7 @@ using SeatMap.Api.Platform.Services;
 using SeatMap.Api.Services.Reservations;
 
 var builder = WebApplication.CreateBuilder(args);
+var ekipoOnly = builder.Configuration.GetValue<bool>("EkipoOnly");
 
 builder.Services.AddSingleton<GuestPasswordHasher>();
 builder.Services.AddRateLimiter(options =>
@@ -47,6 +49,10 @@ builder.Services.AddScoped<SeatMap.Api.Application.Waitlist.GetGuestWaitlistInbo
 builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddScoped<ICurrentTenant>(provider => provider.GetRequiredService<CurrentTenant>());
 builder.Services.AddScoped<TenantDatabaseConnectionResolver>();
+builder.Services.AddScoped<EkipoDatabaseConfiguration>();
+builder.Services.AddDbContext<EkipoDbContext>((provider, options) => {
+    options.UseNpgsql(EF.IsDesignTime ? "Host=127.0.0.1;Database=ekipo_design_only;Username=design" : provider.GetRequiredService<EkipoDatabaseConfiguration>().Resolve());
+});
 builder.Services.AddScoped<TenantBrandingService>();
 builder.Services.AddSingleton<RestaurantCatalog>();
 var platformOptions = builder.Configuration.GetSection("Platform").Get<PlatformOptions>() ?? new();
@@ -70,7 +76,7 @@ builder.Services.AddHttpClient<EmailService>(client =>
 });
 builder.Services.AddHttpClient<SeatMap.Api.Services.Waitlist.WaitlistEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddScoped<SeatMap.Api.Services.Waitlist.WaitlistService>();
-builder.Services.AddHostedService<SeatMap.Api.Services.Waitlist.WaitlistHostedService>();
+if (!ekipoOnly) builder.Services.AddHostedService<SeatMap.Api.Services.Waitlist.WaitlistHostedService>();
 builder.Services.AddScoped<ReservationConflictService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ReservationBookingService>();
@@ -90,9 +96,11 @@ builder.Services.AddScoped<RestaurantClosureService>();
 builder.Services.AddScoped<SeatMap.Api.Services.FloorPlans.FloorPlanService>();
 builder.Services.AddScoped<SeasonalZoneService>();
 builder.Services.AddScoped<VisitFeedbackEmailService>();
-builder.Services.AddHostedService<VisitFeedbackEmailHostedService>();
-builder.Services.AddHostedService<MarketingCampaignHostedService>();
-builder.Services.AddHostedService<BackupHostedService>();
+if (!ekipoOnly) {
+    builder.Services.AddHostedService<VisitFeedbackEmailHostedService>();
+    builder.Services.AddHostedService<MarketingCampaignHostedService>();
+    builder.Services.AddHostedService<BackupHostedService>();
+}
 
 // EF scans all registered contexts before choosing a factory. Its discovery
 // context must match AppDbContextFactory and must never resolve a live tenant.
@@ -139,7 +147,23 @@ var app = builder.Build();
 app.UseRouting();
 app.UseCors("AllowFrontend");
 app.UseRateLimiter();
+app.Use(async (context, next) => {
+    if (context.Request.Path == "/health") { await context.Response.WriteAsJsonAsync(new { status = "ok", service = ekipoOnly ? "ekipo" : "seatmap" }); return; }
+    if (ekipoOnly && !context.Request.Path.StartsWithSegments("/api/ekipo") &&
+        context.Request.Path != "/api/admin/login" && context.Request.Path != "/api/admin/me" && context.Request.Path != "/api/admin/context") {
+        context.Response.StatusCode = 404; return;
+    }
+    await next();
+});
 app.UseMiddleware<TenantResolutionMiddleware>();
+app.Use(async (context, next) => {
+    if (context.Request.Path.StartsWithSegments("/api/ekipo") && !context.RequestServices.GetRequiredService<EkipoDatabaseConfiguration>().IsConfigured) {
+        context.Response.StatusCode = 503;
+        await context.Response.WriteAsJsonAsync(new { code = "EKIPO_NOT_CONFIGURED", message = "EKIPO is not enabled for this restaurant." });
+        return;
+    }
+    await next();
+});
 
 app.Use(async (context, next) =>
 {
@@ -179,6 +203,7 @@ using (var validationScope = app.Services.CreateScope())
 {
     var resolver = validationScope.ServiceProvider.GetRequiredService<TenantDatabaseConnectionResolver>();
     resolver.ValidateDedicatedDatabaseTargets();
+    validationScope.ServiceProvider.GetRequiredService<EkipoDatabaseConfiguration>().ValidateIsolation();
     if (platformOptions.Enabled)
         PlatformDatabaseConfiguration.ValidateIsolation(
             PlatformDatabaseConfiguration.Resolve(builder.Configuration),
@@ -186,8 +211,21 @@ using (var validationScope = app.Services.CreateScope())
 }
 var migratePlatform = builder.Configuration.GetValue<bool>("MigratePlatform");
 var migrateRestaurants = builder.Configuration.GetValue<bool>("MigrateRestaurants");
-if (migratePlatform && migrateRestaurants)
+var migrateEkipo = builder.Configuration.GetValue<bool>("MigrateEkipo");
+if (ekipoOnly && (migrateRestaurants || migratePlatform)) throw new InvalidOperationException("EKIPO-only service cannot migrate restaurant or platform databases.");
+if ((migratePlatform ? 1 : 0) + (migrateRestaurants ? 1 : 0) + (migrateEkipo ? 1 : 0) > 1)
     throw new InvalidOperationException("Run platform and restaurant migrations as separate deployment commands.");
+if (migrateEkipo)
+{
+    foreach (var tenant in tenantOptions.Tenants.Where(x => x.IsActive)) {
+        using var scope = app.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<CurrentTenant>().Resolve(tenant);
+        if (!scope.ServiceProvider.GetRequiredService<EkipoDatabaseConfiguration>().IsConfigured) continue;
+        await scope.ServiceProvider.GetRequiredService<EkipoDbContext>().Database.MigrateAsync();
+        app.Logger.LogInformation("EKIPO database migrated. TenantId={TenantId}", tenant.Id);
+    }
+    return;
+}
 if (migratePlatform)
 {
     if (!platformOptions.Enabled)
@@ -197,7 +235,7 @@ if (migratePlatform)
     app.Logger.LogInformation("SeatMap platform database migrated. No restaurant schema was changed.");
     return;
 }
-if (tenantOptions.MigrateOnStartup || migrateRestaurants)
+if ((!ekipoOnly && tenantOptions.MigrateOnStartup) || migrateRestaurants)
 {
     foreach (var tenant in tenantOptions.Tenants.Where(item => item.IsActive))
     {
