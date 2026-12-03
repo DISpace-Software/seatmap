@@ -205,6 +205,20 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
         toolbarHeight: 66,
         titleSpacing: 20,
         title: const EkipoBrand(size: 34),
+        bottom: !s.isRemote && widget.onLogout != null
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(44),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: TextButton.icon(
+                    onPressed: widget.onLogout,
+                    icon: const Icon(Icons.switch_account_outlined),
+                    label: Text(t('Смени профила', 'Switch profile')),
+                  ),
+                ),
+              )
+            : null,
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),

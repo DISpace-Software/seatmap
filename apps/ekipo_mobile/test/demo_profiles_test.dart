@@ -17,11 +17,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Барман'));
     await tester.pumpAndSettle();
+    expect(find.text('Смени профила'), findsOneWidget);
     await tester.tap(find.text('Профил').last);
     await tester.pumpAndSettle();
     expect(find.text('Заплати на екипа'), findsNothing);
     expect(find.text('Барман · DEMO'), findsOneWidget);
-    await tester.tap(find.text('Изход'));
+    await tester.tap(find.text('Смени профила'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Собственик'), 200);
     await tester.tap(find.text('Собственик'));
