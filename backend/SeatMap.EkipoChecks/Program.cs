@@ -121,4 +121,13 @@ cfg["EKIPO_DATABASE_CASA_DI_FRATELLI"] = null;
 Check(!ekipoConfig.IsConfigured, "no implicit database fallback");
 var missing = false; try { ekipoConfig.Resolve(); } catch (InvalidOperationException) { missing = true; }
 Check(missing, "unconfigured EKIPO fails closed");
+var worker = await db.AdminUsers.SingleAsync(x => x.Id == 2);
+worker.IsActive = true;
+var password = AdminAuthService.HashPassword("Worker-Test-2026!"); worker.PasswordHash = password.Hash; worker.PasswordSalt = password.Salt;
+await db.SaveChangesAsync();
+var loginConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["EkipoOnly"] = "false" }).Build();
+var loginController = new AdminAuthController(db, auth, new AuditService(db), null!, loginConfig, new ProductTierService(db), tenant, null!) { ControllerContext = new ControllerContext { HttpContext = context } };
+Check(await loginController.Login(new("w@test", "Worker-Test-2026!")) is ForbidResult, "restaurant Basic staff login gate retained");
+loginConfig["EkipoOnly"] = "true";
+Check(await loginController.Login(new("w@test", "Worker-Test-2026!")) is OkObjectResult, "EKIPO staff login independent of reservation product tier");
 Console.WriteLine($"{checks} checks passed");

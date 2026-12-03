@@ -99,7 +99,7 @@ public class AdminAuthController : ControllerBase
             return Unauthorized(new { message = "Invalid admin credentials." });
         }
 
-        if (!await _tiers.IsProAsync() &&
+        if (!_configuration.GetValue<bool>("EkipoOnly") && !await _tiers.IsProAsync() &&
             AdminRoleAccess.Normalize(login.User.Role) is AdminRoleAccess.Waiter or AdminRoleAccess.Kitchen or AdminRoleAccess.Bar)
         {
             return Forbid();
