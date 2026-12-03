@@ -2,6 +2,7 @@
 // Vercel Deployment Protection, before any file is served (see README.md).
 let catalog;
 let filter = 'all';
+const product = document.body.dataset.product;
 const cards = document.querySelector('#cards');
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -14,29 +15,37 @@ function link(label, url) {
   result.href = url; result.target = '_blank'; result.rel = 'noopener noreferrer';
   return result;
 }
-function source(path) {
-  return `${catalog.repository}/tree/${catalog.branch}/${path}`;
+function source(path, branch = catalog.branch) {
+  return `${catalog.repository}/tree/${branch}/${path}`;
 }
 function render() {
   if (!catalog) return;
   const query = document.querySelector('#search').value.trim().toLocaleLowerCase();
   const visible = catalog.components.filter(item => {
     const restaurant = ['casa', 'cofein'].includes(item.id);
-    return (filter === 'all' || (filter === 'sites' ? restaurant : !restaurant)) &&
+    const inScope = !product || (product === 'seatmap' ? item.product !== 'ekipo' : item.product === product);
+    const matchesFilter = filter === 'all' || (product === 'ekipo' ? item.category === filter : (filter === 'sites' ? restaurant : !restaurant));
+    return inScope && matchesFilter &&
       `${item.name} ${item.kind} ${item.source}`.toLocaleLowerCase().includes(query);
   });
   cards.replaceChildren();
   for (const item of visible) {
     const card = node('article', null, 'card');
+    if (item.icon) {
+      const icon = document.createElement('img');
+      icon.src = item.icon; icon.alt = ''; icon.width = 48; icon.height = 48;
+      card.append(icon);
+    }
     card.append(node('p', item.kind, 'eyebrow'), node('h2', item.name), node('code', item.source, 'source'));
     if (item.note) card.append(node('p', item.note, 'note'));
     const actions = node('div', null, 'controls');
-    if (item.production) actions.append(link(item.id === 'api' ? 'Адрес API ↗' : 'Открыть ↗', item.production));
+    if (item.production) actions.append(link(item.id.endsWith('api') ? 'Адрес API ↗' : 'Открыть ↗', item.production));
+    if (item.local) actions.append(link('Локальный прототип ↗', item.local));
     if (item.admin) actions.append(link('Админка ресторана ↗', item.admin));
     card.append(actions);
     const links = node('div', null, 'links');
-    links.append(link('Код ↗', source(item.source)), link('Workspace ↗', source(`workspaces/${item.workspace}.code-workspace`)));
-    if (item.guide) links.append(link('Инструкция разработчика ↗', source(item.guide)));
+    links.append(link('Код ↗', source(item.source, item.sourceBranch)), link('Workspace ↗', source(`workspaces/${item.workspace}.code-workspace`, item.sourceBranch)));
+    if (item.guide) links.append(link('Инструкция разработчика ↗', source(item.guide, item.sourceBranch)));
     if (item.hosting) links.append(link('Хостинг и логи ↗', item.hosting));
     card.append(links);
     if (item.dependsOn.length) card.append(node('p', 'Использует: ' + item.dependsOn.map(id => catalog.components.find(c => c.id === id)?.name || id).join(' · '), 'dependencies'));
