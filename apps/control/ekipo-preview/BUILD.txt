@@ -1,4 +1,4 @@
-Source: DISpace-Software/seatmap commit 82c2f8c
-Build: npm --prefix frontend run build:workspace -- --base=/ekipo-preview/
-Copy only workspace.html, assets/ and ekipo/ from frontend/dist-workspace.
-Local browser demo; no API synchronization.
+EKIPO local demo snapshot
+Source: 0c59a58
+Build: npm run build:workspace -- --base=/ekipo-preview/
+Includes task descriptions and PDF/JPEG/PNG attachments. Browser-local demo only.
