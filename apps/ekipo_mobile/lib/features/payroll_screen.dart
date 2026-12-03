@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/ekipo_store.dart';
+import '../core/demo_data.dart';
 import '../brand/ekipo_brand.dart';
 import '../brand/restaurant_identity.dart';
 
@@ -34,7 +35,14 @@ class _PayrollScreenState extends State<PayrollScreen> {
 
   Future<void> _load() async {
     final request = ++_request;
-    if (!_allowed || widget.store.api == null) {
+    if (!widget.store.isRemote && _allowed) {
+      setState(() {
+        _items = demoPayroll();
+        _loading = false;
+      });
+      return;
+    }
+    if (!_allowed) {
       setState(() => _loading = false);
       return;
     }
@@ -72,6 +80,19 @@ class _PayrollScreenState extends State<PayrollScreen> {
   }
 
   Future<void> _editRate(Map<String, dynamic> item) async {
+    if (!widget.store.isRemote) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              'Демо данни — ставките са само примерни.',
+              'Demo data — these rates are examples only.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     final controller = TextEditingController(
       text: item['hourlyRate'] == null
           ? ''
@@ -221,7 +242,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
   );
 
   Widget _content(BuildContext context) {
-    if (!_allowed || widget.store.api == null) {
+    if (!_allowed) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -241,6 +262,17 @@ class _PayrollScreenState extends State<PayrollScreen> {
         padding: const EdgeInsets.all(20),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
+          if (!widget.store.isRemote)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                tr(
+                  'ДЕМО · Примерни служители и суми',
+                  'DEMO · Sample staff and amounts',
+                ),
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
           Text(
             tr('Заплати на екипа', 'Team payroll'),
             style: Theme.of(context).textTheme.headlineSmall

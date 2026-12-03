@@ -4,6 +4,7 @@ import 'brand/ekipo_brand.dart';
 import 'brand/restaurant_identity.dart';
 
 import 'core/ekipo_store.dart';
+import 'core/demo_data.dart';
 import 'features/tasks_screen.dart';
 import 'features/chat_screen.dart';
 import 'features/server_entry.dart';
@@ -29,9 +30,17 @@ Future<void> main() async {
     );
     return;
   }
-  final store = EkipoStore();
+  final store = EkipoStore(repository: ShowcaseRepository());
   try {
     await store.load();
+    store.role = 'Developer';
+    store.payroll = {
+      'month':
+          '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}',
+      'estimatedGross': store.workedMinutes / 60 * 12,
+      'hourlyRate': 12,
+      'currency': 'EUR',
+    };
     runApp(EkipoStartup(child: EkipoApp(store: store)));
   } catch (_) {
     runApp(
@@ -553,8 +562,7 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
           ),
         ),
       heading(t('Моят профил', 'My profile'), widget.store.actorName),
-      if (widget.store.isRemote &&
-          ['owner', 'developer'].contains(widget.store.role.toLowerCase()))
+      if (['owner', 'developer'].contains(widget.store.role.toLowerCase()))
         tile(
           Icons.payments_outlined,
           t('Заплати на екипа', 'Team payroll'),

@@ -15,7 +15,7 @@ flutter run --dart-define=EKIPO_API_URL=https://YOUR_API_HOST \
 Only HTTPS is accepted, except loopback addresses for local development. Never put passwords, session tokens or provider keys into dart-defines. iOS Keychain / Android secure storage hold the session token; the browser preview keeps it in memory. Android backups are disabled. Passwords are never persisted.
 
 Explicit offline demonstration mode: `flutter run --dart-define=EKIPO_DEMO=true`.
-The demo's SharedPreferences data is never uploaded to the server.
+The showcase includes sample tasks, chat, shifts, time records and team payroll. It uses memory-only storage, resets on a cold start, and never constructs an API client or uploads examples. Payroll examples are read-only. Install a normal build using `config/casa.production.json` to return to the real workspace; the showcase does not overwrite the saved production session.
 
 ## Local acceptance environment
 
