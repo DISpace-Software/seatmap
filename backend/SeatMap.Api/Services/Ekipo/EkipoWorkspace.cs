@@ -13,7 +13,8 @@ public sealed class EkipoWorkspace
     public List<EkipoTime> Times { get; set; } = [];
     public Dictionary<int, decimal> Rates { get; set; } = [];
 }
-public sealed record EkipoTask(string Id, string Title, string Department, string Priority, string Status, DateTime Due);
+public sealed record EkipoTask(string Id, string Title, string Department, string Priority, string Status, DateTime Due, string Description = "", int? AssigneeId = null, EkipoTaskFile[]? Attachments = null);
+public sealed record EkipoTaskFile(string Id, string Name, string Mime, int Size);
 public sealed record EkipoMessage(string Id, string Text, string Author, int AuthorId, DateTime CreatedAt, string? TaskId, bool Voice = false, string? MimeType = null, int? DurationSeconds = null);
 public sealed record EkipoShift(string Id, int UserId, DateTime Date, string Start, string End, string Department);
 public sealed record EkipoTime(string Id, int UserId, DateTime Start, DateTime? End, decimal? HourlyRate);

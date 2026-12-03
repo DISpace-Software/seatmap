@@ -84,17 +84,17 @@ export function Field({ label, children, ...props }) {
     </label>
   );
 }
-export function Form({ onSubmit, children, submit = "Сохранить" }) {
+export function Form({ onSubmit, children, submit = "Сохранить", disabled = false }) {
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit(Object.fromEntries(new FormData(e.currentTarget)));
+        if (!disabled) onSubmit(Object.fromEntries(new FormData(e.currentTarget)));
       }}
     >
       {children}
       <div className="form-footer">
-        <Button variant="primary" type="submit" icon="check">
+        <Button variant="primary" type="submit" icon="check" disabled={disabled}>
           {tr(submit)}
         </Button>
       </div>

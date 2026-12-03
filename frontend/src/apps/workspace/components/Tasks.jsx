@@ -1,3 +1,4 @@
+import { TaskFiles } from './TaskFiles.jsx';
 import { taskPriorities, isOverdue, sortTasks } from "../domain/taskPriority.js";
 import { demoText, demoChecklist } from "../i18n/demoText.js";
 import { tr } from "../i18n/messages.js";
@@ -311,6 +312,8 @@ export function Tasks({ state, actor, open, query, dispatch }) {
 }
 export function TaskDetail({ task, actor, dispatch, people }) {
   const [comment, setComment] = useState("");
+  const [files, setFiles] = useState(task.attachments || []);
+  const [filesBusy, setFilesBusy] = useState(false);
   const [reason, setReason] = useState(task.reason || "");
   return (
     <>
@@ -326,12 +329,14 @@ export function TaskDetail({ task, actor, dispatch, people }) {
           {tr("Срок:")} <strong>{task.due}</strong>
         </p>
       </div>
+      {task.description && <p style={{whiteSpace:'pre-wrap'}}>{task.description}</p>}
+      <TaskFiles files={task.attachments || []} />
       {actor.role === "manager" && (
         <details className="task-edit">
           <summary>{tr("Изменить задачу и ответственного")}</summary>
           <Form
-            submit={tr("Сохранить изменения")}
-            onSubmit={(p) => dispatch("task.update", { ...p, id: task.id })}
+            submit={tr("Сохранить изменения")} disabled={filesBusy}
+            onSubmit={(p) => dispatch("task.update", { ...p, attachments: files, id: task.id })}
           >
             <Field
               label={tr("Название")}
@@ -339,6 +344,8 @@ export function TaskDetail({ task, actor, dispatch, people }) {
               required
               defaultValue={task.title}
             />
+            <Field label={tr("Описание и инструкции")}><textarea name="description" defaultValue={task.description || ''} maxLength={4000} rows={4}/></Field>
+            <TaskFiles files={files} onChange={setFiles} onBusyChange={setFilesBusy}/>
             <Field label={tr("Ответственный")}>
               <select name="owner" defaultValue={task.owner}>
                 {people.map((person) => (
@@ -434,11 +441,13 @@ export function TaskDetail({ task, actor, dispatch, people }) {
   );
 }
 export function NewTask({ state, dispatch, close }) {
+  const [files, setFiles] = useState([]);
+  const [filesBusy, setFilesBusy] = useState(false);
   return (
     <Form
-      submit={tr("Создать задачу")}
+      submit={tr("Создать задачу")} disabled={filesBusy}
       onSubmit={(p) => {
-        if (dispatch("task.create", p)) close();
+        if (dispatch("task.create", {...p, attachments:files})) close();
       }}
     >
       <Field
@@ -477,6 +486,8 @@ export function NewTask({ state, dispatch, close }) {
           </select>
         </Field>
       </div>
+      <Field label={tr("Описание и инструкции")}><textarea name="description" maxLength={4000} rows={4}/></Field>
+      <TaskFiles files={files} onChange={setFiles} onBusyChange={setFilesBusy}/>
       <Field label={tr("Чек-лист · один пункт на строку")}>
         <textarea
           name="checklist"

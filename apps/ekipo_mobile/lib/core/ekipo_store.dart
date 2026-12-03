@@ -338,6 +338,30 @@ class EkipoStore extends ChangeNotifier {
             ),
           ];
         });
+  Future<void> saveTask(WorkTask task, {bool create = false}) => isRemote
+      ? _command(
+          create ? 'POST' : 'PUT',
+          create ? '/tasks' : '/tasks/${task.id}',
+          {...task.toJson(), 'due': task.due.toUtc().toIso8601String()},
+        )
+      : _change(() {
+          if (task.title.trim().isEmpty ||
+              task.title.length > 160 ||
+              task.description.length > 4000 ||
+              !taskPriorities.contains(task.priority) ||
+              task.attachments.length > 3) {
+            throw ArgumentError('Invalid task');
+          }
+          if (create) {
+            _tasks = [..._tasks, task];
+          } else {
+            if (!_tasks.any((t) => t.id == task.id)) {
+              throw StateError('Task not found');
+            }
+            _tasks = _tasks.map((t) => t.id == task.id ? task : t).toList();
+          }
+        });
+
   Future<void> moveTask(String id, String status) => isRemote
       ? _command('PATCH', '/tasks/$id', {'status': status})
       : _change(() {

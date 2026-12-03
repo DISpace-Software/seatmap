@@ -1,3 +1,4 @@
+import { validateTaskFiles } from '../taskFiles.js';
 import { taskPriorities } from "../taskPriority.js";
 import { requireValue } from "../shared/rules.js";
 import { taskStatuses } from "../taskStatuses.js";
@@ -16,6 +17,9 @@ export function tasks(type, { s, p, actor, now, id, manage, manager, task }) {
       );
       requireValue(/^\d{4}-\d{2}-\d{2}$/.test(p.due), "Укажите срок");
       requireValue(taskPriorities.includes(p.priority ?? t.priority), "Неизвестный приоритет");
+      requireValue((p.description || '').length <= 4000, 'Описание слишком длинное');
+      if (p.attachments !== undefined) t.attachments = validateTaskFiles(p.attachments);
+      if (p.description !== undefined) t.description = p.description.trim();
       t.title = p.title.trim();
       t.owner = p.owner;
       t.due = p.due;
@@ -31,6 +35,7 @@ export function tasks(type, { s, p, actor, now, id, manage, manager, task }) {
         "Выберите ответственного",
       );
       requireValue(taskPriorities.includes(p.priority || "normal"), "Неизвестный приоритет");
+      requireValue((p.description || '').length <= 4000, 'Описание слишком длинное');
       s.tasks.unshift({
         id: id(),
         title: p.title.trim(),
@@ -39,6 +44,8 @@ export function tasks(type, { s, p, actor, now, id, manage, manager, task }) {
         due: p.due,
         priority: p.priority || "normal",
         status: "new",
+        description: (p.description || "").trim(),
+        attachments: validateTaskFiles(p.attachments || []),
         review: true,
         checklist: (p.checklist || "")
           .split("\n")

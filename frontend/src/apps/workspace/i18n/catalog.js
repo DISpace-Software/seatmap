@@ -1,5 +1,14 @@
 // Russian source messages are stable lookup keys; never use translated labels as data IDs.
 export const catalog = {
+"Вложения задачи":{"bg": "Приложени файлове", "en": "Task attachments"},
+"Документы и фотографии":{"bg": "Документи и снимки", "en": "Documents and photos"},
+"До 3 файлов: PDF, JPEG, PNG. Не более 2 MB суммарно.":{"bg": "До 3 файла: PDF, JPEG, PNG. Общо до 2 MB.", "en": "Up to 3 files: PDF, JPEG, PNG. Maximum 2 MB combined."},
+"Удалить вложение":{"bg": "Премахни файл", "en": "Remove attachment"},
+"Прикрепить файл":{"bg": "Прикачи файл", "en": "Attach file"},
+"Загрузка файлов…":{"bg": "Зареждане на файлове…", "en": "Loading files…"},
+"Описание и инструкции":{"bg": "Описание и инструкции", "en": "Description and instructions"},
+"Недопустимый файл":{"bg": "Невалиден файл", "en": "Invalid file"},
+"Описание слишком длинное":{"bg": "Описанието е твърде дълго", "en": "Description is too long"},
 "Изберете период в една календарна година.":{"bg": "Изберете период в една календарна година.", "en": "Choose dates within one calendar year."},
 "Невалидна заявка.":{"bg": "Невалидна заявка.", "en": "Invalid request."},
 "Няма работни дни в периода.":{"bg": "Няма работни дни в периода.", "en": "No working days in this range."},

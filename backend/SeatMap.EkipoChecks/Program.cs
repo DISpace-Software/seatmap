@@ -38,6 +38,18 @@ Check(await api.Payroll("2026-12") is StatusCodeResult { StatusCode: 403 }, "wor
 Check(await api.AddTask(new("", "bar", "high", DateTime.UtcNow)) is BadRequestObjectResult, "reject empty task");
 var result = Body(await api.AddTask(new("Prepare", "bar", "high", DateTime.UtcNow)));
 var id = result.GetProperty("tasks")[0].GetProperty("id").GetString()!;
+var attachment = new EkipoController.TaskFileInput(null, "instructions.pdf", Convert.ToBase64String("%PDF-test"u8.ToArray()));
+var rich = Body(await api.EditTask(id, new("Prepare", "bar", "urgent", DateTime.UtcNow, "Check temperature", 2, [attachment]))).GetProperty("tasks")[0];
+Check(rich.GetProperty("description").GetString() == "Check temperature" && rich.GetProperty("assigneeId").GetInt32() == 2, "task detail and assignee persist");
+var fileId = rich.GetProperty("attachments")[0].GetProperty("id").GetString()!;
+Check(!rich.GetRawText().Contains("base64", StringComparison.OrdinalIgnoreCase), "workspace never includes attachment bytes");
+Check(await api.TaskFile(id, fileId) is FileContentResult { ContentType: "application/pdf" }, "authenticated task attachment download");
+Check(await api.TaskFile("different-task", fileId) is NotFoundResult, "attachment bound to parent task");
+Check(await api.EditTask(id, new("Prepare", "bar", "high", DateTime.UtcNow, "", 999999)) is BadRequestObjectResult, "reject unknown assignee");
+Check(await api.EditTask(id, new("Prepare", "bar", "high", DateTime.UtcNow, "", 2, [new("foreign-id", "x.pdf", null)])) is BadRequestResult, "cannot attach another task file id");
+Check(await api.EditTask(id, new("Prepare", "bar", "high", DateTime.UtcNow, "", 2, [new(null, "x.html", Convert.ToBase64String("<html>"u8.ToArray()))])) is BadRequestObjectResult, "reject executable attachment type");
+Check(await api.EditTask(id, new("Prepare", "bar", "high", DateTime.UtcNow, "Keep", 2, [])) is OkObjectResult, "remove task attachment");
+Check(await api.TaskFile(id, fileId) is NotFoundResult, "removed attachment no longer accessible");
 Check(await api.MoveTask(id, new("invalid")) is BadRequestObjectResult, "reject unknown state");
 Check(await api.MoveTask(id, new("done")) is OkObjectResult, "task transition persists");
 Check(await api.Message(new("Hi", "missing")) is BadRequestObjectResult, "reject dangling task link");

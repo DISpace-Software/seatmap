@@ -20,7 +20,7 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     private bool Manager => AdminRoleAccess.CanManageAdmins(Actor.Role);
     private bool Owner => Actor.Role is AdminRoleAccess.Owner or AdminRoleAccess.Developer;
     private bool ValidIdentity => tenant.IsResolved && Actor is { Id: > 0 };
-    public sealed record TaskInput(string Title, string Department, string Priority, DateTime Due);
+    public sealed record TaskInput(string Title, string Department, string Priority, DateTime Due, string? Description = null, int? AssigneeId = null, TaskFileInput[]? Attachments = null);
     public sealed record StatusInput(string Status);
     public sealed record MessageInput(string Text, string? TaskId);
     public sealed record RateInput(decimal HourlyRate, string Currency);
@@ -113,13 +113,6 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
             IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString(), CreatedAtUtc = DateTime.UtcNow });
     }
 
-    [HttpPost("tasks")]
-    public Task<IActionResult> AddTask(TaskInput input) => Change(s => {
-        if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 240 || string.IsNullOrWhiteSpace(input.Department) || input.Department.Length > 50 || !EkipoRules.Priorities.Contains(input.Priority) || input.Due == default)
-            return BadRequest(new { message = "Invalid task." });
-        s.Tasks.Add(new(Guid.NewGuid().ToString(), input.Title.Trim(), input.Department.Trim(), input.Priority, "new", input.Due.ToUniversalTime()));
-        return null;
-    });
     [HttpPatch("tasks/{id}")]
     public Task<IActionResult> MoveTask(string id, StatusInput input) => Change(s => {
         if (!EkipoRules.Statuses.Contains(input.Status)) return BadRequest(new { message = "Invalid status." });

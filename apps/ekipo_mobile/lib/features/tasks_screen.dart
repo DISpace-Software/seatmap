@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/ekipo_store.dart';
+import 'task_editor.dart';
 
 /// The same task model drives list filters and workflow actions.
 class TasksScreen extends StatefulWidget {
@@ -46,59 +47,13 @@ class _TasksScreenState extends State<TasksScreen> {
         task.due.isBefore(DateTime(now.year, now.month, now.day));
   }
 
-  Future<void> createTask() async {
-    final controller = TextEditingController();
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('Нова задача', 'New task')),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 160,
-          decoration: InputDecoration(
-            labelText: tr(
-              'Какво трябва да се направи?',
-              'What needs to be done?',
-            ),
-          ),
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) Navigator.pop(context, value.trim());
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr('Отказ', 'Cancel')),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                Navigator.pop(context, controller.text.trim());
-              }
-            },
-            child: Text(tr('Създай', 'Create')),
-          ),
-        ],
+  Future<void> createTask() => openTask(null);
+  Future<void> openTask(WorkTask? task) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TaskEditor(store: widget.store, task: task),
       ),
     );
-    if (title != null && mounted) {
-      try {
-        await widget.store.addTask(title);
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                tr('Задачата не е запазена.', 'Task was not saved.'),
-              ),
-            ),
-          );
-        }
-      }
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    controller.dispose();
   }
 
   @override
@@ -239,141 +194,164 @@ class _TasksScreenState extends State<TasksScreen> {
                 final color = priorityColor(task.priority);
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.groups_outlined,
-                              size: 16,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                department(task.department),
-                                style: Theme.of(context).textTheme.labelMedium,
+                  child: InkWell(
+                    onTap: () => openTask(task),
+                    borderRadius: BorderRadius.circular(22),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.groups_outlined,
+                                size: 16,
+                                color: Theme.of(context).colorScheme.primary,
                               ),
-                            ),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: .10),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 5,
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  department(task.department),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium,
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      task.priority == 'urgent'
-                                          ? Icons.keyboard_double_arrow_up
-                                          : task.priority == 'low'
-                                          ? Icons.arrow_downward
-                                          : Icons.flag_outlined,
-                                      size: 14,
-                                      color: color,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      priority(task.priority),
-                                      style: TextStyle(
+                              ),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: color.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        task.priority == 'urgent'
+                                            ? Icons.keyboard_double_arrow_up
+                                            : task.priority == 'low'
+                                            ? Icons.arrow_downward
+                                            : Icons.flag_outlined,
+                                        size: 14,
                                         color: color,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        priority(task.priority),
+                                        style: TextStyle(
+                                          color: color,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          task.title,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 18),
-                        Row(
-                          children: [
-                            Icon(
-                              overdue(task)
-                                  ? Icons.warning_amber_rounded
-                                  : Icons.event_outlined,
-                              size: 16,
-                              color: overdue(task)
-                                  ? const Color(0xffbe344e)
-                                  : null,
-                            ),
-                            const SizedBox(width: 5),
-                            Expanded(
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            task.title,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          if (task.description.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
                               child: Text(
-                                '${task.due.day.toString().padLeft(2, '0')}.${task.due.month.toString().padLeft(2, '0')}${overdue(task) ? ' · ${tr('Просрочена', 'Overdue')}' : ''}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: overdue(task)
-                                      ? const Color(0xffbe344e)
-                                      : null,
-                                ),
+                                task.description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            PopupMenuButton<String>(
-                              tooltip: tr('Промени етапа', 'Change stage'),
-                              initialValue: task.status,
-                              onSelected: (value) async {
-                                try {
-                                  await widget.store.moveTask(task.id, value);
-                                } catch (_) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          tr(
-                                            'Промяната не е запазена.',
-                                            'Change was not saved.',
-                                          ),
-                                        ),
-                                      ),
-                                    );
+                          if (task.attachments.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                '📎 ${task.attachments.length} ${tr('файла', 'files')}',
+                              ),
+                            ),
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              Icon(
+                                overdue(task)
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.event_outlined,
+                                size: 16,
+                                color: overdue(task)
+                                    ? const Color(0xffbe344e)
+                                    : null,
+                              ),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  '${task.due.day.toString().padLeft(2, '0')}.${task.due.month.toString().padLeft(2, '0')}${overdue(task) ? ' · ${tr('Просрочена', 'Overdue')}' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: overdue(task)
+                                        ? const Color(0xffbe344e)
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: tr('Промени етапа', 'Change stage'),
+                                initialValue: task.status,
+                                onSelected: (value) async {
+                                  try {
+                                    await widget.store.moveTask(task.id, value);
+                                  } catch (_) {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                tr(
+                                                  'Промяната не е запазена.',
+                                                  'Change was not saved.',
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                    }
                                   }
-                                }
-                              },
-                              itemBuilder: (_) =>
-                                  [
-                                        'new',
-                                        'progress',
-                                        'blocked',
-                                        'review',
-                                        'done',
-                                      ]
-                                      .map(
-                                        (value) => PopupMenuItem(
-                                          value: value,
-                                          child: Text(status(value)),
-                                        ),
-                                      )
-                                      .toList(),
-                              child: Chip(
-                                label: Text(status(task.status)),
-                                avatar: Icon(
-                                  task.status == 'done'
-                                      ? Icons.check_circle_outline
-                                      : Icons.expand_more,
-                                  size: 16,
+                                },
+                                itemBuilder: (_) =>
+                                    [
+                                          'new',
+                                          'progress',
+                                          'blocked',
+                                          'review',
+                                          'done',
+                                        ]
+                                        .map(
+                                          (value) => PopupMenuItem(
+                                            value: value,
+                                            child: Text(status(value)),
+                                          ),
+                                        )
+                                        .toList(),
+                                child: Chip(
+                                  label: Text(status(task.status)),
+                                  avatar: Icon(
+                                    task.status == 'done'
+                                        ? Icons.check_circle_outline
+                                        : Icons.expand_more,
+                                    size: 16,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );

@@ -5,6 +5,9 @@ const taskStatuses = ['new', 'progress', 'blocked', 'review', 'done'];
 class WorkTask {
   final String id, title, department, priority, status;
   final DateTime due;
+  final String description;
+  final int? assigneeId;
+  final List<Map<String, dynamic>> attachments;
   const WorkTask({
     required this.id,
     required this.title,
@@ -12,6 +15,9 @@ class WorkTask {
     required this.priority,
     required this.status,
     required this.due,
+    this.description = '',
+    this.assigneeId,
+    this.attachments = const [],
   });
   WorkTask withStatus(String value) => WorkTask(
     id: id,
@@ -20,6 +26,9 @@ class WorkTask {
     priority: priority,
     status: value,
     due: due,
+    description: description,
+    assigneeId: assigneeId,
+    attachments: attachments,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -28,6 +37,9 @@ class WorkTask {
     'priority': priority,
     'status': status,
     'due': due.toIso8601String(),
+    'description': description,
+    'assigneeId': assigneeId,
+    'attachments': attachments,
   };
   factory WorkTask.fromJson(Map<String, dynamic> j) {
     if (!taskPriorities.contains(j['priority']) ||
@@ -41,6 +53,11 @@ class WorkTask {
       priority: j['priority'] as String,
       status: j['status'] as String,
       due: DateTime.parse(j['due'] as String),
+      description: j['description'] as String? ?? '',
+      assigneeId: j['assigneeId'] as int?,
+      attachments: (j['attachments'] as List? ?? [])
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList(),
     );
   }
 }

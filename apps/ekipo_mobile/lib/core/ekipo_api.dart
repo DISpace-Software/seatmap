@@ -201,5 +201,20 @@ class EkipoApi {
     return response.bodyBytes;
   }
 
+  Future<Uint8List> taskFile(String task, String file) async {
+    final response = await client
+        .get(
+          uri(
+            '/api/ekipo/tasks/${Uri.encodeComponent(task)}/files/${Uri.encodeComponent(file)}',
+          ),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw EkipoApiException(response.statusCode, 'Attachment unavailable');
+    }
+    return response.bodyBytes;
+  }
+
   void close() => client.close();
 }
