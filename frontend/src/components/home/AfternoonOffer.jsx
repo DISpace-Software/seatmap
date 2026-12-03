@@ -16,7 +16,7 @@ export default function AfternoonOffer({ language = "bg", onOpenReservation, off
   if (!branding.afternoonOfferEnabled) return null;
   const text = copy[language] || copy.bg;
   const title = branding.isCasa ? text.title : ({ bg: "Специално предложение", en: "Special offer", ru: "Специальное предложение" }[language] || "Специално предложение");
-  return <aside className="afternoon-offer" aria-label={title}>
+  return <aside className={`afternoon-offer${branding.isCasa ? " afternoon-offer--casa" : ""}`} aria-label={title}>
     <details className="afternoon-offer__inner">
       <summary className="afternoon-offer__summary">
         <span className="afternoon-offer__badge">−{branding.afternoonOfferPercent}%</span>

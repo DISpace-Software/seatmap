@@ -43,3 +43,23 @@ html[data-theme="light"] .afternoon-offer__details { color: #6b6255; }
   .afternoon-offer__subtitle { margin-top: 5px; font-size: 14px; }
   .afternoon-offer__link { font-size: 15px; }
 }
+
+/* Casa: a little more prominence while retaining a compact, flowing layout. */
+.afternoon-offer--casa .afternoon-offer__summary { min-height: 88px; padding-block: 18px; }
+.afternoon-offer--casa .afternoon-offer__badge { padding: 8px 14px; font-size: 22px; }
+.afternoon-offer--casa .afternoon-offer__title { font-size: 17px; line-height: 1.4; }
+.afternoon-offer--casa .afternoon-offer__subtitle { font-size: 13px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .afternoon-offer--casa .afternoon-offer__summary { gap: 14px; padding-block: 18px; }
+  .afternoon-offer--casa .afternoon-offer__badge { padding: 7px 11px; font-size: 20px; }
+  .afternoon-offer--casa .afternoon-offer__title { font-size: 16px; }
+  .afternoon-offer--casa .afternoon-offer__subtitle { font-size: 12px; }
+  .afternoon-offer--casa .afternoon-offer__link { font-size: 13px; }
+}
+@media (min-width: 1024px) {
+  .afternoon-offer--casa .afternoon-offer__summary { min-height: 110px; padding-block: 22px; gap: 28px; }
+  .afternoon-offer--casa .afternoon-offer__badge { padding: 10px 18px; font-size: 27px; }
+  .afternoon-offer--casa .afternoon-offer__title { font-size: 20px; }
+  .afternoon-offer--casa .afternoon-offer__subtitle { font-size: 15px; }
+  .afternoon-offer--casa .afternoon-offer__link { font-size: 16px; }
+}
