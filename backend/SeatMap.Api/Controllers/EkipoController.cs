@@ -61,6 +61,8 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         var until = TimeZoneInfo.ConvertTimeToUtc(month.AddMonths(1), zone);
         return new {
             leave = LeaveSnapshot(state, Actor.Id, local.Year),
+            trainingCourses = state.TrainingCourses,
+            trainingProgress = state.TrainingProgress.Where(x => Manager || x.UserId == Actor.Id),
             tasks = state.Tasks, messages = state.Messages.TakeLast(500),
             shifts = state.Shifts.Where(x => x.UserId == Actor.Id),
             sessions = own.Where(x => x.End != null).Select(x => new { x.Start, end = x.End!.Value }),

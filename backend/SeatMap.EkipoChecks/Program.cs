@@ -242,6 +242,34 @@ await calendars.Disconnect(2);
 Check((await calendars.Read(2)).RefreshToken==null,"disconnect removes stored credential");
 var calls=transport.Calls; await calendars.Sync(2); Check(transport.Calls==calls,"disconnected calendar never calls Google");
 
+
+context.Request.Headers.Remove("X-Idempotency-Key");
+var trainingInput = new EkipoController.TrainingInput(null, null, "Bar onboarding", "bar", "Practice", [new("Open", "Prepare station", "https://example.com/manual.pdf"), new("Close", "Hand over", "")]);
+Actor(2, "Waiter"); Check(await api.SaveTraining(trainingInput) is StatusCodeResult { StatusCode: 403 }, "staff cannot author training");
+Actor(1, "Owner");
+Check(await api.SaveTraining(trainingInput with { Steps = [new("X", "Y", "javascript:alert(1)")] }) is BadRequestObjectResult, "training rejects unsafe links");
+var course = Body(await api.SaveTraining(trainingInput)).GetProperty("trainingCourses")[0];
+var courseId = course.GetProperty("id").GetString()!;
+var steps = course.GetProperty("steps").EnumerateArray().Select(x=>x.GetProperty("id").GetString()!).ToArray();
+Actor(2, "Waiter");
+Check(await api.CompleteTraining(courseId, new(1, steps[1])) is BadRequestResult, "training cannot skip stages");
+Check(await api.CompleteTraining(courseId, new(1, steps[0])) is OkObjectResult, "training saves first stage");
+Check(await api.CompleteTraining(courseId, new(1, steps[0])) is BadRequestResult, "training does not double count stage");
+var trained = Body(await api.CompleteTraining(courseId, new(1, steps[1])));
+Check(trained.GetProperty("trainingProgress")[0].GetProperty("status").GetString()=="review", "completed training awaits manager");
+Check(await api.ReviewTraining(courseId,new(1,2,"approved",null)) is StatusCodeResult { StatusCode:403 },"staff cannot approve training");
+Actor(1,"Owner");
+Check(await api.ReviewTraining(courseId,new(1,2,"returned",null)) is BadRequestResult,"training return requires feedback");
+Check(await api.ReviewTraining(courseId,new(1,2,"returned","Repeat handover")) is OkObjectResult,"manager returns training");
+Actor(2,"Waiter");Check(await api.ResubmitTraining(courseId,new(1)) is OkObjectResult,"employee resubmits training");
+Actor(1,"Owner");Check(await api.ReviewTraining(courseId,new(1,2,"approved",null)) is OkObjectResult,"manager signs off training");
+await api.CompleteTraining(courseId,new(1,steps[0]));await api.CompleteTraining(courseId,new(1,steps[1]));
+Check(await api.ReviewTraining(courseId,new(1,1,"approved",null)) is StatusCodeResult { StatusCode:403 },"manager cannot self-approve training");
+Actor(2,"Waiter");Check(Body(await api.Get()).GetProperty("trainingProgress").EnumerateArray().All(x=>x.GetProperty("userId").GetInt32()==2),"staff training progress remains private");
+Actor(1,"Owner");Check(await api.SaveTraining(trainingInput with { Id=courseId,Revision=1 }) is OkObjectResult,"editing creates training revision");
+Check(await api.SaveTraining(trainingInput with { Id=courseId,Revision=1 }) is ConflictObjectResult,"stale training edit rejected");
+Actor(2,"Waiter");Check(await api.CompleteTraining(courseId,new(1,steps[0])) is ConflictResult,"old training revision cannot be completed");
+
 Console.WriteLine($"{checks} checks passed");
 
 sealed class CalendarFake : HttpMessageHandler, IHttpClientFactory

@@ -1,3 +1,5 @@
+import 'training.dart';
+
 import 'dart:convert';
 import 'dart:async';
 
@@ -74,6 +76,12 @@ class EkipoStore extends ChangeNotifier {
         (j['restaurant'] is String ? j['restaurant'] : j['restaurant']['name'])
             as String;
     final pay = j['payroll'] as Map<String, dynamic>?;
+    trainingCourses = (j['trainingCourses'] as List? ?? [])
+        .map((x) => Map<String, dynamic>.from(x))
+        .toList();
+    trainingProgress = (j['trainingProgress'] as List? ?? [])
+        .map((x) => Map<String, dynamic>.from(x))
+        .toList();
     _tasks = tasks;
     _messages = messages;
     _shifts = shifts;
@@ -138,6 +146,32 @@ class EkipoStore extends ChangeNotifier {
     committedOnSuccess: true,
   );
 
+  Future<void> trainingAction(String action, Map<String, dynamic> payload) {
+    if (isRemote) {
+      final path = action == 'save'
+          ? '/training'
+          : '/training/${Uri.encodeComponent(payload['courseId'])}/$action';
+      return _command('POST', path, payload);
+    }
+    return _change(() {
+      final next = applyTraining(
+        trainingCourses,
+        trainingProgress,
+        action,
+        payload,
+        actorId ?? 1,
+        canManageTraining,
+        _id(),
+      );
+      trainingCourses = (next['courses'] as List)
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList();
+      trainingProgress = (next['progress'] as List)
+          .map((x) => Map<String, dynamic>.from(x))
+          .toList();
+    });
+  }
+
   Future<void> sendVoice(
     Uint8List bytes,
     String filename,
@@ -161,6 +195,10 @@ class EkipoStore extends ChangeNotifier {
 
   static const restaurant = 'Casa di Fratelli';
   static const actor = 'Elena';
+  List<Map<String, dynamic>> trainingCourses = [];
+  List<Map<String, dynamic>> trainingProgress = [];
+  bool get canManageTraining =>
+      ['owner', 'developer', 'administrator'].contains(role.toLowerCase());
   List<WorkTask> _tasks = [];
   List<TeamMessage> _messages = [];
   List<WorkShift> _shifts = [];
@@ -180,6 +218,8 @@ class EkipoStore extends ChangeNotifier {
   double get workedMinutes => _sessions.fold(0.0, (n, s) => n + s.minutes);
   String _id() => '${_clock().microsecondsSinceEpoch}-${_sequence++}';
   Map<String, dynamic> _snapshot() => {
+    'trainingCourses': trainingCourses,
+    'trainingProgress': trainingProgress,
     'version': 1,
     'tenant': 'casa',
     'language': _language,
@@ -211,6 +251,12 @@ class EkipoStore extends ChangeNotifier {
     final active = j['active'] == null
         ? null
         : DateTime.parse(j['active'] as String);
+    trainingCourses = (j['trainingCourses'] as List? ?? demoTrainingCourses())
+        .map((x) => Map<String, dynamic>.from(x))
+        .toList();
+    trainingProgress = (j['trainingProgress'] as List? ?? [])
+        .map((x) => Map<String, dynamic>.from(x))
+        .toList();
     _tasks = tasks;
     _messages = messages;
     _shifts = shifts;
@@ -231,6 +277,7 @@ class EkipoStore extends ChangeNotifier {
   }
 
   void _seed() {
+    trainingCourses = demoTrainingCourses();
     final now = _clock(),
         today = DateTime(_clock().year, _clock().month, _clock().day);
     _tasks = [

@@ -1,3 +1,4 @@
+import 'features/training_screen.dart';
 import 'features/google_calendar_screen.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -356,6 +357,19 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
           t('Твоят работен ден', 'Your working day'),
           t('Здравей, ${s.actorName}', 'Hello, ${s.actorName}'),
         ),
+        tile(
+          Icons.school_outlined,
+          t('Обучение', 'Training'),
+          t(
+            'Програми, материали и напредък',
+            'Programmes, materials and progress',
+          ),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => TrainingScreen(store: widget.store),
+            ),
+          ),
+        ),
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
@@ -613,6 +627,19 @@ class _WorkspaceHomeState extends State<WorkspaceHome>
           ),
         ),
       heading(t('Моят профил', 'My profile'), widget.store.actorName),
+      tile(
+        Icons.school_outlined,
+        t('Обучение', 'Training'),
+        t(
+          'Програми, материали и напредък',
+          'Programmes, materials and progress',
+        ),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => TrainingScreen(store: widget.store),
+          ),
+        ),
+      ),
       if (['owner', 'developer'].contains(widget.store.role.toLowerCase()))
         tile(
           Icons.payments_outlined,

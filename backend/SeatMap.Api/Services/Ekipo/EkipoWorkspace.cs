@@ -4,6 +4,8 @@ namespace SeatMap.Api.Services.Ekipo;
 // commands, never replacement documents, so one device cannot erase another's work.
 public sealed class EkipoWorkspace
 {
+    public List<EkipoTrainingCourse> TrainingCourses { get; set; } = [];
+    public List<EkipoTrainingProgress> TrainingProgress { get; set; } = [];
     public List<EkipoLeave> LeaveRequests { get; set; } = [];
     public Dictionary<string, EkipoLeavePolicy> LeavePolicies { get; set; } = [];
     public List<EkipoReceipt> Receipts { get; set; } = [];
@@ -29,3 +31,7 @@ public static class EkipoRules
 }
 
 public sealed record EkipoReceipt(int UserId, string Key, string Fingerprint);
+
+public sealed record EkipoTrainingStep(string Id, string Title, string Body, string Url);
+public sealed record EkipoTrainingCourse(string Id, string Title, string Department, string Description, int Revision, EkipoTrainingStep[] Steps);
+public sealed record EkipoTrainingProgress(string CourseId, int UserId, int Revision, string[] CompletedStepIds, string Status, string Feedback, int? ReviewedBy, DateTime UpdatedAt);

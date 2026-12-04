@@ -1,3 +1,4 @@
+import { training } from "../domain/training.js";
 import { leave } from "../domain/leave.js";
 import { chat } from "../domain/chat.js";
 import { createCommandContext } from "../domain/shared/commandContext.js";
@@ -13,6 +14,7 @@ import { requireValue } from "../domain/shared/rules.js";
 const timekeeping = (type, { s, p, actor, now, id }) =>
   applyTimeCommand(s, type, p, actor, now, id);
 const handlers = new Map([
+  ...["training.save", "training.complete", "training.review", "training.resubmit"].map(type => [type, training]),
   ...["leave.request", "leave.decision", "leave.policy"].map(type => [type, leave]),
   ...["chat.channel", "chat.send", "chat.react", "chat.pin", "chat.edit", "chat.delete"].map(type => [type, chat]),
   ["task.update", tasks],

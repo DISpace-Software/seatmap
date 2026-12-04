@@ -1,3 +1,4 @@
+import { Training } from "./components/Training.jsx";
 import { Chat } from "./components/Chat.jsx";
 import { Brand } from "./components/Brand.jsx";
 import { Entry } from "./components/Entry.jsx";
@@ -44,6 +45,7 @@ import {
 const navigation = [
   ["chat", "message", "Чат", "Команда, обсуждения и рабочие вопросы"],
   ["today", "home", "Сегодня", "Обзор рабочего дня"],
+  ["training", "doc", "Обучение", "Программы, материалы и прогресс команды"],
   ["tasks", "board", "Задачи", "Исполнители, сроки и этапы"],
   ["purchasing", "cart", "Закупки", "От заявки до принятой поставки"],
   ["stock", "box", "Склад", "Остатки и движения продуктов"],
@@ -65,6 +67,7 @@ const staffPages = [
   "chat",
   "today",
   "tasks",
+  "training",
   "schedule",
   "timekeeping",
   "team",
@@ -459,6 +462,7 @@ function Workspace({ tenant, membership, onLeave, language, changeLanguage }) {
           </div>
           {page === "today" && <Today {...common} />}
           {page === "tasks" && <Tasks {...common} />}
+          {page === "training" && <Training {...common} />}
           <div className={page === "chat" ? "chat-full-page" : "chat-floating-window"} hidden={page !== "chat" && !chatWindow}>
             {page !== "chat" && <header className="chat-window-title"><strong><img src="/ekipo/mark.svg" width="24" height="24" alt=""/> EKIPO · {tr("Чат")}</strong><div><button type="button" onClick={()=>navigate("chat")}>{tr("Открыть полностью")} ↗</button><button type="button" aria-label={tr("Свернуть чат")} onClick={()=>setChatWindow(false)}>−</button></div></header>}
             <Chat {...common} visible={page === "chat" || chatWindow} />

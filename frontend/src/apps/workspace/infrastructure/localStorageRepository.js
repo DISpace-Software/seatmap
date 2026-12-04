@@ -1,3 +1,5 @@
+import { trainingSeed } from "../data/trainingSeed.js";
+const withTraining = data => ({...data, trainingCourses: data.trainingCourses ?? trainingSeed(), trainingProgress: data.trainingProgress ?? []});
 const key = (tenant) => `seatmap.workspace.preview.v1.${tenant}`;
 const collections = [
   "tasks",
@@ -35,9 +37,9 @@ export function createLocalStorageRepository({ storage, seed }) {
   }
   function load(tenant) {
     const raw = readRaw(tenant);
-    if (!raw) return seed(tenant);
+    if (!raw) return withTraining(seed(tenant));
     try {
-      return validate(JSON.parse(raw), tenant);
+      return withTraining(validate(JSON.parse(raw), tenant));
     } catch {
       throw Error(
         "Локальные данные повреждены. Экспортируйте их перед сбросом.",
@@ -67,7 +69,7 @@ export function createLocalStorageRepository({ storage, seed }) {
     readRaw,
     reset(tenant) {
       storage.removeItem(key(tenant));
-      return seed(tenant);
+      return withTraining(seed(tenant));
     },
   };
 }

@@ -1,0 +1,147 @@
+.training-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+.training-toolbar h2 {
+  margin: 0 0 8px;
+}
+.training-toolbar p {
+  opacity: 0.7;
+  margin: 0;
+  max-width: 620px;
+}
+.training-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.training-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 18px;
+}
+.training-card {
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #ddd6ec);
+  border-radius: 22px;
+  padding: 24px;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform 0.15s ease;
+}
+.training-card:hover {
+  transform: translateY(-3px);
+}
+.training-card:focus-visible {
+  outline: 3px solid #a68ae8;
+  outline-offset: 3px;
+}
+.training-card-icon {
+  display: inline-flex;
+  padding: 13px;
+  border-radius: 16px;
+  background: #a78bfa22;
+  color: #9974df;
+  margin-bottom: 18px;
+}
+.training-category {
+  display: block;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.training-card h3 {
+  font-size: 21px;
+  margin: 9px 0;
+}
+.training-card p {
+  font-size: 14px;
+  line-height: 1.6;
+  opacity: 0.75;
+  min-height: 64px;
+  overflow-wrap: anywhere;
+}
+.training-card progress {
+  width: 100%;
+  height: 7px;
+  accent-color: #a68ae8;
+}
+.training-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.training-reviews {
+  margin-top: 32px;
+}
+.training-reviews button {
+  margin: 5px;
+}
+.training-stage {
+  border: 1px solid var(--border, #ddd6ec);
+  border-radius: 16px;
+  padding: 18px;
+  margin: 18px 0;
+  min-width: 0;
+}
+.training-stage summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.training-stage a {
+  display: inline-block;
+  margin: 12px 0;
+  color: #9470d8;
+  overflow-wrap: anywhere;
+}
+.training-stage button {
+  margin-top: 12px;
+  max-width: 100%;
+  white-space: normal;
+}
+.training-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.training-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #a78bfa25;
+  color: #9470d8;
+}
+@media (max-width: 600px) {
+  .training-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .training-card {
+    padding: 20px;
+  }
+  .training-stage {
+    padding: 14px;
+  }
+  .training-filters {
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .training-card {
+    transition: none;
+  }
+}
