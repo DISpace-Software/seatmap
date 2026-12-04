@@ -1,4 +1,5 @@
-EKIPO local demo snapshot
-Source: 0c59a58
+EKIPO browser-local demo snapshot
+Source: 15e44ee81c4995b63498de4e755a511090773384
 Build: npm run build:workspace -- --base=/ekipo-preview/
-Includes task descriptions and PDF/JPEG/PNG attachments. Browser-local demo only.
+Includes training programmes, stages, materials links, progress and supervisor review.
+Browser-local demo only; production API deployed separately from the same source commit.
