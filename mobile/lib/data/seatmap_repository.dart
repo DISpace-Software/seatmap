@@ -118,7 +118,10 @@ class SeatMapRepository {
         uncertain: body != null,
       );
     }
-    if (allowMissingRoute && response.statusCode == 404) return null;
+    if (allowMissingRoute &&
+        (response.statusCode == 404 || response.statusCode == 405)) {
+      return null;
+    }
     dynamic decoded;
     try {
       decoded = jsonDecode(response.body);
@@ -658,8 +661,8 @@ class SeatMapRepository {
           _object(await _request('${_path(restaurant)}/preorders/settings')),
         );
 
-  /// Older servers have no compact menu endpoint and may return an empty
-  /// 404 body. Never treat network failures as permission to use stale data.
+  /// Older servers have no compact menu endpoint. A catch-all OPTIONS route
+  /// can turn that 404 into a 405. Network and server failures still surface.
   Future<List<MenuDish>?> sommelierMenu(Restaurant restaurant) async {
     if (demoMode) return null;
     final response = await _request(

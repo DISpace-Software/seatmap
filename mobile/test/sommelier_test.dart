@@ -225,19 +225,26 @@ void main() {
     });
   });
 
-  test('old missing route falls back, a server error does not', () async {
+  test('only missing compact menu routes (404 or 405) fall back', () async {
     var status = 404;
     final repository = SeatMapRepository(
       baseUrl: 'https://api.example.test',
       client: MockClient((req) async => http.Response('', status)),
     );
     addTearDown(repository.close);
-    expect(await repository.sommelierMenu(fixture.restaurant), isNull);
-    status = 503;
-    await expectLater(
-      repository.sommelierMenu(fixture.restaurant),
-      throwsA(isA<SeatMapException>()),
-    );
+    for (status in [404, 405]) {
+      expect(await repository.sommelierMenu(fixture.restaurant), isNull);
+      await expectLater(
+        repository.sommelier(fixture.restaurant, 1),
+        throwsA(isA<SeatMapException>()),
+      );
+    }
+    for (status in [401, 403, 429, 500, 503]) {
+      await expectLater(
+        repository.sommelierMenu(fixture.restaurant),
+        throwsA(isA<SeatMapException>()),
+      );
+    }
   });
 
   test('malformed, foreign, non-wine and over-budget replies cannot produce orders', () {
