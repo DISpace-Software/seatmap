@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { adminLocalText } from '../../../i18n/adminText.js';
+import { adminLocalText, mapQuantity } from '../../../i18n/adminText.js';
 import { adjacentDay, searchVisits } from '../../../domain/adminMap/shiftSchedule.js';
 import { getReservationMinutesFromNow } from '../../../domain/adminMap/liveReservations.js';
 import MapOverlay from '../MapOverlay.jsx';
@@ -17,7 +17,7 @@ export function VisitList({ visits, language, onSelect, today, now }) {
             <time>{visit.reservedTime}</time>
             <span className="shift-visit-details">
               <strong>{visit.guestName}</strong>
-              <span>{visit.tableIds.join(' + ')} · {visit.guestCount} {t('гости','guests','гост.')}
+              <span>{visit.tableIds.join(' + ')} · {mapQuantity(language, "guests", visit.guestCount)}
                 {visit.isWalkIn ? t(' · На място', ' · Walk-in', ' · Без брони')
                   : visit.bookingOrigin === 'guest' ? t(' · Онлайн', ' · Online', ' · Онлайн') : ''}
               </span>

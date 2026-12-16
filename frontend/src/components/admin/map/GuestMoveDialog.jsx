@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getMapModalPortalTarget } from '../../../domain/adminMap/mapInteraction.js';
 import { getZoneName } from '../../../domain/reservations/floorPlanNames.js';
-import { adminLocalText } from '../../../i18n/adminText.js';
+import { adminLocalText, mapQuantity } from '../../../i18n/adminText.js';
 
 export default function GuestMoveDialog({ request, language, zones, onAnswer }) {
   const dialog = useRef(null);
@@ -44,7 +44,7 @@ export default function GuestMoveDialog({ request, language, zones, onAnswer }) 
         )}</p>
         <div className="guest-move-identity">
           <strong>{reservation.guestName}</strong>
-          <span>{reservation.reservedDate.split('-').reverse().join('.')} · {reservation.reservedTime} · {reservation.guestCount} {t('гости','guests','гост.')}</span>
+          <span>{reservation.reservedDate.split('-').reverse().join('.')} · {reservation.reservedTime} · {mapQuantity(language, "guests", reservation.guestCount)}</span>
         </div>
         <div className="guest-move-compare">
           <div><small>{t('Сега','Current','Сейчас')}</small><strong>{reservation.tableIds.join(' + ')}</strong><span>{zone(reservation.area)}</span></div>
@@ -52,7 +52,7 @@ export default function GuestMoveDialog({ request, language, zones, onAnswer }) 
           <div><small>{t('След промяната','After move','После переноса')}</small><strong>{target.tableIds.join(' + ')}</strong><span>{zone(target.area)}</span></div>
         </div>
         {(target.reservedDate !== reservation.reservedDate || target.reservedTime !== reservation.reservedTime || target.guestCount !== reservation.guestCount) &&
-          <p>{t('Нови данни', 'New details', 'Новые данные')} · {target.reservedDate.split('-').reverse().join('.')} · {target.reservedTime} · {target.guestCount} {t('гости','guests','гост.')}</p>}
+          <p>{t('Нови данни', 'New details', 'Новые данные')} · {target.reservedDate.split('-').reverse().join('.')} · {target.reservedTime} · {mapQuantity(language, "guests", target.guestCount)}</p>}
         <div className="guest-move-actions">
           <button type="button" ref={keep} onClick={() => onAnswer(false)}>{t('Назад', 'Go back', 'Назад')}</button>
           <button type="button" onClick={() => onAnswer(true)}>{t('Да, премести', 'Yes, move', 'Да, перенести')}</button>

@@ -565,3 +565,19 @@ adminText.ru = {
     overlap: "Столы не должны пересекаться.",
   },
 };
+
+const russianPlural = new Intl.PluralRules("ru");
+const mapUnits = {
+  guests: { ru: { one: "гость", few: "гостя", many: "гостей" }, bg: ["гост", "гости"], en: ["guest", "guests"] },
+  seats: { ru: { one: "место", few: "места", many: "мест" }, bg: ["място", "места"], en: ["seat", "seats"] },
+  tables: { ru: { one: "стол", few: "стола", many: "столов" }, bg: ["маса", "маси"], en: ["table", "tables"] },
+  items: { ru: { one: "позиция", few: "позиции", many: "позиций" }, bg: ["позиция", "позиции"], en: ["item", "items"] },
+};
+
+export function mapQuantity(language, unit, count) {
+  const forms = mapUnits[unit];
+  const noun = language === "ru"
+    ? forms.ru[russianPlural.select(count)] ?? forms.ru.many
+    : (language === "bg" ? forms.bg : forms.en)[Number(count) === 1 ? 0 : 1];
+  return `${count} ${noun}`;
+}

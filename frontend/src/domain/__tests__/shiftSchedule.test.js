@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mapQuantity } from '../../i18n/adminText.js';
 import { normalizeReservation } from '../../admin/api/reservationMappers.js';
 import { adjacentDay, buildShiftSchedule, needsGuestMoveConfirmation, restaurantWallClock, sameTables, searchVisits } from '../adminMap/shiftSchedule.js';
 import { formatLocalDate } from '../adminMap/liveReservations.js';
@@ -66,4 +67,13 @@ test('restaurant wall date and day buttons handle midnight, daylight saving and 
   assert.equal(adjacentDay('2027-01-01', -1), '2026-12-31');
   assert.equal(adjacentDay('2026-03-29', 1), '2026-03-30');
   assert.equal(adjacentDay('2028-02-28', 1), '2028-02-29');
+});
+
+test('shift quantities follow the staff locale and Russian teen exceptions', () => {
+  assert.deepEqual([1, 3, 5, 11, 21].map(n => mapQuantity('ru', 'guests', n)),
+    ['1 гость', '3 гостя', '5 гостей', '11 гостей', '21 гость']);
+  assert.equal(mapQuantity('ru', 'seats', 4), '4 места');
+  assert.equal(mapQuantity('ru', 'tables', 18), '18 столов');
+  assert.equal(mapQuantity('bg', 'tables', 1), '1 маса');
+  assert.equal(mapQuantity('en', 'guests', 1), '1 guest');
 });

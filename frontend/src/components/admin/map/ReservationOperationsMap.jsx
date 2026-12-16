@@ -23,7 +23,7 @@ import { getMenuCategoryGroups, normalizeCategory, getMenuItemName, getMenuItemK
 import { getValue } from '../../../admin/api/wireValue.js';
 import { getUnavailableTableIdsForSlot } from '../../../domain/reservations/availability';
 import { findPublicTableHold } from '../../../domain/reservations/publicTableHolds';
-import { adminLocalText } from '../../../i18n/adminText.js';
+import { adminLocalText, mapQuantity } from '../../../i18n/adminText.js';
 import { sectionForAdminSelection } from '../../../domain/adminMap/mapViewMode';
 import MapOverlay from '../MapOverlay';
 import { getAvailableReservationTimesForDate } from '../../../domain/reservations/dateTimeRules';
@@ -698,14 +698,14 @@ export function ReservationOperationsMap({
           onClick={() => openTableReservationForm(table)}
           className="w-full rounded-xl border border-[#f2d39a]/30 bg-[#c9a56a]/15 px-3 py-2 text-xs font-semibold text-[#f2d39a] transition hover:border-[#f2d39a]/55 hover:bg-[#c9a56a]/22"
         >
-          {language === "bg" ? "Създай резервация" : "Create reservation"}
+          {adminLocalText(language, "Създай резервация", "Create reservation", "Создать бронь")}
         </button>
       );
     }
 
     return (
       <div className="rounded-2xl border border-[#f2d39a]/18 bg-[#c9a56a]/10 px-3 py-2 text-xs leading-5 text-[#f2d39a]">
-        {language === "bg" ? "Формата е отворена върху картата." : "The form is open over the map."}
+        {adminLocalText(language, "Формата е отворена върху картата.", "The form is open over the map.", "Форма открыта поверх карты.")}
       </div>
     );
   }
@@ -742,7 +742,7 @@ export function ReservationOperationsMap({
               type="button"
               onClick={() => setTableReservationDraft(null)}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/55 transition hover:text-white"
-              aria-label="Close reservation form"
+              aria-label={adminLocalText(language, "Затвори формата", "Close reservation form", "Закрыть форму бронирования")}
             >
               ×
             </button>
@@ -754,7 +754,7 @@ export function ReservationOperationsMap({
               value={tableReservationDraft.guestName}
               onChange={(event) => setTableReservationDraft((prev) => ({ ...prev, guestName: event.target.value }))}
               required
-              placeholder={language === "bg" ? "Име" : "Name"}
+              placeholder={adminLocalText(language, "Име", "Name", "Имя")}
               className="w-full rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-[#f2d39a]/55"
             />
             <input name="mapReservation.phone"
@@ -762,7 +762,7 @@ export function ReservationOperationsMap({
               value={tableReservationDraft.phone}
               onChange={(event) => setTableReservationDraft((prev) => ({ ...prev, phone: event.target.value }))}
               required
-              placeholder={language === "bg" ? "Телефон" : "Phone"}
+              placeholder={adminLocalText(language, "Телефон", "Phone", "Телефон")}
               className="w-full rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-[#f2d39a]/55"
             />
             <div className="grid grid-cols-2 gap-2">
@@ -823,14 +823,14 @@ export function ReservationOperationsMap({
             {reservationFormError && <p role="alert" className="text-sm text-red-200">{reservationFormError}</p>}
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button type="submit" disabled={reservationFormBusy} aria-busy={reservationFormBusy} className="luxury-button rounded-2xl px-4 py-3 text-sm font-semibold disabled:opacity-50">
-                {language === "bg" ? "Запази" : "Save"}
+                {adminLocalText(language, "Запази", "Save", "Сохранить")}
               </button>
               <button
                 type="button"
                 onClick={() => setTableReservationDraft(null)}
                 className="ghost-button rounded-2xl px-4 py-3 text-sm font-semibold"
               >
-                {language === "bg" ? "Откажи" : "Cancel"}
+                {adminLocalText(language, "Откажи", "Cancel", "Отмена")}
               </button>
             </div>
           </div>
@@ -866,7 +866,7 @@ export function ReservationOperationsMap({
           activeDetailView={cofeinSpatial ? cofeinView : undefined}
           onDetailViewChange={setCofeinViewId}
           selectionSummary={cofeinSpatial && moveReservationId && moveDraft.tableIds.length ? `${adminLocalText(language, "Избрани маси", "Selected tables", "Выбраны столы")}: ${moveDraft.tableIds.join(", ")}` : undefined}
-          zones={areas.map(([id, name]) => ({ id, name: cofeinSpatial ? name : `${name} · ${getAreaTableCount(id)} ${text.tables}` }))}
+          zones={areas.map(([id, name]) => ({ id, name: cofeinSpatial ? name : `${name} · ${mapQuantity(language, "tables", getAreaTableCount(id))}` }))}
           activeZone={selectedArea}
           onZoneChange={handleMapZoneChange}
           focusTarget={selectedMapFocusTarget}
@@ -1035,7 +1035,7 @@ export function ReservationOperationsMap({
                           "Онлайн · сайт или приложение", "Online · website or app", "Онлайн · сайт или приложение")}</div>
                       )}
                       <div className="mt-1 text-xs text-white/50">
-                        {reservation.reservedTime} · {reservation.guestCount} {text.guests} · {reservation.tableIds.join(", ")}
+                        {reservation.reservedTime} · {mapQuantity(language, "guests", reservation.guestCount)} · {reservation.tableIds.join(", ")}
                       </div>
                       {!ordersOnly && reservation.tableIds.map(id => {
                         const siblings = schedule.byTable.get(id)?.visits || [];
@@ -1094,7 +1094,7 @@ export function ReservationOperationsMap({
                             onClick={() => claimSelectedReservation(reservation)}
                             className="rounded-xl border border-[#f2d39a]/35 bg-[#c9a56a]/20 px-3 py-2 text-xs font-semibold text-[#ffe3a6]"
                           >
-                            {language === "bg" ? "Вземи маса" : "Take table"}
+                            {adminLocalText(language, "Вземи маса", "Take table", "Взять стол")}
                           </button>
                         )}
                         {reservation.isArrived && !needsTableClaim && (
@@ -1271,7 +1271,7 @@ export function ReservationOperationsMap({
                 <button
                   type="button"
                   disabled={isMoveMode && !isMoveAllowed}
-                  aria-label={`${text.table} ${table.id}, ${table.seats} ${adminLocalText(language, 'места', 'seats', 'мест')}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}`}
+                  aria-label={`${text.table} ${table.id}, ${mapQuantity(language, "seats", table.seats)}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}`}
                   aria-pressed={Boolean(isSelectedTable || isMoveSelected)}
                   data-table-code={table.id}
                   data-booking-count={bookingCount || undefined}
@@ -1342,7 +1342,7 @@ export function ReservationOperationsMap({
                   <MapOverlay title={`${text.table} ${table.id}`} onClose={() => setSelectedTableId(null)}>
                   <div className="shift-table">
                     {!ordersOnly && <div className="shift-table-summary">
-                      <span>{mapDate.split("-").reverse().join(".")} · {table.seats} {adminLocalText(language, "места", "seats", "мест")}</span>
+                      <span>{mapDate.split("-").reverse().join(".")} · {mapQuantity(language, "seats", table.seats)}</span>
                       <strong>{countLabel} · {bookingCount}</strong>
                     </div>}
                     {ordersOnly ? (
@@ -1383,7 +1383,7 @@ export function ReservationOperationsMap({
                             {adminLocalText(language,
                               `Следваща резервация ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "bg")}.`,
                               `Next booking ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "en")}.`,
-                              `Следующая бронь через ${nextSoonReservationForSelectedTable.minutes} мин.`)}
+                              `Следующая бронь ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "ru")}.`)}
                           </div>
                         )}
                         {renderTableReservationControls(table)}
@@ -1458,7 +1458,7 @@ export function ReservationOperationsMap({
                         <span className="text-xs text-white/50">{reservation.reservedTime}</span>
                       </div>
                       <div className="mt-1 text-xs text-white/45">
-                        {isMapToday ? getReservationTimingLabel(reservation, text, now) : reservation.reservedDate} · {reservation.guestCount} {text.guests} · {reservation.tableIds.join(", ")}
+                        {isMapToday ? getReservationTimingLabel(reservation, text, now) : reservation.reservedDate} · {mapQuantity(language, "guests", reservation.guestCount)} · {reservation.tableIds.join(", ")}
                       </div>
                     </button>
                   );
@@ -1472,7 +1472,7 @@ export function ReservationOperationsMap({
               <div className="text-xs uppercase tracking-[0.22em] text-[#c9a56a]">{selectedReservation.reservedTime}</div>
               <div className="mt-2 text-xl font-semibold text-[#fff4df]">{selectedReservation.guestName}</div>
               <div className="mt-1 text-sm text-white/55">
-                {selectedReservation.guestCount} {text.guests} · {selectedReservation.tableIds.join(", ")}
+                {mapQuantity(language, "guests", selectedReservation.guestCount)} · {selectedReservation.tableIds.join(", ")}
               </div>
               <div className="mt-4 grid gap-2 sm:grid-cols-3 xl:grid-cols-1">
                 {!ordersOnly && onMove && (
@@ -1494,7 +1494,7 @@ export function ReservationOperationsMap({
                   <>
                     {selectedReservationNeedsClaim ? (
                       <button type="button" onClick={() => claimSelectedReservation(selectedReservation)} className="rounded-xl border border-[#f2d39a]/35 bg-[#c9a56a]/20 px-4 py-3 text-sm font-semibold text-[#ffe3a6]">
-                        {language === "bg" ? "Вземи маса" : "Take table"}
+                        {adminLocalText(language, "Вземи маса", "Take table", "Взять стол")}
                       </button>
                     ) : (
                       <>
@@ -1567,7 +1567,7 @@ export function ReservationOperationsMap({
                             {selectedReservation.guestName} · {formatEuroAmount(selectedConsumptionTotal)}
                           </div>
                           <div className="mt-1 text-xs text-white/45">
-                            {selectedReservation.tableIds.join(", ")} · {selectedReservation.guestCount} {text.guests}
+                            {selectedReservation.tableIds.join(", ")} · {mapQuantity(language, "guests", selectedReservation.guestCount)}
                           </div>
                         </div>
                         <button
@@ -1584,7 +1584,7 @@ export function ReservationOperationsMap({
                       <div className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2.5 sm:gap-3 lg:grid-cols-[minmax(280px,0.78fr)_minmax(0,1.22fr)] lg:grid-rows-1">
                         <div className="min-h-0 min-w-0 overflow-y-auto rounded-2xl border border-white/10 bg-black/20 p-2.5 sm:p-3 md:p-4 lg:overflow-visible">
                           <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#f2d39a] sm:text-xs">
-                            {language === "bg" ? "Текуща консумация" : "Current consumption"}
+                            {adminLocalText(language, "Текуща консумация", "Current consumption", "Текущий заказ")}
                           </div>
                           {selectedConsumptionItems.length === 0 ? (
                             <p className="text-sm leading-6 text-white/55">{text.noConsumption}</p>
@@ -1653,7 +1653,7 @@ export function ReservationOperationsMap({
                               >
                                 <span className="block truncate text-xs font-semibold sm:text-sm">{category.label}</span>
                                 <span className="mt-0.5 block text-[10px] text-white/45 sm:text-[11px]">
-                                  {category.count} {language === "bg" ? "позиции" : "items"}
+                                  {mapQuantity(language, "items", category.count)}
                                 </span>
                               </button>
                             ))}
@@ -1667,7 +1667,7 @@ export function ReservationOperationsMap({
                           <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
                             {filteredConsumptionMenuItems.length === 0 ? (
                               <div className="rounded-xl border border-white/10 bg-black/20 px-3 py-4 text-sm text-white/55">
-                                {language === "bg" ? "Няма намерени ястия." : "No dishes found."}
+                                {adminLocalText(language, "Няма намерени ястия.", "No dishes found.", "Блюда не найдены.")}
                               </div>
                             ) : filteredConsumptionMenuItems.map((item) => {
                                 const name = getMenuItemName(item, language);
@@ -1725,10 +1725,10 @@ export function ReservationOperationsMap({
               >
                 <div className="border-b border-white/10 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.18),transparent_38%),linear-gradient(135deg,rgba(255,255,255,0.06),rgba(255,255,255,0.02))] p-5">
                   <div className="section-kicker">
-                    {language === "bg" ? "Настаняване" : "Walk-in"}
+                    {adminLocalText(language, "Настаняване", "Walk-in", "Посадка без брони")}
                   </div>
                   <h3 className="mt-2 text-2xl font-semibold text-[#fff4df]">
-                    {language === "bg" ? `Маса ${walkInDraft.tableId}` : `Table ${walkInDraft.tableId}`}
+                    {text.table} {walkInDraft.tableId}
                   </h3>
                   <p className="mt-2 text-sm leading-6 text-white/55">
                     {language === "bg"
@@ -1739,7 +1739,7 @@ export function ReservationOperationsMap({
 
                 <div className="p-5">
                   <label className="text-sm font-semibold text-white/70">
-                    {language === "bg" ? "Брой гости" : "Guests"}
+                    {adminLocalText(language, "Брой гости", "Guests", "Количество гостей")}
                     <div className="mt-3 flex items-center overflow-hidden rounded-2xl border border-white/10 bg-black/25">
                       <button
                         type="button"
@@ -1780,7 +1780,7 @@ export function ReservationOperationsMap({
                       {text.close}
                     </button>
                     <button className="luxury-button rounded-2xl px-4 py-3 text-sm font-semibold">
-                      {language === "bg" ? "Настани" : "Seat"}
+                      {adminLocalText(language, "Настани", "Seat", "Разместить гостей")}
                     </button>
                   </div>
                 </div>
