@@ -6,6 +6,7 @@ using SeatMap.Api.Controllers;
 using SeatMap.Api.Data;
 using SeatMap.Api.Models;
 using SeatMap.Api.Services;
+using SeatMap.Api.Services.FloorPlans;
 using SeatMap.Api.Services.Tenancy;
 
 internal static class AdminListChecks
@@ -30,10 +31,10 @@ internal static class AdminListChecks
                (config.Host?.StartsWith('/') == true && !config.Host.Contains(','))),
               "use an isolated local database over loopback or a Unix socket");
         await using var pg = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(postgres).Options);
-        await ExerciseAsync(pg);
+        await ExerciseAsync(pg, postgres);
     }
 
-    private static async Task ExerciseAsync(AppDbContext db)
+    private static async Task ExerciseAsync(AppDbContext db, string? postgres = null)
     {
         Check(await db.Database.EnsureCreatedAsync(), "requires a fresh empty database");
         var tenant = new CurrentTenant();
@@ -68,6 +69,8 @@ internal static class AdminListChecks
 
         var history = await Get(false, "Owner");
         Check(history.GetArrayLength() == 1 && history[0].GetProperty("guestName").GetString() == "History", "legacy history and pending filter");
+        Check(history[0].GetProperty("bookingOrigin").GetString() == "guest" &&
+              !history[0].GetProperty("createdByAdmin").GetBoolean(), "legacy public origin");
         var kitchen = await Get(true, "Kitchen");
         var kitchenItems = kitchen[0].GetProperty("items");
         Check(kitchenItems.GetArrayLength() == 1 && kitchenItems[0].GetProperty("kind").GetString() == "Dish", "kitchen projection");
@@ -116,6 +119,70 @@ internal static class AdminListChecks
         await db.SaveChangesAsync();
         var after = await Changed(true, "Kitchen", before);
         Check(after.GetProperty("items")[0].GetProperty("items")[0].GetProperty("status").GetString() == "Ready", "item updated");
-        Console.WriteLine($"PASS: admin list projections, legacy history, role filters and live revisions ({db.Database.ProviderName})");
+        var manual = new Reservation { GuestName = "Staff", Status = "Approved", CreatedByAdmin = true };
+        var walkIn = new Reservation { GuestName = "Walk-in", Status = "Approved", IsWalkIn = true };
+        var staffLegacy = new Reservation { GuestName = "Older staff", Status = "Approved", CreatedByAdminUserId = 4 };
+        var offered = new Reservation { GuestName = "Offer", Status = "Approved" };
+        db.Reservations.AddRange(manual, walkIn, staffLegacy, offered);
+        await db.SaveChangesAsync();
+        db.WaitlistEntries.Add(new() { Status = "booked", ReservationId = offered.Id });
+        await db.SaveChangesAsync();
+        var rows = (await Get(false, "Owner", "snapshot")).GetProperty("items").EnumerateArray()
+            .ToDictionary(x => x.GetProperty("id").GetInt32(), x => x.GetProperty("bookingOrigin").GetString());
+        Check(rows[manual.Id] == "staff" && rows[walkIn.Id] == "staff" && rows[staffLegacy.Id] == "staff" &&
+              rows[offered.Id] == "waitlist" && rows[reservation.Id] == "guest",
+            "distinguish guest bookings from staff entries and system-selected waitlist offers");
+
+        if (postgres != null)
+        {
+            var plans = new FloorPlanService(db, tenant);
+            await plans.SaveAsync((await plans.GetAsync()) with
+            {
+                Zones = [new("room", "Room")],
+                Tables = [new("A", "room", 20, 20, 4, false, false, true),
+                          new("B", "room", 40, 20, 4, false, false, true),
+                          new("C", "room", 60, 20, 4, false, false, true)]
+            });
+            var date = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2));
+            var guest = new Reservation
+            {
+                GuestName = "Original", Status = "Approved", GuestCount = 2,
+                ReservedDate = date, ReservedTime = "19:00", Area = "room", Tables = [new() { TableCode = "A" }]
+            };
+            var bill = new DiningOrder { Reservation = guest, GuestName = guest.GuestName, TableLabel = "A" };
+            db.DiningOrders.Add(bill);
+            await db.SaveChangesAsync();
+
+            async Task<IActionResult> Edit(bool full)
+            {
+                await using var terminal = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(postgres).Options);
+                var controller = new ReservationsController(terminal, null!, null!, new(terminal), null!, new(terminal), null!, tenant, null!, null!)
+                    { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+                controller.HttpContext.Items["AdminUser"] = new AdminPrincipal(1, "Staff", "staff@example.test", "Owner");
+                return full ? await controller.UpdateReservation(guest.Id, new()
+                {
+                    ExpectedTableIds = ["A"], TableIds = ["C"], Area = "room", GuestName = "Edited",
+                    ReservedDate = date, ReservedTime = "19:00", GuestCount = 2
+                }) : await controller.UpdateTables(guest.Id, new() { ExpectedTableIds = ["A"], TableIds = ["B"] });
+            }
+
+            var results = await Task.WhenAll(Edit(false), Edit(true));
+            var winner = results[0] is OkObjectResult ? "B" : "C";
+            var name = winner == "B" ? "Original" : "Edited";
+            var conflict = results.OfType<ConflictObjectResult>().Single();
+            var payload = JsonSerializer.SerializeToElement(conflict.Value);
+            Check(results.OfType<OkObjectResult>().Count() == 1 && conflict.StatusCode == 409 &&
+                  payload.GetProperty("code").GetString() == "RESERVATION_TABLES_CHANGED" &&
+                  payload.GetProperty("tableIds")[0].GetString() == winner,
+                "concurrent move and edit must not silently overwrite each other");
+            var snapshot = (await Get(false, "Owner")).EnumerateArray().Single(x => x.GetProperty("id").GetInt32() == guest.Id);
+            Check(snapshot.GetProperty("guestName").GetString() == name && snapshot.GetProperty("bookingOrigin").GetString() == "guest" &&
+                  snapshot.GetProperty("tableIds")[0].GetString() == winner &&
+                  await db.DiningOrders.AsNoTracking().AnyAsync(x => x.Id == bill.Id && x.GuestName == name && x.TableLabel == winner) &&
+                  await db.AuditLogs.CountAsync(x => x.Entity == "Reservation" && x.EntityId == guest.Id.ToString()) == 1,
+                "guest origin persists and only the winning edit changes the guest, bill, tables and audit");
+            Console.WriteLine("PASS: PostgreSQL competing table move and full edit protect guest origin, orders and audit.");
+        }
+        Console.WriteLine($"PASS: admin list projections, booking origins, legacy history, role filters and live revisions ({db.Database.ProviderName})");
     }
 }

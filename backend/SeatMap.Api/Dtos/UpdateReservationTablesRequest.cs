@@ -7,4 +7,5 @@ public class UpdateReservationTablesRequest
     public DateOnly? ReservedDate { get; set; }
     public string? ReservedTime { get; set; }
     public List<string> TableIds { get; set; } = new();
+    public List<string>? ExpectedTableIds { get; set; }
 }

@@ -40,3 +40,29 @@ The optimization avoids historical reads and payloads on quiet ticks. It does
 not reduce the HTTP polling cadence, paginate reports or bound snapshot size
 during sustained activity. Measure full response sizes and query time before
 moving historical reporting to a separate endpoint.
+
+## Reservation origin and table changes
+
+Staff reservation arrays and revision snapshots include `bookingOrigin`.
+`staff` covers staff-created entries, walk-ins, blocks and historical staff
+attribution. `waitlist` identifies an accepted system offer by its linked
+reservation. `guest` is the public booking path under the stored
+`createdByAdmin` convention. The database does not record whether the
+guest used the website or Flutter, or which client made a later change.
+The field describes the original booking, not proof that the current
+tables have never been changed. The unchanged revision reply stays compact.
+
+Both `PATCH /api/reservations/{id}/tables` and `PATCH /api/reservations/{id}`
+accept an optional `expectedTableIds` array with the assignment displayed to
+the operator. The API compares table sets while holding the restaurant
+write lock. Casing, surrounding spaces, order and duplicates do not matter.
+Different scripts remain distinct. A mismatch returns HTTP 409 with
+`code: "RESERVATION_TABLES_CHANGED"`, `message` and the current `tableIds`.
+Reload the booking and ask the operator to confirm the new move. Older
+clients omitting this field or passing null keep their previous behavior.
+This check covers table assignments only. It is not a full row version.
+
+The SQLite checks cover legacy attribution, waitlist bookings, Cyrillic
+table identifiers, both update routes and legacy clients. The optional
+`SHIFT_TEST_POSTGRES` run also races an edit against a move from a second
+terminal and verifies the winner's guest details, table, bill and audit.

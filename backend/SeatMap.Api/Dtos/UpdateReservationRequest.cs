@@ -10,6 +10,7 @@ public class UpdateReservationRequest
     public DateOnly ReservedDate { get; set; }
     public string ReservedTime { get; set; } = string.Empty;
     public List<string> TableIds { get; set; } = new();
+    public List<string>? ExpectedTableIds { get; set; }
     public string? Notes { get; set; }
     public string? InternalNote { get; set; }
 }
