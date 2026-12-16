@@ -18,6 +18,8 @@ public sealed class CurrentTenant : ICurrentTenant
 
     public ReservationConfirmationMode ReservationConfirmationMode { get; private set; } = ReservationConfirmationMode.EmailForFirstVisit;
 
+    public bool QueueConfirmationEmails { get; private set; }
+
     public bool NotificationsEnabled { get; private set; } = true;
 
     public bool IsResolved { get; private set; }
@@ -41,6 +43,7 @@ public sealed class CurrentTenant : ICurrentTenant
         DatabaseMode = tenant.DatabaseMode;
         ConnectionStringKey = tenant.ConnectionStringKey;
         ReservationConfirmationMode = tenant.ReservationConfirmationMode;
+        QueueConfirmationEmails = tenant.QueueConfirmationEmails;
         NotificationsEnabled = tenant.NotificationsEnabled;
         IsResolved = true;
     }

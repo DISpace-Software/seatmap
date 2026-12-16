@@ -71,6 +71,9 @@ var offer = await db.SommelierProfiles.SingleAsync(x => x.MenuItemId == 2); offe
 Check((await Query(new() { DishId = 1 })).GetProperty("recommendations").GetArrayLength() == 0, "Unavailable wine excluded");
 var foodProfile = await db.SommelierProfiles.SingleAsync(x => x.MenuItemId == 1); foodProfile.Verified = false; offer.Available = true; await db.SaveChangesAsync();
 Check((await Query(new() { DishId = 1, MaxPriceMinor = 1 })).GetProperty("status").GetString() == "no_match", "Empty generic budget result is clearly reported");
+Check((await Query(new() { DishId = 1, Style = "red" })).GetProperty("status").GetString() == "no_match", "Consultation enforces style");
+Check((await Query(new() { DishId = 1, Serving = "bottle" })).GetProperty("status").GetString() == "no_match", "Consultation enforces serving");
+Check((await Query(new() { DishId = 1, Serving = "glass", Style = "white" })).GetProperty("status").GetString() == "consultation", "Verified menu options match both filters");
 var fallback = await Query(new() { DishId = 1 });
 Check((await Query(new() { DishId = 1, Language = "ru" })).GetProperty("menuOptions")[0].GetProperty("name").GetString() == "Wine", "Consultation also falls back when translation is missing");
 

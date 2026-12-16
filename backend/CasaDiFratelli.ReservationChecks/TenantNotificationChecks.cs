@@ -35,6 +35,15 @@ internal static class TenantNotificationChecks
         var options = new TenantResolutionOptions { DefaultTenant = tenant, Tenants = [tenant] };
         var validator = new TenantOptionsValidator();
         Check(validator.Validate(null, options).Succeeded, "Silent automatic configuration must be accepted");
+        tenant.DrainConfirmationEmails = true;
+        Check(validator.Validate(null, options).Failed, "Draining requires active notifications");
+        tenant.NotificationsEnabled = true;
+        Check(tenant.RunsConfirmationWorker && !tenant.QueueConfirmationEmails && validator.Validate(null, options).Succeeded,
+            "Drain mode must process the backlog without accepting new tasks");
+        tenant.QueueConfirmationEmails = true;
+        Check(validator.Validate(null, options).Failed, "Queueing and draining are mutually exclusive");
+        tenant.QueueConfirmationEmails = tenant.DrainConfirmationEmails = tenant.NotificationsEnabled = false;
+        Check(!tenant.RunsConfirmationWorker, "The default configuration needs no confirmation worker");
         tenant.ReservationConfirmationMode = ReservationConfirmationMode.EmailForFirstVisit;
         Check(validator.Validate(null, options).Failed, "Disabling delivery while requiring email confirmation must fail configuration validation");
         tenant.ReservationConfirmationMode = (ReservationConfirmationMode)42;

@@ -12,6 +12,7 @@ public class AppDbContext : DbContext
     public DbSet<SeatMap.Api.Services.Sommelier.SommelierProfile> SommelierProfiles => Set<SeatMap.Api.Services.Sommelier.SommelierProfile>();
 
     public DbSet<SeatMap.Api.Services.Waitlist.WaitlistEntry> WaitlistEntries => Set<SeatMap.Api.Services.Waitlist.WaitlistEntry>();
+    public DbSet<Services.Reservations.ConfirmationMail> ConfirmationMails => Set<Services.Reservations.ConfirmationMail>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<ReservationTable> ReservationTables => Set<ReservationTable>();
     public DbSet<MenuItem> MenuItems => Set<MenuItem>();
@@ -43,6 +44,13 @@ public class AppDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Services.Reservations.ConfirmationMail>(e =>
+        {
+            e.HasKey(x => x.ReservationId);
+            e.Property(x => x.ReservationId).ValueGeneratedNever();
+            e.HasIndex(x => x.DueUtc);
+            e.HasOne<Reservation>().WithMany().HasForeignKey(x => x.ReservationId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<SeatMap.Api.Services.Waitlist.WaitlistEntry>(e => {
             e.HasIndex(x => new { x.Status, x.Date, x.QueueAtUtc });
             e.HasIndex(x => new { x.GuestId, x.Date });

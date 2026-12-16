@@ -13,7 +13,6 @@ public sealed record AdminLoginResult(string Token, AdminPrincipal User);
 
 public class AdminAuthService
 {
-    private const string FallbackPassword = "CasaFratelli2026!";
     private readonly AppDbContext _db;
     private readonly IConfiguration _configuration;
     private readonly ICurrentTenant _currentTenant;
@@ -33,7 +32,6 @@ public class AdminAuthService
 
     public async Task EnsureDefaultAdminAsync()
     {
-        await AdminSchemaBootstrapper.EnsureAsync(_db);
         if (await _db.AdminUsers.AnyAsync()) return;
 
         var tenant = _tenancy.Tenants.FirstOrDefault(item =>
@@ -43,10 +41,9 @@ public class AdminAuthService
         var configuredEmail = _configuration[tenant.AdminEmailConfigurationKey];
         var isDefaultTenant = tenant.Id.Equals(_tenancy.DefaultTenant.Id, StringComparison.OrdinalIgnoreCase);
         var password = configuredPassword ??
-            (isDefaultTenant ? _configuration["AdminPassword"] ?? FallbackPassword : null);
+            (isDefaultTenant ? _configuration["AdminPassword"] : null);
 
-        if (string.IsNullOrWhiteSpace(password) ||
-            (string.IsNullOrWhiteSpace(configuredEmail) && !isDefaultTenant))
+        if (string.IsNullOrWhiteSpace(password) || string.IsNullOrWhiteSpace(configuredEmail))
         {
             throw new InvalidOperationException(
                 $"Initial admin credentials are not configured for tenant '{tenant.Id}'. " +
@@ -58,7 +55,7 @@ public class AdminAuthService
         _db.AdminUsers.Add(new AdminUser
         {
             Name = "Owner",
-            Email = configuredEmail ?? "admin@casadifratelli.local",
+            Email = configuredEmail,
             Role = AdminRoleAccess.Owner,
             PasswordHash = hash,
             PasswordSalt = salt,
@@ -74,8 +71,6 @@ public class AdminAuthService
         string password,
         HttpRequest request)
     {
-        await EnsureDefaultAdminAsync();
-
         var normalizedEmail = NormalizeEmail(email);
         var user = await _db.AdminUsers.FirstOrDefaultAsync(x => x.Email == normalizedEmail && x.IsActive);
         if (user == null || !VerifyPassword(password, user.PasswordHash, user.PasswordSalt))
@@ -86,7 +81,6 @@ public class AdminAuthService
 
     public async Task<AdminLoginResult?> LoginWithDeviceAsync(string credentialToken, HttpRequest request)
     {
-        await EnsureDefaultAdminAsync();
         var hash = HashToken(credentialToken);
         var credential = await _db.AdminDeviceCredentials
             .Include(x => x.AdminUser)

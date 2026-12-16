@@ -17,6 +17,19 @@ namespace SeatMap.Api.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "7.0.20");
 
+            modelBuilder.Entity("SeatMap.Api.Services.Reservations.ConfirmationMail", b =>
+                {
+                    b.Property<int>("ReservationId").ValueGeneratedNever().HasColumnType("integer");
+                    b.Property<string>("ProtectedToken").IsRequired().HasColumnType("text");
+                    b.Property<DateTime>("DueUtc").HasColumnType("timestamp with time zone");
+                    b.Property<int>("Attempts").HasColumnType("integer");
+                    b.HasKey("ReservationId");
+                    b.HasIndex("DueUtc");
+                    b.ToTable("ConfirmationMails");
+                    b.HasOne("SeatMap.Api.Models.Reservation", null).WithMany().HasForeignKey("ReservationId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
             modelBuilder.Entity("SeatMap.Api.Services.Sommelier.SommelierProfile", b =>
                 {
                     b.Property<int>("MenuItemId")

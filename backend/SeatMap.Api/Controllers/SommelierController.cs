@@ -58,8 +58,25 @@ public sealed class SommelierController(AppDbContext db, IServiceProvider servic
         var profiles = await db.SommelierProfiles.AsNoTracking().ToDictionaryAsync(x => x.MenuItemId);
         var wineItems = items.Where(x => (x.Category.Contains("wine", StringComparison.OrdinalIgnoreCase) ||
             x.NameBg.Contains("вино", StringComparison.OrdinalIgnoreCase) || x.NameEn.Contains("wine", StringComparison.OrdinalIgnoreCase)) &&
-            (!profiles.TryGetValue(x.Id, out var p) || p.Kind != "wine" || p.Available)).ToArray();
-        var options = wineItems.Where(x => request.MaxPriceMinor == null || decimal.Round(x.Price * 100) <= request.MaxPriceMinor)
+            (!profiles.TryGetValue(x.Id, out var p) || (p.Kind == "wine" && p.Available))).ToArray();
+        // Consultation is still subject to the guest's explicit filters. An unknown
+        // style or pour is not evidence that the option matches.
+        var candidates = wineItems.AsEnumerable();
+        if (request.Serving != null || request.Style != null)
+        {
+            candidates = candidates.Where(x => profiles.TryGetValue(x.Id, out var p) && p.Verified &&
+                (request.Serving == null || request.Serving == p.Serving));
+            if (request.Style != null)
+            {
+                var ids = candidates.Select(x => profiles[x.Id].WineId).OfType<Guid>().Distinct().ToArray();
+                var platform = Platform;
+                var matching = platform == null ? new HashSet<Guid>() :
+                    (await platform.SommelierWines.AsNoTracking().Where(w => ids.Contains(w.Id) && w.Verified && w.Style == request.Style)
+                        .Select(w => w.Id).ToListAsync()).ToHashSet();
+                candidates = candidates.Where(x => profiles[x.Id].WineId is Guid wine && matching.Contains(wine));
+            }
+        }
+        var options = candidates.Where(x => request.MaxPriceMinor == null || decimal.Round(x.Price * 100) <= request.MaxPriceMinor)
             .OrderBy(x => x.Price).ThenBy(x => x.Id).Take(6).Select(x => new {
                 menuItemId = x.Id, name = MenuName(x, request.Language),
                 wineName = x.NameBg, volume = x.Weight, priceMinor = (long)decimal.Round(x.Price * 100), currency = "EUR", reasons = Array.Empty<string>()

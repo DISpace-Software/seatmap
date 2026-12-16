@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using SeatMap.Api.Platform.Auth;
@@ -74,6 +75,17 @@ builder.Services.AddHostedService<SeatMap.Api.Services.Waitlist.WaitlistHostedSe
 builder.Services.AddScoped<ReservationConflictService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ReservationBookingService>();
+if (builder.Configuration.GetSection("Tenancy:Tenants").Get<List<TenantDefinition>>()?
+    .Any(x => x.RunsConfirmationWorker) == true)
+{
+    var keyDirectory = builder.Configuration["ConfirmationMail:KeyDirectory"];
+    if (string.IsNullOrWhiteSpace(keyDirectory) || !Path.IsPathFullyQualified(keyDirectory) || !Directory.Exists(keyDirectory))
+        throw new InvalidOperationException("Confirmation mail requires an existing persistent ConfirmationMail:KeyDirectory.");
+    builder.Services.AddDataProtection().SetApplicationName("SeatMap.ConfirmationMail")
+        .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+    builder.Services.AddScoped<ConfirmationOutbox>();
+    builder.Services.AddHostedService<ConfirmationMailWorker>();
+}
 builder.Services.AddScoped<GuestReservationService>();
 builder.Services.AddScoped<SeatMap.Api.Services.Preorders.PreorderPolicyService>();
 builder.Services.AddScoped<SeatMap.Api.Services.Preorders.GuestPreorderService>();
@@ -186,6 +198,10 @@ using (var validationScope = app.Services.CreateScope())
 }
 var migratePlatform = builder.Configuration.GetValue<bool>("MigratePlatform");
 var migrateRestaurants = builder.Configuration.GetValue<bool>("MigrateRestaurants");
+var migrateTenant = builder.Configuration["MigrationTenant"];
+if (migrateTenant != null && (!migrateRestaurants || !tenantOptions.Tenants.Any(tenant =>
+    tenant.IsActive && string.Equals(tenant.Id, migrateTenant, StringComparison.OrdinalIgnoreCase))))
+    throw new InvalidOperationException("MigrationTenant requires --MigrateRestaurants=true and an active restaurant ID.");
 if (migratePlatform && migrateRestaurants)
     throw new InvalidOperationException("Run platform and restaurant migrations as separate deployment commands.");
 if (migratePlatform)
@@ -199,7 +215,8 @@ if (migratePlatform)
 }
 if (tenantOptions.MigrateOnStartup || migrateRestaurants)
 {
-    foreach (var tenant in tenantOptions.Tenants.Where(item => item.IsActive))
+    foreach (var tenant in tenantOptions.Tenants.Where(item => item.IsActive &&
+        (migrateTenant == null || string.Equals(item.Id, migrateTenant, StringComparison.OrdinalIgnoreCase))))
     {
         using var scope = app.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<CurrentTenant>().Resolve(tenant);

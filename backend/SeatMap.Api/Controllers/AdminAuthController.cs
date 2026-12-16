@@ -68,24 +68,6 @@ public class AdminAuthController : ControllerBase
         });
     }
 
-    private string GetAdminUrl()
-    {
-        if (!string.IsNullOrWhiteSpace(_currentTenant.FrontendUrl))
-            return $"{_currentTenant.FrontendUrl.TrimEnd('/')}/admin";
-
-        var configuredFrontendUrl = _configuration["FRONTEND_URL"];
-        var configuredAdminUrl = _configuration["ADMIN_URL"];
-
-        if (!string.IsNullOrWhiteSpace(configuredFrontendUrl))
-            return $"{configuredFrontendUrl.TrimEnd('/')}/admin";
-
-        if (!string.IsNullOrWhiteSpace(configuredAdminUrl) &&
-            !configuredAdminUrl.Contains("vercel.app", StringComparison.OrdinalIgnoreCase))
-            return configuredAdminUrl.TrimEnd('/');
-
-        return "https://casadifratelli.bg/admin";
-    }
-
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] AdminLoginRequest request)
     {
@@ -127,8 +109,6 @@ public class AdminAuthController : ControllerBase
     [HttpPost("password-reset/request")]
     public async Task<IActionResult> RequestPasswordReset([FromBody] RequestPasswordResetRequest request)
     {
-        await _auth.EnsureDefaultAdminAsync();
-
         if (!string.IsNullOrWhiteSpace(request.Email))
         {
             var normalizedEmail = AdminAuthService.NormalizeEmail(request.Email);
@@ -141,7 +121,7 @@ public class AdminAuthController : ControllerBase
                 user.PasswordResetTokenExpiresAtUtc = DateTime.UtcNow.AddMinutes(30);
                 await _db.SaveChangesAsync();
 
-                var adminUrl = GetAdminUrl();
+                var adminUrl = RestaurantPublicLinks.GetAdminUrl(_currentTenant, _configuration);
                 var resetUrl = $"{adminUrl}?resetToken={Uri.EscapeDataString(token)}&email={Uri.EscapeDataString(user.Email)}";
 
                 var branding = await _branding.GetAsync();
@@ -154,7 +134,7 @@ public class AdminAuthController : ControllerBase
                       <p>Получихме заявка за нова админ парола в <strong>{System.Net.WebUtility.HtmlEncode(branding.Name)}</strong>.</p>
                       <p>Линкът е валиден 30 минути.</p>
                       <p>
-                        <a href="{resetUrl}" style="display:inline-block;background:#c9a56a;color:#111827;padding:12px 18px;border-radius:12px;text-decoration:none;font-weight:700">
+                        <a href="{System.Net.WebUtility.HtmlEncode(resetUrl)}" style="display:inline-block;background:#c9a56a;color:#111827;padding:12px 18px;border-radius:12px;text-decoration:none;font-weight:700">
                           Задай нова парола
                         </a>
                       </p>

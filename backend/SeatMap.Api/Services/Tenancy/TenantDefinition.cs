@@ -30,6 +30,14 @@ public sealed class TenantDefinition
     // Infrastructure policy: existing tenants retain the original email workflow.
     public ReservationConfirmationMode ReservationConfirmationMode { get; set; } = ReservationConfirmationMode.EmailForFirstVisit;
 
+    // Enable only after the restaurant migration and durable key storage are ready.
+    public bool QueueConfirmationEmails { get; set; }
+
+    // Keep retrying existing tasks while routing new confirmations through the direct path.
+    public bool DrainConfirmationEmails { get; set; }
+
+    public bool RunsConfirmationWorker => IsActive && (QueueConfirmationEmails || DrainConfirmationEmails);
+
     public bool NotificationsEnabled { get; set; } = true;
 
     public string AdminEmailConfigurationKey { get; set; } = "ADMIN_EMAIL";
