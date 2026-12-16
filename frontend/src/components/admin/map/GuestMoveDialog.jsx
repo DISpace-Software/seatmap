@@ -1,0 +1,63 @@
+import { useId, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { getMapModalPortalTarget } from '../../../domain/adminMap/mapInteraction.js';
+import { getZoneName } from '../../../domain/reservations/floorPlanNames.js';
+import { adminLocalText } from '../../../i18n/adminText.js';
+
+export default function GuestMoveDialog({ request, language, zones, onAnswer }) {
+  const dialog = useRef(null);
+  const keep = useRef(null);
+  const title = useId();
+  const description = useId();
+  const { reservation, target } = request;
+  const t = (...labels) => adminLocalText(language, ...labels);
+  const zone = area => getZoneName(zones.find(item => item.id === area), language) || area;
+
+  // Use the browser top layer also when the map itself is a modal on iPad.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    keep.current.focus({ preventScroll: true });
+    return () => element.close();
+  }, []);
+
+  return createPortal(
+    <dialog ref={dialog} className="guest-move-dialog" aria-labelledby={title} aria-describedby={description}
+      onCancel={event => { event.preventDefault(); onAnswer(false); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape') { event.preventDefault(); onAnswer(false); }
+      }}
+      onClick={event => { event.stopPropagation(); if (event.target === dialog.current) onAnswer(false); }}>
+      <div>
+        <div className="shift-eyebrow">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M12 3 2 21h20L12 3ZM12 9v5m0 2v2" strokeLinejoin="round"/>
+          </svg>
+          {t('Онлайн резервация', 'Online booking', 'Онлайн-бронирование')}
+        </div>
+        <h2 id={title}>{t('Да променим ли масата?', 'Change the assigned table?', 'Перенести бронь на другой стол?')}</h2>
+        <p id={description}>{t(
+          'Гостът е избрал конкретна маса през сайта или приложението. Уточнете промяната с него.',
+          'The guest selected a specific table on the website or in the app. Check the change with them.',
+          'Гость выбрал конкретный стол на сайте или в приложении. Согласуйте с ним перенос.'
+        )}</p>
+        <div className="guest-move-identity">
+          <strong>{reservation.guestName}</strong>
+          <span>{reservation.reservedDate.split('-').reverse().join('.')} · {reservation.reservedTime} · {reservation.guestCount} {t('гости','guests','гост.')}</span>
+        </div>
+        <div className="guest-move-compare">
+          <div><small>{t('Сега','Current','Сейчас')}</small><strong>{reservation.tableIds.join(' + ')}</strong><span>{zone(reservation.area)}</span></div>
+          <span aria-hidden="true">→</span>
+          <div><small>{t('След промяната','After move','После переноса')}</small><strong>{target.tableIds.join(' + ')}</strong><span>{zone(target.area)}</span></div>
+        </div>
+        {(target.reservedDate !== reservation.reservedDate || target.reservedTime !== reservation.reservedTime || target.guestCount !== reservation.guestCount) &&
+          <p>{t('Нови данни', 'New details', 'Новые данные')} · {target.reservedDate.split('-').reverse().join('.')} · {target.reservedTime} · {target.guestCount} {t('гости','guests','гост.')}</p>}
+        <div className="guest-move-actions">
+          <button type="button" ref={keep} onClick={() => onAnswer(false)}>{t('Назад', 'Go back', 'Назад')}</button>
+          <button type="button" onClick={() => onAnswer(true)}>{t('Да, премести', 'Yes, move', 'Да, перенести')}</button>
+        </div>
+      </div>
+    </dialog>, getMapModalPortalTarget(document)
+  );
+}

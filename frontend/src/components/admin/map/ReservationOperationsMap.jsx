@@ -3,6 +3,8 @@
  * Geometry and availability helpers produce UI affordances; server writes remain authoritative.
  * Selection is deliberately owned here so map camera changes do not reset dashboard filters.
  */
+import { ShiftTools, VisitList } from './ShiftTools.jsx';
+import { buildShiftSchedule, restaurantWallClock, sameTables } from '../../../domain/adminMap/shiftSchedule.js';
 import { useFloorPlan } from '../../../context/FloorPlanContext';
 import { useTenantBranding } from '../../../context/TenantBrandingContext';
 import { tenantContext } from '../../../config/tenantRuntime';
@@ -41,6 +43,8 @@ export function ReservationOperationsMap({
   language = "bg",
   layout,
   reservations,
+  stale = false,
+  onRefresh,
   diningOrders,
   menuItems,
   selectedArea,
@@ -100,9 +104,10 @@ export function ReservationOperationsMap({
   const reservationFormRef = React.useRef(null);
   const isReservationFormOpen = Boolean(tableReservationDraft);
   const consumptionPanelRef = React.useRef(null);
-  const [now, setNow] = React.useState(() => new Date());
+  const [instant, setInstant] = React.useState(() => new Date());
+  const now = React.useMemo(() => restaurantWallClock(instant, branding.timeZoneId || "Europe/Sofia"), [instant, branding.timeZoneId]);
   const todayDate = formatLocalDate(now);
-  const mapDate = selectedDate || todayDate;
+  const mapDate = moveDraft.original?.reservedDate && moveReservationId ? moveDraft.original.reservedDate : selectedDate || todayDate;
   const isMapToday = mapDate === todayDate;
   const areas = React.useMemo(() => plan.zones.filter(zone => zone.isActive && !closedAreas.includes(zone.id)).map(zone => [zone.id, zone.presentation?.startsWith("casa-") ? text[zone.id] : getZoneName(zone, language)]), [plan, closedAreas, language, text]);
   React.useEffect(() => {
@@ -143,11 +148,16 @@ export function ReservationOperationsMap({
     }),
     [layout, now, reservations, closedAreas, plan.zones]
   );
+  const schedule = React.useMemo(() => buildShiftSchedule(reservations, mapDate), [reservations, mapDate]);
+  const visitsOnMap = React.useMemo(() => {
+    const tableAreas = new Map(areaTables.map(table => [table.id, table.area]));
+    return schedule.visits.filter(row => row.tableIds.some(id => tableAreas.get(id) === row.area));
+  }, [areaTables, schedule]);
   const liveByTable = React.useMemo(
     () => isMapToday
-      ? buildLiveReservationsByTable(reservations, now)
-      : buildReservationsByTableForDate(reservations, mapDate),
-    [isMapToday, mapDate, now, reservations]
+      ? buildLiveReservationsByTable(visitsOnMap, now)
+      : buildReservationsByTableForDate(visitsOnMap, mapDate),
+    [isMapToday, mapDate, now, visitsOnMap]
   );
   const getReservationTables = React.useCallback(
     (reservation) => areaTables.filter((table) =>
@@ -202,9 +212,13 @@ export function ReservationOperationsMap({
       return String(first.reservedTime).localeCompare(String(second.reservedTime));
     });
   }, [areaTables, isMapToday, liveByTable, now]);
-  const selectedReservation =
-    liveReservations.find((reservation) => reservation.id === selectedReservationId) ||
-    reservations.find((reservation) => reservation.id === selectedReservationId);
+  const selectedReservation = schedule.byId.get(selectedReservationId);
+  // A later booking has no primary marker of its own. Give it the same
+  // actions and focus as the first party without stacking labels on a table.
+  const markerReservations = React.useMemo(() => {
+    if (!selectedReservation || liveReservations.includes(selectedReservation) || moveReservationId) return liveReservations;
+    return [...liveReservations.filter(row => !row.tableIds.some(id => selectedReservation.tableIds.includes(id))), selectedReservation];
+  }, [selectedReservation, liveReservations, moveReservationId]);
   const selectedMapFocusTarget = React.useMemo(() => {
     if (cofeinSpatial && moveReservationId) return null;
     if (selectedTableId) {
@@ -269,53 +283,14 @@ export function ReservationOperationsMap({
     ),
     [diningOrders]
   );
-  const nextReservations = liveReservations.filter((reservation) => !reservation.isArrived);
-  const todayReservationsForSelectedTable = React.useMemo(() => {
-    if (ordersOnly) return [];
-    if (!selectedTableId) return [];
-
-    return reservations
-      .filter((reservation) => {
-        if (reservation.area !== selectedArea) return false;
-        if (reservation.reservedDate !== mapDate) return false;
-        if (!reservation.tableIds.includes(selectedTableId)) return false;
-        if (reservation.isNoShow || ["Cancelled", "Released"].includes(reservation.status)) return false;
-        if (isMapToday && reservation.isArrived) return false;
-
-        if (!isMapToday) return true;
-        const minutes = getReservationMinutesFromNow(reservation, now);
-        return minutes !== null && minutes >= 0;
-      })
-      .sort((first, second) => String(first.reservedTime).localeCompare(String(second.reservedTime)));
-  }, [isMapToday, mapDate, now, ordersOnly, reservations, selectedArea, selectedTableId]);
-  const nextSoonReservationForSelectedTable = React.useMemo(() => {
-    if (ordersOnly || !selectedTableId || !isMapToday) return null;
-
-    return reservations
-      .map((reservation) => ({
-        reservation,
-        minutes: getReservationMinutesFromNow(reservation, now),
-      }))
-      .filter(({ reservation, minutes }) => {
-        if (reservation.area !== selectedArea) return false;
-        if (reservation.reservedDate !== todayDate) return false;
-        if (!reservation.tableIds.includes(selectedTableId)) return false;
-        if (reservation.isNoShow || reservation.isArrived || ["Cancelled", "Released"].includes(reservation.status)) return false;
-        return minutes !== null && minutes > 0 && minutes < 180;
-      })
-      .sort((first, second) => first.minutes - second.minutes)[0] || null;
-  }, [isMapToday, now, ordersOnly, reservations, selectedArea, selectedTableId, todayDate]);
-  const selectedTableHasArrivedReservation = React.useMemo(() => {
-    if (ordersOnly || !selectedTableId || !isMapToday) return false;
-
-    return reservations.some((reservation) => {
-      if (reservation.area !== selectedArea) return false;
-      if (reservation.reservedDate !== todayDate) return false;
-      if (!reservation.tableIds.includes(selectedTableId)) return false;
-      if (reservation.isNoShow || ["Cancelled", "Released"].includes(reservation.status)) return false;
-      return Boolean(reservation.isArrived);
-    });
-  }, [isMapToday, ordersOnly, reservations, selectedArea, selectedTableId, todayDate]);
+  const nextReservations = React.useMemo(() => visitsOnMap.filter(row => !row.isArrived), [visitsOnMap]);
+  const selectedSchedule = !ordersOnly && selectedTableId ? schedule.byTable.get(selectedTableId) : null;
+  const tableVisits = selectedSchedule?.visits || [];
+  const nextSoonReservationForSelectedTable = isMapToday ? tableVisits
+    .filter(row => !row.isArrived)
+    .map(reservation => ({ reservation, minutes: getReservationMinutesFromNow(reservation, now) }))
+    .find(({ minutes }) => minutes !== null && minutes >= 0 && minutes < 180) : null;
+  const selectedTableHasArrivedReservation = tableVisits.some(row => row.isArrived);
   const canSeatWalkInForSelectedTable =
     isMapToday &&
     Boolean(onSeatWalkIn) &&
@@ -361,7 +336,7 @@ export function ReservationOperationsMap({
       .slice(0, search ? 18 : 30);
   }, [consumptionCategory, consumptionSearch, menuItems]);
   const moveUnavailableTableIds = React.useMemo(
-    () => selectedReservation
+    () => moveReservationId && selectedReservation
       ? getUnavailableTableIdsForSlot(
           reservations,
           selectedReservation.reservedDate,
@@ -369,20 +344,20 @@ export function ReservationOperationsMap({
           selectedReservation.id
         )
       : new Set(),
-    [reservations, selectedReservation]
+    [reservations, selectedReservation, moveReservationId]
   );
   const moveAreaTables = React.useMemo(
     () => getActiveTablesForArea(moveDraft.area),
     [getActiveTablesForArea, moveDraft.area]
   );
   const moveCandidateOptions = React.useMemo(
-    () => getMoveCandidateOptions(
+    () => moveReservationId ? getMoveCandidateOptions(
       moveDraft.area,
       Number(moveDraft.guestCount || selectedReservation?.guestCount || 0),
       moveUnavailableTableIds,
       moveAreaTables, plan.combinations, plan.staffCombinationMode
-    ),
-    [moveDraft.area, moveDraft.guestCount, moveUnavailableTableIds, moveAreaTables, selectedReservation?.guestCount, plan.combinations, plan.staffCombinationMode]
+    ) : [],
+    [moveReservationId, moveDraft.area, moveDraft.guestCount, moveUnavailableTableIds, moveAreaTables, selectedReservation?.guestCount, plan.combinations, plan.staffCombinationMode]
   );
   const moveSuggestedTableIds = React.useMemo(
     () => new Set(moveCandidateOptions.flatMap((option) => option.tableIds)),
@@ -402,26 +377,30 @@ export function ReservationOperationsMap({
       : null,
     [getReservationBounds, moveDraft.area, moveDraft.tableIds, moveReservationId]
   );
-  const canSaveMove = !moveBusy && canUseAdminTableSelectionRule(moveDraft.area, moveDraft.tableIds, {
+  const moveOutdated = Boolean(moveReservationId && (!selectedReservation ||
+    !sameTables(selectedReservation.tableIds, moveDraft.original.tableIds) ||
+    selectedReservation.guestCount !== moveDraft.original.guestCount ||
+    selectedReservation.reservedTime !== moveDraft.original.reservedTime));
+  const moveConflict = moveDraft.tableIds.some(id => moveUnavailableTableIds.has(id));
+  const canSaveMove = !moveBusy && !moveOutdated && !moveConflict && canUseAdminTableSelectionRule(moveDraft.area, moveDraft.tableIds, {
     areaTables: moveAreaTables,
     combinations: plan.combinations,
     staffCombinationMode: plan.staffCombinationMode,
     allowCapacityOverride: true,
     allowPartial: false,
-  }) && !moveDraft.tableIds.some(id => moveUnavailableTableIds.has(id));
+  });
   const selectedPublicTableHold = selectedReservation
     ? findPublicTableHold(publicTableHolds, selectedReservation.reservedDate, selectedReservation.tableIds)
     : null;
 
   function toggleReservationSelection(reservationId) {
+    const reservation = schedule.byId.get(reservationId);
+    if (!reservation || moveReservationId) return;
+    if (selectedArea !== reservation.area) onAreaChange(reservation.area);
     if (cofeinSpatial) {
-      const reservation = reservations.find(item => item.id === reservationId);
-      if (reservation) {
-        onAreaChange(reservation.area);
         const views = getCofeinBookingViews(geometry, reservation.area, areaTables);
         const currentView = views.find(view => view.id === cofeinView?.id && view.tableIds.some(id => reservation.tableIds.includes(id)));
         setCofeinViewId((currentView || views.find(view => view.tableIds.some(id => reservation.tableIds.includes(id))))?.id || "");
-      }
     }
     setSelectedReservationId((current) => (current === reservationId ? null : reservationId));
     setSelectedTableId(null);
@@ -439,6 +418,7 @@ export function ReservationOperationsMap({
     }
     setMoveReservationId(reservation.id);
     setMoveDraft({
+      original: reservation,
       area: reservation.area,
       tableIds: [],
       guestCount: Number(reservation.guestCount || 1),
@@ -460,9 +440,10 @@ export function ReservationOperationsMap({
   }
 
   function toggleMoveTable(tableId) {
-    if (!selectedReservation || moveBusy || moveUnavailableTableIds.has(tableId)) return;
+    if (!selectedReservation || moveBusy || moveOutdated) return;
 
     const exists = moveDraft.tableIds.includes(tableId);
+    if (!exists && moveUnavailableTableIds.has(tableId)) return;
     const nextTableIds = exists
       ? moveDraft.tableIds.filter((id) => id !== tableId)
       : [...moveDraft.tableIds, tableId];
@@ -483,16 +464,18 @@ export function ReservationOperationsMap({
     setMoveError("");
     try {
       const saved = await onMove(
-        selectedReservation,
+        moveDraft.original,
         moveDraft.area,
         moveDraft.tableIds,
         Number(moveDraft.guestCount || selectedReservation.guestCount || 0)
       );
+      if (saved?.cancelled) return;
       if (saved !== true) {
         setMoveError(localizeReservationSaveError(saved?.message, language));
         return;
       }
       setMoveReservationId(null);
+      setMoveDraft({ area: selectedArea, tableIds: [], guestCount: 0 });
       setSelectedReservationId(null);
       setSelectedTableId(null);
     } catch {
@@ -565,7 +548,7 @@ export function ReservationOperationsMap({
 
   function openTableReservationForm(table) {
     setReservationFormError("");
-    const nextTime = getNextAdminReservationTime(new Date());
+    const nextTime = getNextAdminReservationTime(now);
     setSelectedReservationId(null);
     setSelectedTableId(null);
     setShowConsumption(false);
@@ -594,6 +577,7 @@ export function ReservationOperationsMap({
     setReservationFormError("");
     setTableReservationDraft({
       id: reservation.id,
+      original: reservation,
       guestName: reservation.guestName || "",
       phone: reservation.phone || "",
       email: reservation.email || "",
@@ -642,8 +626,9 @@ export function ReservationOperationsMap({
         notes: tableReservationDraft.notes || "",
       };
       const saved = tableReservationDraft.id
-        ? await onEditReservation?.(tableReservationDraft.id, payload)
+        ? await onEditReservation?.(tableReservationDraft.original, payload)
         : await onCreateReservation?.(payload);
+      if (saved?.cancelled) return;
       if (saved !== true) {
         setReservationFormError(localizeReservationSaveError(saved?.message, language));
         return;
@@ -658,8 +643,13 @@ export function ReservationOperationsMap({
   }
 
   React.useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60000);
-    return () => window.clearInterval(timer);
+    const tick = () => setInstant(new Date());
+    const timer = window.setInterval(tick, 30000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -780,7 +770,7 @@ export function ReservationOperationsMap({
                 type="date"
                 aria-label={adminLocalText(language, "Дата", "Date", "Дата")}
                 value={tableReservationDraft.reservedDate}
-                min={tableReservationDraft.id ? undefined : formatLocalDate(new Date())}
+                min={tableReservationDraft.id ? undefined : todayDate}
                 onChange={(event) => setTableReservationDraft((prev) => ({ ...prev, reservedDate: event.target.value }))}
                 required
                 className="w-full rounded-2xl border border-white/10 bg-black/25 px-3 py-3 text-sm text-white outline-none focus:border-[#f2d39a]/55"
@@ -794,7 +784,7 @@ export function ReservationOperationsMap({
               >
                 {[...new Set([
                   ...(tableReservationDraft.id ? [tableReservationDraft.reservedTime] : []),
-                  ...getAvailableReservationTimesForDate(adminReservationTimes, tableReservationDraft.reservedDate),
+                  ...getAvailableReservationTimesForDate(adminReservationTimes, tableReservationDraft.reservedDate, now),
                 ])].sort().map((time) => (
                   <option key={time} value={time}>{time}</option>
                 ))}
@@ -853,43 +843,16 @@ export function ReservationOperationsMap({
   if (!zonesLoaded || areas.length === 0) return <Panel title={text.title}><p role="status" className="p-6 text-white/70">{!zonesLoaded ? adminLocalText(language, "Зареждане на зоните…", "Loading areas…", "Загрузка зон…") : adminLocalText(language, "Всички зони са затворени за сезона. Отворете зона от „Блокирай зала“.", "All areas are seasonally closed. Reopen an area under Block hall.", "Все зоны закрыты на сезон. Откройте зону в разделе блокировки зала.")}</p></Panel>;
 
   const MapViewport = legacySection ? SectionMapViewport : UnifiedMapViewport;
+  const toolbar = expanded => !ordersOnly && (
+    <ShiftTools language={language} date={mapDate} today={todayDate} now={now}
+      onSelect={toggleReservationSelection} visits={visitsOnMap} onDateChange={onDateChange} expanded={expanded}
+      moving={moveReservationId ? moveDraft.original : null} busy={moveBusy} onCancel={cancelMove}
+      stale={stale} onRefresh={onRefresh} outdated={moveOutdated} />
+  );
 
   return (
     <Panel title={text.title} subtitle={text.subtitle} bare={!ordersOnly}>
-      {!ordersOnly && (
-        <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#c9a56a]/18 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="section-kicker text-[10px]">
-              {adminLocalText(language, "Дата на картата", "Map date", "Дата карты")}
-            </div>
-            <div className="mt-1 text-sm text-white/55">
-              {isMapToday
-                ? adminLocalText(language, "Оперативен изглед за днес.", "Live operational view for today.", "Операционная карта на сегодня.")
-                : adminLocalText(language, "Планиране на заетостта за избрания ден.", "Occupancy planning for the selected day.", "Просмотр загрузки на выбранный день.")}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input name="mapDate"
-              type="date"
-              value={mapDate}
-              onChange={(event) => onDateChange?.(event.target.value)}
-              className="min-h-[44px] rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-sm font-semibold text-[#fff4df] outline-none focus:border-[#f2d39a]/60"
-              aria-label={adminLocalText(language, "Дата на картата", "Map date", "Дата карты")}
-            />
-            <button
-              type="button"
-              onClick={() => onDateChange?.(todayDate)}
-              className={`min-h-[44px] rounded-2xl border px-4 py-2 text-sm font-semibold transition ${
-                isMapToday
-                  ? "border-[#f2d39a]/55 bg-[#c9a56a]/22 text-[#fff4df]"
-                  : "border-white/10 bg-white/[0.04] text-white/65 hover:border-[#c9a56a]/35 hover:text-white"
-              }`}
-            >
-              {adminLocalText(language, "Днес", "Today", "Сегодня")}
-            </button>
-          </div>
-        </div>
-      )}
+      {toolbar(false)}
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.75fr)]">
         <div className="relative min-w-0">
         <MapViewport
@@ -908,6 +871,7 @@ export function ReservationOperationsMap({
           onZoneChange={handleMapZoneChange}
           focusTarget={selectedMapFocusTarget}
           onBackgroundClick={() => {
+            if (moveReservationId) return;
             setSelectedReservationId(null);
             setSelectedTableId(null);
             setTableReservationDraft(null);
@@ -915,41 +879,8 @@ export function ReservationOperationsMap({
           overlay={renderFloatingTableReservationForm()}
           autoExpand={!ordersOnly}
           onExitExpanded={!ordersOnly ? onExitMap : undefined}
-          expandedControls={!ordersOnly ? (
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-black/25 p-2 backdrop-blur-xl">
-              <input name="expandedMapDate"
-                type="date"
-                value={mapDate}
-                onChange={(event) => onDateChange?.(event.target.value)}
-                onClick={(event) => {
-                  try {
-                    event.currentTarget.showPicker?.();
-                  } catch {
-                    event.currentTarget.focus();
-                  }
-                }}
-                className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm font-semibold text-[#fff4df] outline-none focus:border-[#f2d39a]/60 sm:max-w-[220px]"
-                aria-label={adminLocalText(language, "Дата на картата", "Map date", "Дата карты")}
-              />
-              <button
-                type="button"
-                onClick={() => onDateChange?.(todayDate)}
-                className={`min-h-[40px] rounded-xl border px-4 py-2 text-xs font-semibold transition ${
-                  isMapToday
-                    ? "border-[#f2d39a]/55 bg-[#c9a56a]/22 text-[#fff4df]"
-                    : "border-white/10 bg-white/[0.04] text-white/65 hover:border-[#c9a56a]/35 hover:text-white"
-                }`}
-              >
-                {adminLocalText(language, "Днес", "Today", "Сегодня")}
-              </button>
-              <span className="hidden text-xs text-white/45 sm:inline">
-                {isMapToday
-                  ? adminLocalText(language, "Оперативен изглед за днес", "Live view for today", "Оперативная карта на сегодня")
-                  : adminLocalText(language, "Планиране за избраната дата", "Planning for selected date", "Планирование на выбранную дату")}
-              </span>
-            </div>
-          ) : null}
-          hud={(
+          expandedControls={toolbar(true)}
+          hud={isMapToday && (
             <div
               className="flex overflow-hidden rounded-2xl border border-[#f2d39a]/30 bg-[#100d09]/88 shadow-[0_16px_45px_rgba(0,0,0,0.45)] backdrop-blur-xl"
               aria-label={adminLocalText(language, "Текуща заетост", "Current occupancy", "Текущая занятость")}
@@ -1022,7 +953,7 @@ export function ReservationOperationsMap({
             );
           })}
 
-          {liveReservations.filter((reservation) => cofeinSpatial
+          {markerReservations.filter((reservation) => cofeinSpatial
             ? reservation.id === selectedReservationId || ((cofeinWholeMap || reservation.area === selectedArea) && reservation.tableIds.some(id => cofeinViewTableIds.has(id)))
             : !legacySection || reservation.area === selectedArea).map((reservation) => {
             const bounds = getReservationBounds(reservation, cofeinSpatial ? cofeinViewTableIds : null);
@@ -1031,7 +962,7 @@ export function ReservationOperationsMap({
             const minutes = isMapToday ? getReservationMinutesFromNow(reservation, now) : null;
             const isLate = isMapToday && !reservation.isArrived && minutes !== null && minutes <= -10;
             const isSelected = reservation.id === selectedReservationId && moveReservationId !== reservation.id;
-	            const hasNewOrderItems = newOrderReservationIds.has(Number(reservation.id));
+	            const hasNewOrderItems = isMapToday && newOrderReservationIds.has(Number(reservation.id));
 	            const canNoShow = isMapToday && !reservation.isArrived && minutes !== null && minutes <= -10;
             const canMarkArrived = isMapToday && !reservation.isArrived;
             const reservationOrders = activeOrdersByReservationId.get(Number(reservation.id)) || [];
@@ -1072,11 +1003,13 @@ export function ReservationOperationsMap({
                 )}
 
                 <div
-                    className={`pointer-events-auto absolute -translate-x-1/2 ${isSelected ? "z-[230]" : "z-40"}`}
-                  style={{ left: `${bounds.centerX}%`, top: `${bounds.labelTop}%` }}
+                    className={`absolute -translate-x-1/2 ${moveReservationId ? "pointer-events-none" : "pointer-events-auto"} ${isSelected ? "z-[230]" : "z-40"}`}
+                  style={{ left: `${bounds.centerX}%`, top: `${bounds.labelTop}%`, transform: "translateY(-100%)" }}
                 >
                   <button
                     type="button"
+                    disabled={Boolean(moveReservationId)}
+                    data-visit-state={reservation.isArrived ? "arrived" : isLate ? "late" : "expected"}
                     onClick={() => toggleReservationSelection(reservation.id)}
                     className={`relative z-40 min-w-[96px] rounded-full border px-2.5 py-1 text-[9px] font-semibold shadow-2xl backdrop-blur transition hover:scale-[1.03] sm:min-w-[112px] sm:px-3 sm:py-1.5 sm:text-[10px] lg:min-w-[128px] lg:text-[11px] ${
 	                      hasNewOrderItems
@@ -1097,10 +1030,21 @@ export function ReservationOperationsMap({
                   {isSelected && !isReservationFormOpen && !walkInDraft && !showConsumption && (
                     <MapOverlay title={reservation.guestName} onClose={() => setSelectedReservationId(null)}>
                     <div className="p-4">
-                      <div className="text-sm font-semibold text-[#fff4df]">{reservation.guestName}</div>
+                      {reservation.bookingOrigin === "guest" && (
+                        <div className="shift-eyebrow">{adminLocalText(language,
+                          "Онлайн · сайт или приложение", "Online · website or app", "Онлайн · сайт или приложение")}</div>
+                      )}
                       <div className="mt-1 text-xs text-white/50">
                         {reservation.reservedTime} · {reservation.guestCount} {text.guests} · {reservation.tableIds.join(", ")}
                       </div>
+                      {!ordersOnly && reservation.tableIds.map(id => {
+                        const siblings = schedule.byTable.get(id)?.visits || [];
+                        if (siblings.length < 2) return null;
+                        return <button key={id} type="button" className="shift-siblings"
+                          onClick={() => { setSelectedReservationId(null); setSelectedTableId(id); }}>
+                          {text.table} {id} · {adminLocalText(language, "Всички посещения", "All visits", "Все визиты")} ({siblings.length}) ›
+                        </button>;
+                      })}
                       <div className={`mt-3 grid gap-2 ${canNoShow ? "grid-cols-2" : "grid-cols-1"}`}>
                         {canMarkArrived && (
                           <button
@@ -1203,7 +1147,7 @@ export function ReservationOperationsMap({
             );
           })}
 
-          {moveSelectionBounds && selectedReservation && (!legacySection || moveSelectionBounds.area === selectedArea) && (() => {
+          {moveSelectionBounds && !moveOutdated && selectedReservation && (!legacySection || moveSelectionBounds.area === selectedArea) && (() => {
             const requiredGuests = Number(moveDraft.guestCount || selectedReservation.guestCount || 1);
 
             return (
@@ -1257,6 +1201,10 @@ export function ReservationOperationsMap({
                     +
                   </button>
                 </div>
+                {moveConflict && <p role="alert" className="mt-3 text-xs text-red-200">{adminLocalText(language,
+                  "Масата вече е заета. Докоснете я отново и изберете друга.",
+                  "Table just taken. Tap it again to deselect and choose another.",
+                  "Стол уже занят. Нажмите на него ещё раз и выберите другой.")}</p>}
                 {moveError && <p role="alert" className="mt-3 text-xs text-red-200">{moveError}</p>}
                 <button
                   type="button"
@@ -1274,20 +1222,24 @@ export function ReservationOperationsMap({
 
           {areaTables.filter((table) => cofeinSpatial ? cofeinViewTableIds.has(table.id) : !legacySection || table.area === selectedArea).map((table) => {
             const reservation = liveByTable.get(table.id);
+            const bookingCount = ordersOnly ? 0 : schedule.byTable.get(table.id)?.bookings || 0;
+            const countLabel = adminLocalText(language, "Резервации", "Bookings", "Бронирований");
             const isAdminBlocked = Boolean(findPublicTableHold(publicTableHolds, mapDate, [table.id]));
             const tableOrders = activeOrdersByTable.get(table.id) || [];
-            const hasTableOrders = tableOrders.length > 0;
+            const hasTableOrders = isMapToday && tableOrders.length > 0;
             const minutes = reservation ? getReservationMinutesFromNow(reservation, now) : null;
-            const isLate = reservation && !reservation.isArrived && minutes !== null && minutes <= -10;
+            const isLate = isMapToday && reservation && !reservation.isArrived && minutes !== null && minutes <= -10;
             const isGroupTable = reservation?.tableIds?.length > 1;
             const isSelectedTable = selectedTableId === table.id;
-            const isMoveMode = Boolean(moveReservationId && selectedReservation);
+            const isMoveMode = Boolean(moveReservationId);
             const isMoveSelected = isMoveMode && moveDraft.area === table.area && moveDraft.tableIds.includes(table.id);
             const isMoveUnavailable = isMoveMode && !isMoveSelected && moveUnavailableTableIds.has(table.id);
             const isMoveSuggested = isMoveMode && moveDraft.area === table.area && moveSuggestedTableIds.has(table.id);
             const isMoveBest = isMoveMode && moveDraft.area === table.area && moveBestTableIds.has(table.id);
             const isMoveAllowed =
               isMoveMode &&
+              selectedReservation &&
+              !moveOutdated &&
               !moveBusy &&
               !isMoveUnavailable &&
               (isMoveSelected || canUseAdminTableSelectionRule(table.area,
@@ -1310,7 +1262,7 @@ export function ReservationOperationsMap({
             return (
               <div
                 key={`${table.area}-${table.id}`}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 ${isSelectedTable ? "z-[220]" : "z-10"}`}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 ${isSelectedTable ? "z-[220]" : bookingCount ? "z-30" : "z-10"}`}
                 style={{
                   left: legacySection ? `${table.x}%` : worldPosition.x,
                   top: legacySection ? `${table.y}%` : worldPosition.y,
@@ -1319,11 +1271,14 @@ export function ReservationOperationsMap({
                 <button
                   type="button"
                   disabled={isMoveMode && !isMoveAllowed}
-                  aria-label={cofeinSpatial ? `${text.table} ${table.id}, ${table.seats} ${adminLocalText(language, 'места', 'seats', 'мест')}` : undefined}
-                  aria-pressed={cofeinSpatial ? Boolean(isSelectedTable || isMoveSelected) : undefined}
+                  aria-label={`${text.table} ${table.id}, ${table.seats} ${adminLocalText(language, 'места', 'seats', 'мест')}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}`}
+                  aria-pressed={Boolean(isSelectedTable || isMoveSelected)}
+                  data-table-code={table.id}
+                  data-booking-count={bookingCount || undefined}
                   style={placement ? { width: placement.width, height: placement.height, position: "relative" } : undefined}
                   data-admin-blocked={isAdminBlocked ? "true" : "false"}
-                  title={isAdminBlocked ? adminLocalText(language, "Блокирана от администратор", "Blocked by admin", "Заблокирован администратором") : undefined}
+                  title={isAdminBlocked ? adminLocalText(language, "Блокирана от администратор", "Blocked by admin", "Заблокирован администратором")
+                    : bookingCount ? `${countLabel} · ${bookingCount} · ${schedule.byTable.get(table.id).visits.filter(row => !row.isWalkIn).map(row => row.reservedTime).join(" / ")}` : undefined}
                   data-reserved={reservation ? "true" : "false"}
                   data-arrived={reservation?.isArrived ? "true" : "false"}
                   data-selected={isSelectedTable || isMoveSelected ? "true" : "false"}
@@ -1378,29 +1333,18 @@ export function ReservationOperationsMap({
                   } ${isSelectedTable ? "ring-2 ring-[#f2d39a]/35" : ""}`}
                 >
                   {cofeinSpatial ? <CofeinTableVisual table={table} placement={placement} status={spatialStatus} selected={isSelectedTable || isMoveSelected} /> : table.id}
+                  {bookingCount > 0 && !isMoveMode && (
+                    <span className="shift-count" data-multiple={bookingCount > 1} aria-hidden="true">{bookingCount}</span>
+                  )}
                 </button>
 
                 {isSelectedTable && !isReservationFormOpen && !walkInDraft && !showConsumption && (
                   <MapOverlay title={`${text.table} ${table.id}`} onClose={() => setSelectedTableId(null)}>
-                  <div className="p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <div className="section-kicker text-[9px]">{text.tableTodayTitle}</div>
-                        <div className="mt-1 text-base font-semibold text-[#fff4df]">
-                          {text.table} {table.id}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTableId(null)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white/55 transition hover:text-white"
-                        aria-label="Close table reservations"
-                      >
-                        ×
-                      </button>
-                    </div>
-
-                    {renderPublicTableHoldControl(table)}
+                  <div className="shift-table">
+                    {!ordersOnly && <div className="shift-table-summary">
+                      <span>{mapDate.split("-").reverse().join(".")} · {table.seats} {adminLocalText(language, "места", "seats", "мест")}</span>
+                      <strong>{countLabel} · {bookingCount}</strong>
+                    </div>}
                     {ordersOnly ? (
                       tableOrders.length === 0 ? (
                         <p className="mt-3 text-sm leading-6 text-white/55">{text.ordersEmpty || text.tableTodayEmpty}</p>
@@ -1428,65 +1372,28 @@ export function ReservationOperationsMap({
                           ))}
                         </div>
                       )
-                    ) : todayReservationsForSelectedTable.length === 0 ? (
-                      <div className="mt-3 space-y-3">
-                        <p className="text-sm leading-6 text-white/55">{text.tableTodayEmpty}</p>
-                        {nextSoonReservationForSelectedTable && (
-                          <div className="rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100">
-                            {language === "bg"
-                              ? `Има резервация ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, language)}.`
-                              : `Reservation ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, language)}.`}
-                          </div>
-                        )}
-                        {renderTableReservationControls(table)}
-                        {canSeatWalkInForSelectedTable && (
-                          <button
-                            type="button"
-                            onClick={() => openWalkInModal(table)}
-                            className="w-full rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:border-emerald-200/40 hover:bg-emerald-400/20"
-                          >
-                            {language === "bg" ? "Настани без резервация" : "Seat walk-in"}
-                          </button>
-                        )}
-                      </div>
                     ) : (
-                      <div className="mt-3 space-y-2">
-                        {todayReservationsForSelectedTable.map((reservation) => (
-                          <button
-                            key={reservation.id}
-                            type="button"
-                            onClick={() => toggleReservationSelection(reservation.id)}
-                            className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition ${
-                              selectedReservationId === reservation.id
-                                ? "border-[#f2d39a]/55 bg-[#c9a56a]/18"
-                                : "border-white/10 bg-white/[0.035] hover:border-[#c9a56a]/35"
-                            }`}
-                          >
-                            <span className="min-w-0 truncate text-sm font-semibold text-[#fff4df]">
-                              {reservation.guestName}
-                            </span>
-                            <span className="shrink-0 rounded-full border border-white/10 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-[#f2d39a]">
-                              {reservation.reservedTime}
-                            </span>
-                          </button>
-                        ))}
+                      <div className="space-y-2">
+                        {tableVisits.length ? (
+                          <VisitList visits={tableVisits} language={language} onSelect={toggleReservationSelection} today={isMapToday} now={now} />
+                        ) : <p className="text-sm leading-6 text-white/65">{adminLocalText(language,
+                          "Няма активни резервации за деня.", "No active bookings for this day.", "На этот день активных броней нет.")}</p>}
                         {nextSoonReservationForSelectedTable && (
                           <div className="rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100">
-                            {language === "bg"
-                              ? `Има резервация ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, language)}.`
-                              : `Reservation ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, language)}.`}
+                            {adminLocalText(language,
+                              `Следваща резервация ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "bg")}.`,
+                              `Next booking ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "en")}.`,
+                              `Следующая бронь через ${nextSoonReservationForSelectedTable.minutes} мин.`)}
                           </div>
                         )}
                         {renderTableReservationControls(table)}
                         {canSeatWalkInForSelectedTable && (
-                          <button
-                            type="button"
-                            onClick={() => openWalkInModal(table)}
-                            className="w-full rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:border-emerald-200/40 hover:bg-emerald-400/20"
-                          >
-                            {language === "bg" ? "Настани без резервация" : "Seat walk-in"}
+                          <button type="button" onClick={() => openWalkInModal(table)}
+                            className="w-full rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-3 py-2 text-xs font-semibold text-emerald-100">
+                            {adminLocalText(language, "Настани без резервация", "Seat walk-in", "Посадить без брони")}
                           </button>
                         )}
+                        {renderPublicTableHoldControl(table)}
                       </div>
                     )}
                   </div>
@@ -1531,7 +1438,7 @@ export function ReservationOperationsMap({
               <div className="mt-3 space-y-2">
                 {nextReservations.map((reservation) => {
                   const minutes = getReservationMinutesFromNow(reservation, now);
-                  const isLate = !reservation.isArrived && minutes !== null && minutes <= -10;
+                  const isLate = isMapToday && !reservation.isArrived && minutes !== null && minutes <= -10;
 
                   return (
                     <button

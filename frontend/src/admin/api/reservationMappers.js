@@ -5,6 +5,15 @@
  */
 import { getValue } from './wireValue.js';
 
+function readBookingOrigin(r) {
+  const origin = getValue(r, "bookingOrigin");
+  if (getValue(r, "isWalkIn") || getValue(r, "createdByAdmin") ||
+      getValue(r, "createdByAdminUserId") != null || getValue(r, "createdByAdminName")?.trim()) return "staff";
+  if (origin != null) return ["guest", "staff", "waitlist"].includes(origin) ? origin : "unknown";
+  // A missing flag is not evidence that the guest selected the table.
+  return getValue(r, "createdByAdmin") === false ? "guest" : "unknown";
+}
+
 export function normalizeReservation(r) {
   const tables = getValue(r, "tableIds") || getValue(r, "tables") || [];
 
@@ -31,6 +40,7 @@ export function normalizeReservation(r) {
     hasCompletedVisit: Boolean(getValue(r, "hasCompletedVisit")),
     isDeleted: Boolean(getValue(r, "isDeleted")),
     isHallBlock: getValue(r, "isHallBlock"),
+    bookingOrigin: readBookingOrigin(r),
     createdByAdmin: Boolean(getValue(r, "createdByAdmin")),
     createdByAdminUserId: getValue(r, "createdByAdminUserId"),
     createdByAdminName: getValue(r, "createdByAdminName") || "",

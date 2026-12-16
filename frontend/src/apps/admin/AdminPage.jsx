@@ -1,3 +1,6 @@
+import GuestMoveDialog from '../../components/admin/map/GuestMoveDialog.jsx';
+import { useMoveConfirmation } from '../../admin/useMoveConfirmation.js';
+import { sameTables } from '../../domain/adminMap/shiftSchedule.js';
 import AdminSection from '../../components/admin/AdminSection.jsx';
 import TodayGuestSummary from '../../components/admin/TodayGuestSummary.jsx';
 import { isCasaTenant } from '../../admin/tenant.js';
@@ -179,6 +182,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [developerSection, setDeveloperSection] = React.useState("service");
   const [adminLanguage, setAdminLanguage] = React.useState("bg");
   const [reservations, setReservations] = React.useState([]);
+  const moveConfirmation = useMoveConfirmation();
+  const reservationWrites = React.useRef(new Set());
+  const mapReservations = React.useMemo(() => activeTab === "liveMap"
+    ? reservations.filter(row => !isHallBlock(row)) : [], [activeTab, reservations]);
   const [reservationsLoaded, setReservationsLoaded] = React.useState(false);
   const [reservationsStale, setReservationsStale] = React.useState(false);
   const [diningOrders, setDiningOrders] = React.useState([]);
@@ -250,7 +257,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     setAdminMapViewMode(mode);
     try { window.localStorage.setItem(adminMapViewStorageKey(), mode); } catch { /* Keep the selected view for this session. */ }
   }, []);
-  const [reservationMapDate, setReservationMapDate] = React.useState(() => formatLocalDate(new Date()));
+  const [reservationMapDate, setReservationMapDate] = React.useState("");
   const [noteEdits, setNoteEdits] = React.useState({});
   const [orderMenuSearches, setOrderMenuSearches] = React.useState({});
   const [hallBlock, setHallBlock] = React.useState(emptyHallBlock);
@@ -1343,6 +1350,67 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     await loadPublicTableHolds();
   }
 
+  // All three editors share the same confirmation, original table snapshot and
+  // conflict handling. Reordering a group or changing only the time is not a move.
+  async function patchReservation(reservation, payload, tablesOnly) {
+    const id = reservation.id;
+    if (reservationWrites.current.has(id)) return { cancelled: true };
+    reservationWrites.current.add(id);
+    const stale = async () => {
+      const message = adminLocalText(adminLanguage,
+        "Масите са променени от друг служител. Отворете резервацията отново.",
+        "Another staff member changed the tables. Reopen this booking before moving it.",
+        "Другой сотрудник изменил столы. Откройте бронь заново.");
+      setTableEdits(previous => {
+        if (!previous[id]) return previous;
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
+      setAdminError(message);
+      await loadReservations({ silent: true });
+      return { ok: false, message };
+    };
+    try {
+      const current = reservations.find(row => row.id === id);
+      if (!current || !sameTables(current.tableIds, reservation.tableIds)) return await stale();
+      const changes = { ...payload };
+      if (tablesOnly) {
+        for (const field of ["guestCount", "reservedDate", "reservedTime"]) {
+          if (changes[field] === reservation[field]) delete changes[field];
+        }
+      }
+      const target = { ...current, ...changes };
+      if (!await moveConfirmation.confirmMove(current, target)) return { cancelled: true };
+      const path = tablesOnly ? "/tables" : "";
+      const response = await adminFetch(`${API_BASE_URL}/api/reservations/${id}${path}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...changes, expectedTableIds: reservation.tableIds }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          const conflict = await response.clone().json().catch(() => null);
+          if (conflict?.code === "RESERVATION_TABLES_CHANGED") return await stale();
+        }
+        const message = localizeReservationSaveError(await readErrorMessage(response, ""), adminLanguage);
+        setAdminError(message);
+        return { ok: false, message };
+      }
+      await Promise.all([loadReservations(), loadDiningOrders()]);
+      return true;
+    } catch {
+      const message = adminLocalText(adminLanguage,
+        "Не получихме потвърждение. Проверете резервацията преди нов опит.",
+        "No confirmation received. Check the booking before retrying.",
+        "Нет ответа сервера. Проверьте бронь перед повторной попыткой.");
+      setAdminError(message);
+      return { ok: false, message };
+    } finally {
+      reservationWrites.current.delete(id);
+    }
+  }
+
   async function moveReservationFromMap(reservation, area, tableIds, guestCount) {
     setAdminNotice("");
     setAdminError("");
@@ -1357,31 +1425,18 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     const unavailableSelectedTableIds = getUnavailableSelectedTableIds(tableIds, unavailableTableIds);
 
     if (unavailableSelectedTableIds.length > 0) {
-      const message = adminLanguage === "bg"
-        ? `Маса ${unavailableSelectedTableIds.join(", ")} вече е заета около този час.`
-        : `Table ${unavailableSelectedTableIds.join(", ")} is already reserved around this time.`;
+      const tables = unavailableSelectedTableIds.join(", ");
+      const message = adminLocalText(adminLanguage,
+        `Маса ${tables} вече е заета около този час.`,
+        `Table ${tables} is already reserved around this time.`,
+        `Стол ${tables} уже занят на это время.`);
       setAdminError(message);
       return { ok: false, message };
     }
 
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${reservation.id}/tables`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        area,
-        tableIds,
-        guestCount: nextGuestCount,
-      }),
-    });
-
-    if (!response.ok) {
-      const message = await readErrorMessage(response, "Selected table is not available.");
-      setAdminError(localizeReservationSaveError(message, adminLanguage));
-      return { ok: false, message };
-    }
-
-    setAdminNotice(adminLanguage === "bg" ? "Резервацията е преместена." : "Reservation moved.");
-    await Promise.all([loadReservations(), loadDiningOrders()]);
+    const result = await patchReservation(reservation, { area, tableIds, guestCount: nextGuestCount }, true);
+    if (result !== true) return result;
+    setAdminNotice(adminLocalText(adminLanguage, "Резервацията е преместена.", "Reservation moved.", "Бронь перенесена."));
     return true;
   }
 
@@ -1395,6 +1450,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   function getTableEdit(reservation) {
     return (
       tableEdits[reservation.id] || {
+        original: reservation,
         area: reservation.area,
         tableIds: reservation.tableIds,
         guestCount: reservation.guestCount,
@@ -1555,30 +1611,21 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       return;
     }
 
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${reservation.id}/tables`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        area: edit.area,
-        tableIds: edit.tableIds,
-        guestCount: Number(edit.guestCount || reservation.guestCount || 0),
-        reservedDate: edit.reservedDate || reservation.reservedDate,
-        reservedTime: edit.reservedTime || reservation.reservedTime,
-      }),
-    });
-
-    if (!response.ok) {
-      setAdminError(await readErrorMessage(response, "Selected table is not available."));
-      return;
-    }
+    const result = await patchReservation(edit.original, {
+      area: edit.area,
+      tableIds: edit.tableIds,
+      guestCount: Number(edit.guestCount || reservation.guestCount || 0),
+      reservedDate: edit.reservedDate || reservation.reservedDate,
+      reservedTime: edit.reservedTime || reservation.reservedTime,
+    }, true);
+    if (result !== true) return;
 
     setTableEdits((prev) => {
       const next = { ...prev };
       delete next[reservation.id];
       return next;
     });
-    setAdminNotice("Tables updated.");
-    await Promise.all([loadReservations(), loadDiningOrders()]);
+    setAdminNotice(adminLocalText(adminLanguage, "Масите са обновени.", "Tables updated.", "Столы обновлены."));
   }
 
   async function saveBlacklistPayload(payload) {
@@ -1829,20 +1876,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     }));
   }
 
-  async function editAdminReservationPayload(id, payload) {
+  async function editAdminReservationPayload(reservation, payload) {
     setAdminNotice("");
     setAdminError("");
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      const message = await readErrorMessage(response, "Failed to update reservation.");
-      setAdminError(message);
-      return { ok: false, message };
-    }
-    await loadReservations();
+    const result = await patchReservation(reservation, payload, false);
+    if (result !== true) return result;
     setAdminNotice(adminLocalText(adminLanguage, "Резервацията е запазена.", "Reservation saved.", "Резервация сохранена."));
     return true;
   }
@@ -3115,7 +3153,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     ]);
   }, [isProductionRole, isProVersion, loadDiningOrders, loadReservations]);
 
-  const shouldPauseLiveDataRefresh = Boolean(
+  const shouldPauseLiveDataRefresh = activeTab !== "liveMap" && Boolean(
     showCreateReservation ||
     menuMode !== "list" ||
     eventMode !== "list" ||
@@ -3419,6 +3457,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   return (
     <div className="admin-page luxury-shell min-h-screen text-white">
+      {moveConfirmation.request && <GuestMoveDialog request={moveConfirmation.request}
+        zones={plan.zones} language={adminLanguage} onAnswer={moveConfirmation.finish} />}
       <div className="mx-auto max-w-[1500px] px-5 py-8 md:px-8">
         <div className={`admin-hero-panel luxury-panel relative mb-8 rounded-[28px] flex flex-col ${
           isDashboard
@@ -3947,7 +3987,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                 ) : null}
                 language={adminLanguage}
                 layout={plan.tables}
-                reservations={reservations.filter((reservation) => !isHallBlock(reservation))}
+                reservations={mapReservations}
+                stale={reservationsStale}
+                onRefresh={() => loadReservations({ silent: true })}
                 diningOrders={diningOrders}
                 menuItems={menuItems}
                 selectedArea={reservationMapArea}
@@ -4246,7 +4288,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <div className="min-w-0">
                               <div className="truncate text-lg font-semibold text-white">{r.guestName}</div>
                               <div className="mt-1 text-xs text-stone-500">
-                                #{r.id} · {r.createdByAdmin ? a.reservations.sourceAdmin : a.reservations.sourceWebsite}
+                                #{r.id} · {a.reservations.source[r.bookingOrigin]}
                               </div>
                             </div>
                             <StatusBadge status={r.status} />
@@ -4469,7 +4511,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                 >
                                   <div className="font-medium text-white">{r.guestName}</div>
                                   <div className="mt-1 text-xs text-stone-500">
-                                    #{r.id} · {r.createdByAdmin ? a.reservations.sourceAdmin : a.reservations.sourceWebsite}
+                                    #{r.id} · {a.reservations.source[r.bookingOrigin]}
                                   </div>
                                 </button>
                               </td>
