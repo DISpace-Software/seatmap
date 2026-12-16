@@ -16,7 +16,7 @@ import { getActiveLayoutTables, getMoveCandidateOptions, getAreaTablesCapacity, 
 import { getRestaurantOccupancy } from '../../../domain/adminMap/occupancy';
 import { buildLiveReservationsByTable, localizeReservationSaveError, getNextAdminReservationTime, getReservationTimingLabel, formatReservationLeadTime } from '../../../admin/presentation/reservations.js';
 import { localPercentToWorld, rotatePercentPointHalfTurn, rotatePercentPointClockwise, rotatePercentPointCounterClockwise } from '../../../domain/adminMap/mapCamera';
-import { hasUnseenGuestItems, getDiningItemStatusLabel } from '../../../admin/presentation/diningOrders.js';
+import { isClosedDiningOrder, hasUnseenGuestItems, getDiningItemStatusLabel } from '../../../admin/presentation/diningOrders.js';
 import { getMenuCategoryGroups, normalizeCategory, getMenuItemName, getMenuItemKind } from '../../../admin/presentation/menu.js';
 import { getValue } from '../../../admin/api/wireValue.js';
 import { getUnavailableTableIdsForSlot } from '../../../domain/reservations/availability';
@@ -234,7 +234,7 @@ export function ReservationOperationsMap({
     const grouped = new Map();
 
     diningOrders
-      .filter((order) => order.status !== "Cancelled" && Number.isFinite(Number(order.reservationId)))
+      .filter((order) => !isClosedDiningOrder(order) && order.status !== "Cancelled" && Number.isFinite(Number(order.reservationId)))
       .forEach((order) => {
         const reservationId = Number(order.reservationId);
         grouped.set(reservationId, [...(grouped.get(reservationId) || []), order]);
@@ -263,7 +263,7 @@ export function ReservationOperationsMap({
   const newOrderReservationIds = React.useMemo(
     () => new Set(
       diningOrders
-        .filter((order) => hasUnseenGuestItems(order))
+        .filter((order) => !isClosedDiningOrder(order) && hasUnseenGuestItems(order))
         .map((order) => Number(order.reservationId))
         .filter(Number.isFinite)
     ),
@@ -325,7 +325,7 @@ export function ReservationOperationsMap({
     const byTable = new Map();
 
     diningOrders
-      .filter((order) => !["Done", "Cancelled"].includes(order.status))
+      .filter((order) => !isClosedDiningOrder(order) && !["Done", "Cancelled"].includes(order.status))
       .forEach((order) => {
         String(order.tableLabel || "")
           .split(",")

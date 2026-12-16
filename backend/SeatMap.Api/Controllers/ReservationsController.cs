@@ -95,8 +95,10 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         var admin = AdminAuthService.Current(HttpContext);
         var role = AdminRoleAccess.Normalize(admin?.Role);
 
+        var poll = await AdminListRevision.ReadAsync(_db, HttpContext, admin, orders: false);
+        if (poll?.Unchanged == true) return Ok(poll);
+
         var query = _db.Reservations
-            .Include(x => x.Tables)
             .Where(x =>
                 x.Status != ReservationStatusAwaitingEmailConfirmation &&
                 !(x.Status == ReservationStatusPending && x.EmailConfirmedAtUtc == null));
@@ -115,6 +117,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             .OrderBy(x => x.ReservedDate)
             .ThenBy(x => x.ReservedTime)
             .ThenBy(x => x.CreatedAtUtc)
+            .ThenBy(x => x.Id)
             .Select(x => new
             {
                 x.Id,
@@ -142,9 +145,9 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
                 x.CreatedAtUtc,
                 TableIds = x.Tables.Select(t => t.TableCode).ToList()
             })
-            .ToListAsync();
+            .ToListAsync(HttpContext.RequestAborted);
 
-        return Ok(reservations);
+        return Ok(poll?.Snapshot(reservations) ?? reservations);
     }
 
     [HttpGet("blocked-slots")]

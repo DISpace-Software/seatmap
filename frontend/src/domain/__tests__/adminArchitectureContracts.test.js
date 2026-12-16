@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeReservation, normalizeDiningOrder } from '../../admin/api/reservationMappers.js';
 import { canActorManageAdminUser } from '../../admin/presentation/roles.js';
-import { hasWaiterAttentionItems, getDiningItemStatusLabel } from '../../admin/presentation/diningOrders.js';
+import { isClosedDiningOrder, hasWaiterAttentionItems, getDiningItemStatusLabel } from '../../admin/presentation/diningOrders.js';
 import { remainingOfferSeconds, isValidOfferDuration, canCloseWaitlistEntry } from '../../admin/waitlist/waitlistPresentation.js';
 
 test('reservation boundary accepts old PascalCase tables without dropping false values', () => {
@@ -39,4 +39,15 @@ test('waitlist countdown uses server time and clamps expired offers', () => {
   assert.equal(isValidOfferDuration('7'), true);
   assert.equal(canCloseWaitlistEntry('offered'), true);
   assert.equal(canCloseWaitlistEntry('booked'), false);
+});
+
+
+test('price edits stop after payment even for legacy rows with a consumption marker', () => {
+  for (const status of ['Paid', 'Completed']) {
+    assert.equal(isClosedDiningOrder(normalizeDiningOrder({ status })), true);
+  }
+  assert.equal(isClosedDiningOrder(normalizeDiningOrder({ Status: 'Done' })), false);
+  assert.equal(isClosedDiningOrder(normalizeDiningOrder({
+    Status: 'Done', InventoryConsumedAtUtc: '2026-12-16T18:00:00Z',
+  })), true);
 });

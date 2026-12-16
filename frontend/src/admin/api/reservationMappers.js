@@ -55,6 +55,7 @@ export function normalizeDiningOrder(order) {
     assignedWaiterId: getValue(order, "assignedWaiterId"),
     assignedWaiterName: getValue(order, "assignedWaiterName") || "",
     claimedAtUtc: getValue(order, "claimedAtUtc"),
+    inventoryConsumedAtUtc: getValue(order, "inventoryConsumedAtUtc"),
     totalPrice: Number(getValue(order, "totalPrice") || 0),
     notes: getValue(order, "notes") || "",
     createdAtUtc: getValue(order, "createdAtUtc"),
