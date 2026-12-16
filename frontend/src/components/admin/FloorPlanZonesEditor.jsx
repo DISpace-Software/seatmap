@@ -1,10 +1,11 @@
+import { mapQuantity } from "../../i18n/adminText.js";
 import { useId, useState } from "react";
 import { getZoneName } from "../../domain/reservations/floorPlanNames.js";
 
 const copy = {
-  bg: { title: "Зали", intro: "Добавете зала, после подредете масите в нея. Промените се публикуват заедно с „Запази картата“.", name: "Име на залата", add: "Добави зала", active: "Активна зала", empty: "Все още няма зали.", limit: "Достигнат е лимитът от 50 зали.", selected: "Редактиране", seats: "места", tables: "маси", hint: "За временно затваряне използвайте сезонното затваряне на зони. Неактивните зали не приемат резервации." },
-  en: { title: "Halls", intro: "Add a hall, then arrange its tables. All changes are published together when you save the map.", name: "Hall name", add: "Add hall", active: "Active hall", empty: "No halls yet.", limit: "The limit of 50 halls has been reached.", selected: "Editing", seats: "seats", tables: "tables", hint: "For temporary closures, use seasonal area closure. Inactive halls do not accept reservations." },
-  ru: { title: "Залы", intro: "Добавьте зал, затем расставьте в нём столы. Все изменения публикуются вместе при сохранении карты.", name: "Название зала", add: "Добавить зал", active: "Активный зал", empty: "Залов пока нет.", limit: "Достигнут лимит в 50 залов.", selected: "Редактирование", seats: "мест", tables: "столов", hint: "Для временного закрытия используйте сезонное закрытие зон. Неактивные залы не принимают бронирования." },
+  bg: { title: "Зали", intro: "Добавете зала, после подредете масите в нея. Промените се публикуват заедно с „Запази картата“.", name: "Име на залата", add: "Добави зала", active: "Активна зала", empty: "Все още няма зали.", limit: "Достигнат е лимитът от 50 зали.", selected: "Редактиране", hint: "За временно затваряне използвайте сезонното затваряне на зони. Неактивните зали не приемат резервации." },
+  en: { title: "Halls", intro: "Add a hall, then arrange its tables. All changes are published together when you save the map.", name: "Hall name", add: "Add hall", active: "Active hall", empty: "No halls yet.", limit: "The limit of 50 halls has been reached.", selected: "Editing", hint: "For temporary closures, use seasonal area closure. Inactive halls do not accept reservations." },
+  ru: { title: "Залы", intro: "Добавьте зал, затем расставьте в нём столы. Все изменения публикуются вместе при сохранении карты.", name: "Название зала", add: "Добавить зал", active: "Активный зал", empty: "Залов пока нет.", limit: "Достигнут лимит в 50 залов.", selected: "Редактирование", hint: "Для временного закрытия используйте сезонное закрытие зон. Неактивные залы не принимают бронирования." },
 };
 
 export default function FloorPlanZonesEditor({ plan, language = "bg", selectedArea, onSelect, onChange }) {
@@ -39,7 +40,7 @@ export default function FloorPlanZonesEditor({ plan, language = "bg", selectedAr
         const tables = plan.tables.filter(table => table.area === zone.id && table.isActive);
         return <button type="button" key={zone.id} onClick={() => onSelect(zone.id)} aria-pressed={zone.id === selectedArea} className={`${zone.id === selectedArea ? "luxury-button" : "ghost-button"} min-h-[44px] max-w-full rounded-xl px-3 py-2 text-left text-sm`}>
           <span className="block break-words">{getZoneName(zone, language)}{!zone.isActive ? " · ○" : ""}</span>
-          <span className="text-xs opacity-65">{tables.length} {text.tables} · {zone.isActive ? tables.reduce((sum, table) => sum + table.seats, 0) : 0} {text.seats}</span>
+          <span className="text-xs opacity-65">{mapQuantity(language, "tables", tables.length)} · {mapQuantity(language, "seats", zone.isActive ? tables.reduce((sum, table) => sum + table.seats, 0) : 0)}</span>
         </button>;
       })}
       {!plan.zones.length && <p className="text-sm text-white/65">{text.empty}</p>}
