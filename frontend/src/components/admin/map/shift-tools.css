@@ -228,7 +228,8 @@
   background: linear-gradient(135deg,#235843,#14372e);
 }
 .shift-table-id { font-variant-numeric: tabular-nums; }
-.admin-map-table-node .shift-count { top: 0; transform: translate(35%, -35%) scale(var(--map-count-scale, 1)); }
+.shift-scene .shift-table-id[data-long] { font-size:14px; letter-spacing:-.03em; }
+.admin-map-table-node .shift-count { top: 0; transform: translate(35%, -54%) scale(var(--map-count-scale, 1)); }
 .cofein-map-table-button .shift-count {
   left: 10%; right:auto; top:9%;
   transform: translate(-25%,-20%) scale(min(1.35, var(--map-count-scale, 1)));
@@ -295,14 +296,22 @@
   --table-scale: max(1, calc(.58 * var(--map-count-scale)));
   scale: var(--table-scale);
   border-radius: 12px;
-  width: 46px; height: 45px; font-size: 18px;
+  width: 46px; height: 41px; font-size: 16px; padding-inline:0;
 }
 [data-compact-tables] .shift-scene .admin-map-table-node .shift-count {
-  transform: translate(39%, -52%) scale(calc(.78 * var(--map-count-scale) / var(--table-scale)));
+  transform: translate(-10%, -67%) scale(calc(.71 * var(--map-count-scale) / var(--table-scale)));
 }
 @media (max-width: 767px) {
   .shift-scene[data-layout="room"] .admin-map-table-node { width: 36px; height: 36px; font-size:13px; border-radius:11px; }
-  .shift-scene[data-layout="room"] .shift-count { font-size:11px; min-width:17px; height:17px; }
+  .shift-scene[data-layout="room"] .shift-count {
+    min-width:17px; height:17px; font-size:11px;
+    transform: translate(0, -68%);
+  }
+  .shift-scene[data-layout="room"] .admin-map-table-node[data-area="openTerrace"] {
+    width:clamp(24px, 8vw, 36px);
+    padding-inline:0;
+  }
+  .shift-scene[data-layout="room"] .shift-table-id[data-long] { font-size:11px; }
 }
 
 .shift-find-head input { min-height:46px; font-size:16px; }

@@ -1,4 +1,4 @@
-// SEATMAP_SCREENSHOTS=/tmp/density node tests/map-density.browser.mjs dist-admin
+// SEATMAP_SCREENSHOTS=/tmp/density node tests/map-density.browser.mjs dist-admin [casa-dense]
 // Every route, including the API, stays offline. Zoom uses the app's own controls.
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
@@ -12,25 +12,51 @@ const origin = 'http://127.0.0.1:39147';
 const screenshots = process.env.SEATMAP_SCREENSHOTS;
 const savedTables = Object.entries({ indoor: defaultIndoorTables, garden: defaultGardenTables, openTerrace: defaultOpenTerraceTables })
   .flatMap(([area, tables]) => tables.map(t => ({...t, area, isActive: true})));
+// Only public table IDs and coordinates. Keep the Cyrillic а in 29а and Latin a in 24a.
+const denseTables = Object.entries({
+  indoor: [
+    ['1',83,12], ['2',83,22], ['3',83,32], ['4',83,42], ['5',53.6,15.9], ['6',53.5,26.7],
+    ['7',53,45.1], ['8',16.2,11], ['9',16.4,20.8], ['10',16.8,30], ['11',16.9,39.4],
+    ['20',82,60], ['21',82,70], ['22',82,80], ['23',82,90], ['24',57.8,60.1],
+    ['25',57.7,81.5], ['26',57.8,90.7], ['27',30.6,89.9], ['28',16,90], ['29',16,80],
+    ['29а',29.8,79.8], ['24a',57.9,69.2],
+  ],
+  garden: [
+    ['42',17,22], ['43',17,42], ['44',17,62], ['45',17,82], ['38',38,24], ['39',38,44],
+    ['40',38,64], ['41',38,84], ['34',59,24], ['35',59,44], ['36',59,64], ['37',59,84],
+    ['30',78,22], ['31',78,42], ['32',78,62], ['33',78,82], ['30aa',67.7,9.8], ['34aa',44.9,9.8],
+  ],
+  openTerrace: [
+    ['50',87.1,23], ['51',72.7,23.1], ['52',87.4,46.1], ['53',72.8,45.7], ['60',39.1,22.6],
+    ['61',29.1,22.6], ['62',19.3,22.9], ['63',9.6,23.2], ['64',9.6,46.2], ['65',19.6,46.1],
+  ],
+}).flatMap(([area, coords]) => coords.map(([id,x,y]) => ({id, x, y, area, seats: 4, isActive: true})));
+const denseGroups = [['5','6'], ['20','21','22','23'], ['24','24a'], ['29','29а']];
+const casa = getAdminSessionPlan({loaded: true, savedTables}, {isCasa: true});
 const plans = {
-  'casa-di-fratelli': getAdminSessionPlan({loaded: true, savedTables}, {isCasa: true}),
+  'casa-di-fratelli': casa,
+  'casa-dense': {...casa, tables: denseTables, combinations: denseGroups},
   cofein: JSON.parse(readFileSync(new URL('../../docs/cofein-floor-plan.initial.json', import.meta.url))),
 };
 
 function fullShift(plan) {
   const names = ['Александра-Мария Стоянова-Димитрова', 'Иво Колев', 'Елена Петрова', 'María de los Ángeles Fernández'];
   const rows = [];
-  function visit(table, tableIds, isArrived) {
+  function visit(table, tableIds, isArrived, reservedTime = isArrived ? '17:00' : '20:30') {
     const id = rows.length + 1;
     const guestCount = plan.tables.filter(t => tableIds.includes(t.id)).reduce((n, t) => n + t.seats, 0);
     rows.push({id, tableIds, guestCount, guestName: names[id % names.length] + ' ' + id, area: table.area, isArrived,
-      reservedDate: '2026-12-16', reservedTime: isArrived ? '17:00' : '20:30', status: 'Approved',
+      reservedDate: '2026-12-16', reservedTime, status: 'Approved',
       createdByAdmin: false, bookingOrigin: 'guest'});
   }
   for (const [index, t] of plan.tables.entries()) {
-    const group = indoorGroups.find(ids => ids.includes(t.id)) || [t.id];
+    const groups = plan === plans['casa-dense'] ? denseGroups : indoorGroups;
+    const group = groups.find(ids => ids.includes(t.id)) || [t.id];
     if (t.id === group[0]) visit(t, group, true);
-    if (index % 2 === 0) visit(t, [t.id], false);
+    if (['24a','30aa'].includes(t.id)) {
+      // Exercise two-digit counters next to both three- and four-character IDs.
+      for (let n = 0; n < 9; n++) visit(t, [t.id], false, (20 + Math.floor(n / 4)) + ':' + ['00','15','30','45'][n % 4]);
+    } else if (index % 2 === 0) visit(t, [t.id], false);
   }
   return rows;
 }
@@ -95,7 +121,9 @@ function measure(surface, {rows, expectedIds, fixed}) {
   const painted = (box, x, y) => {
     if (box.kind === 'count') {
       const {left, top, width, height} = box.full;
-      return Math.hypot(x-left-width/2, y-top-height/2) < height/2;
+      const radius = Math.min(width, height) / 2;
+      const dx = Math.max(0, Math.abs(x-left-width/2) - width/2 + radius);
+      return Math.hypot(dx, y-top-height/2) < radius;
     }
     if (!box.shape) return true;
     const point = new DOMPoint(x, y).matrixTransform(box.shape.getScreenCTM().inverse());
@@ -162,21 +190,26 @@ function measure(surface, {rows, expectedIds, fixed}) {
   return {scale, tableIds, guests: visible('guest'), issues};
 }
 
+const fixtures = process.argv[3] ? [process.argv[3]] : Object.keys(plans);
+assert.ok(fixtures.every(key => Object.hasOwn(plans, key)), 'Unknown map fixture');
 const browser = await chromium.launch({executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
-async function check(width, height, tenant, mode) {
+async function check(width, height, fixture, mode) {
   const page = await browser.newPage({viewport: {width, height}, isMobile: width < 1280, hasTouch: width < 1280,
     serviceWorkers: 'block', locale: 'bg-BG', timezoneId: 'Europe/Sofia', reducedMotion: 'reduce'});
-  const label = [tenant, mode, width].join('-');
-  const plan = plans[tenant], rows = fullShift(plan), errors = [];
+  const label = [fixture, mode, width].join('-');
+  const dense = fixture === 'casa-dense';
+  const tenant = dense ? 'casa-di-fratelli' : fixture;
+  const plan = plans[fixture], rows = fullShift(plan), errors = [];
   const fixed = tenant !== 'cofein' && mode === 'section';
   const tabletPlan = tenant === 'casa-di-fratelli' && mode === 'scroll' && [820,1180].includes(width);
-  const expectedIds = mode === 'scroll' ? plan.tables.map(t => t.id)
-    : fixed ? defaultIndoorTables.map(t => t.id) : ['T19','T20','T21','T22'];
+  const roomIds = area => plan.tables.filter(t => t.area === area).map(t => t.id);
   const surface = page.locator(fixed ? '.admin-reservation-map-surface' : '.admin-unified-map-viewport');
   const capture = async view => {
     if (screenshots) await page.screenshot({path: path.join(screenshots, label+'-'+view+'.png'), animations: 'disabled'});
   };
-  const inspect = async view => {
+  const inspect = async (view, area = 'indoor') => {
+    const expectedIds = mode === 'scroll' ? plan.tables.map(t => t.id)
+      : fixed ? roomIds(area) : ['T19','T20','T21','T22'];
     await page.evaluate(async () => {
       await document.fonts.ready;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -184,9 +217,11 @@ async function check(width, height, tenant, mode) {
     await capture(view);
     const {scale, tableIds, guests, issues} = await surface.evaluate(measure, {rows, expectedIds, fixed});
     if ((fixed || view === 'zoom') && !guests) issues.push('No guest labels visible');
-    if (fixed && [820,1024,1180].includes(width) && guests !== 16) issues.push('An indoor party is missing');
+    if (fixed && area === 'indoor' && [820,1024,1180].includes(width) && guests !== (dense ? 17 : 16)) {
+      issues.push('An indoor party is missing');
+    }
     if (tenant === 'cofein' && mode === 'section' && view === 'initial' && guests !== 4) issues.push('Missing guests beside booths');
-    if (tabletPlan && view === 'initial' && defaultIndoorTables.some(t => !tableIds.includes(t.id))) {
+    if (tabletPlan && view === 'initial' && roomIds('indoor').some(id => !tableIds.includes(id))) {
       issues.push('The active hall should be visible on entry');
     }
     if (view === 'full' && tableIds.length !== expectedIds.length) issues.push('Fit should show all tables');
@@ -203,6 +238,15 @@ async function check(width, height, tenant, mode) {
     await surface.locator('.shift-count').first().waitFor();
     if (fixed) await surface.scrollIntoViewIfNeeded();
     const initial = await inspect('initial');
+    if (fixed && dense && [390,820,1024].includes(width)) {
+      const tabs = page.locator('.shift-room-tabs');
+      for (const [area, name] of [['garden', /^Покрита тераса/], ['openTerrace', /^Открита тераса/], ['indoor', /^Зала/]]) {
+        await tabs.getByRole('button', {name}).click();
+        await surface.locator('[data-table-code="'+roomIds(area)[0]+'"] .shift-count').waitFor();
+        await surface.scrollIntoViewIfNeeded();
+        if (area !== 'indoor') await inspect(area, area);
+      }
+    }
     if (!fixed) {
       const zoom = page.getByRole('button', {name: 'Увеличи', exact: true});
       for (let i=0; i<3; i++) await zoom.click();
@@ -254,6 +298,6 @@ async function check(width, height, tenant, mode) {
 
 try {
   for (const [width, height] of [[820,1180],[1180,820],[1024,1220],[390,844],[1440,960]]) {
-    for (const tenant of Object.keys(plans)) await Promise.all(['section','scroll'].map(mode => check(width, height, tenant, mode)));
+    for (const fixture of fixtures) await Promise.all(['section','scroll'].map(mode => check(width, height, fixture, mode)));
   }
 } finally { await browser.close(); }
