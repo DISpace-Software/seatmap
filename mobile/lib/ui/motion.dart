@@ -47,8 +47,16 @@ class SeatMapPageTransitions extends PageTransitionsBuilder {
     Widget child,
   ) {
     if (reduceSeatMapMotion(context)) return child;
-    return FadeTransition(
-      opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+    // Fade through the app surface before bringing in the new text. The
+    // restaurant photo travels independently above both routes.
+    final content = FadeTransition(
+      opacity: animation.drive(
+        CurveTween(
+          curve: route.opaque
+              ? const Interval(.27, 1, curve: Curves.easeOutCubic)
+              : Curves.easeOut,
+        ),
+      ),
       child: SlideTransition(
         position: animation.drive(
           Tween(
@@ -58,6 +66,19 @@ class SeatMapPageTransitions extends PageTransitionsBuilder {
         ),
         child: child,
       ),
+    );
+    if (!route.opaque) return content;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        FadeTransition(
+          opacity: animation.drive(
+            CurveTween(curve: const Interval(0, .27, curve: Curves.easeOut)),
+          ),
+          child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor),
+        ),
+        content,
+      ],
     );
   }
 }

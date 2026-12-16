@@ -7,6 +7,7 @@ import '../../domain/models.dart';
 import '../../l10n/language.dart';
 import '../theme.dart';
 import '../motion.dart';
+import '../widgets/selection_motion.dart';
 import 'cofein_painters.dart';
 
 /// Cofein's architectural scene uses the same API coordinates as the website.
@@ -411,6 +412,7 @@ class _CofeinSeatMapState extends State<CofeinSeatMap>
     final height = math.max(placement.size.height, 44 / scale);
     final selected = widget.selected.contains(table.id);
     return Positioned(
+      key: ValueKey(table.id),
       left: placement.center.dx - width / 2,
       top: placement.center.dy - height / 2,
       width: width,
@@ -430,8 +432,11 @@ class _CofeinSeatMapState extends State<CofeinSeatMap>
           child: Center(
             child: SizedBox.fromSize(
               size: placement.size,
-              child: CustomPaint(
-                painter: _furniture(table, placement, selected),
+              child: SelectionPulse(
+                active: selected,
+                child: CustomPaint(
+                  painter: _furniture(table, placement, selected),
+                ),
               ),
             ),
           ),

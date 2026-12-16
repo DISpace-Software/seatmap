@@ -11,6 +11,7 @@ import '../../data/seatmap_repository.dart';
 import '../../state/app_controller.dart';
 import '../components.dart';
 import '../theme.dart';
+import '../widgets/selection_motion.dart';
 import '../maps/cofein_seat_map.dart';
 import 'discovery_screens.dart';
 import 'support_screens.dart';
@@ -525,37 +526,40 @@ class _SeatMapScreenState extends State<SeatMapScreen>
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        selectionText,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                  child: SelectionSummary(
+                    selection: selected,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          selectionText,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 5),
-                      Text(
-                        selection.length == 1 &&
-                                selection.first.description.isNotEmpty
-                            ? selection.first.description
-                            : selection.isEmpty
-                            ? context.l10n.msgTapAnAvailableTableOnTheMap
-                            : context.l10n.msgPSeatsP(
-                                (selection.fold(
-                                  0,
-                                  (sum, table) => sum + table.capacity,
-                                )).toString(),
-                                (guestLabel(widget.controller.guestCount))
-                                    .toString(),
-                              ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: SeatMapColors.muted,
+                        SizedBox(height: 5),
+                        Text(
+                          selection.length == 1 &&
+                                  selection.first.description.isNotEmpty
+                              ? selection.first.description
+                              : selection.isEmpty
+                              ? context.l10n.msgTapAnAvailableTableOnTheMap
+                              : context.l10n.msgPSeatsP(
+                                  (selection.fold(
+                                    0,
+                                    (sum, table) => sum + table.capacity,
+                                  )).toString(),
+                                  (guestLabel(widget.controller.guestCount))
+                                      .toString(),
+                                ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: SeatMapColors.muted,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 ChoicePill(
@@ -776,6 +780,7 @@ class _FloorCanvas extends StatelessWidget {
               ),
               for (final table in tables)
                 Positioned(
+                  key: ValueKey(table.id),
                   left:
                       (21 + innerWidth * table.x / 100 - (table.wide ? 30 : 22))
                           .clamp(0, width - 60),
@@ -812,23 +817,26 @@ class _FloorCanvas extends StatelessWidget {
                         child: SizedBox(
                           width: table.wide ? 60 : 44,
                           height: 52,
-                          child: CustomPaint(
-                            painter: _TablePainter(
-                              selected: selected.contains(table.id),
-                              occupied: table.occupied,
-                              wide: table.wide,
-                            ),
-                            child: Center(
-                              child: Text(
-                                '${table.capacity}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected.contains(table.id)
-                                      ? SeatMapColors.background
-                                      : table.occupied
-                                      ? SeatMapColors.muted
-                                      : SeatMapColors.text,
+                          child: SelectionPulse(
+                            active: selected.contains(table.id),
+                            child: CustomPaint(
+                              painter: _TablePainter(
+                                selected: selected.contains(table.id),
+                                occupied: table.occupied,
+                                wide: table.wide,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '${table.capacity}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: selected.contains(table.id)
+                                        ? SeatMapColors.background
+                                        : table.occupied
+                                        ? SeatMapColors.muted
+                                        : SeatMapColors.text,
+                                  ),
                                 ),
                               ),
                             ),

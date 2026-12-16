@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import '../motion.dart';
+import '../widgets/restaurant_cover.dart';
+import '../widgets/selection_motion.dart';
+import '../widgets/visit_times.dart';
 import '../restaurant_contact.dart';
 import '../../l10n/language.dart';
 
@@ -100,20 +103,28 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         child: IndexedStack(
           index: tab,
           children: [
-            DiscoveryScreen(
-              controller: widget.controller,
-              onOpen: openRestaurant,
-              onSearch: () => setState(() {
-                favoritesOnly = false;
-                tab = 1;
-              }),
+            // The indexed stack keeps both lists mounted. Only the visible
+            // list may provide a photo for a shared-element transition.
+            HeroMode(
+              enabled: tab == 0,
+              child: DiscoveryScreen(
+                controller: widget.controller,
+                onOpen: openRestaurant,
+                onSearch: () => setState(() {
+                  favoritesOnly = false;
+                  tab = 1;
+                }),
+              ),
             ),
-            SearchScreen(
-              controller: widget.controller,
-              onOpen: openRestaurant,
-              favoritesOnly: favoritesOnly,
-              onFavoritesChange: (value) =>
-                  setState(() => favoritesOnly = value),
+            HeroMode(
+              enabled: tab == 1,
+              child: SearchScreen(
+                controller: widget.controller,
+                onOpen: openRestaurant,
+                favoritesOnly: favoritesOnly,
+                onFavoritesChange: (value) =>
+                    setState(() => favoritesOnly = value),
+              ),
             ),
             BookingsScreen(
               controller: widget.controller,
@@ -618,7 +629,7 @@ class RestaurantCard extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                RestaurantPhoto(restaurant.imageAsset),
+                RestaurantCover(restaurant),
                 if (restaurant.badge != null)
                   Positioned(
                     top: 13,
@@ -758,7 +769,7 @@ class CompactRestaurantCard extends StatelessWidget {
               child: SizedBox(
                 width: 89,
                 height: 89,
-                child: RestaurantPhoto(restaurant.imageAsset),
+                child: RestaurantCover(restaurant, compact: true),
               ),
             ),
             SizedBox(width: 13),
@@ -860,6 +871,7 @@ class FavoriteButton extends StatelessWidget {
       final saved = controller.favorites.contains(restaurant.id);
       return CircleButton(
         icon: saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        pulse: saved,
         tooltip: saved
             ? context.l10n.msgRemoveFromFavourites
             : context.l10n.msgAddToFavourites,
@@ -876,11 +888,13 @@ class CircleButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.tooltip,
+    this.pulse = false,
     this.color = SeatMapColors.text,
   });
   final IconData icon;
   final VoidCallback onTap;
   final String? tooltip;
+  final bool pulse;
   final Color color;
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -894,7 +908,10 @@ class CircleButton extends StatelessWidget {
         side: BorderSide(color: SeatMapColors.line),
         padding: EdgeInsets.zero,
       ),
-      icon: Icon(icon, size: 23, color: color),
+      icon: SelectionPulse(
+        active: pulse,
+        child: Icon(icon, size: 23, color: color),
+      ),
     ),
   );
 }
@@ -1276,21 +1293,7 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  RestaurantPhoto(restaurant.imageAsset),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0x33000000),
-                          Colors.transparent,
-                          SeatMapColors.background,
-                        ],
-                        stops: [0, .65, 1],
-                      ),
-                    ),
-                  ),
+                  RestaurantCover(restaurant, detail: true),
                   Positioned(
                     top: topInset(context) + 11,
                     left: 24,
@@ -1454,24 +1457,11 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                     ),
                     SizedBox(height: 8),
                     if (availableTimes.isNotEmpty)
-                      SizedBox(
-                        height: 38,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: availableTimes.length,
-                          separatorBuilder: (_, _) => SizedBox(width: 9),
-                          itemBuilder: (_, index) => ChoicePill(
-                            availableTimes[index],
-                            selected:
-                                availableTimes[index] ==
-                                widget.controller.selectedTime,
-                            onTap: () => widget.controller.setSearch(
-                              time: availableTimes[index],
-                            ),
-                            height: 37,
-                            padding: 21,
-                          ),
-                        ),
+                      VisitTimes(
+                        times: availableTimes,
+                        selected: widget.controller.selectedTime,
+                        onSelected: (time) =>
+                            widget.controller.setSearch(time: time),
                       ),
                   ],
                   SizedBox(height: 23),
