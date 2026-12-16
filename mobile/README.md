@@ -137,6 +137,8 @@ test/            API adapter, persistence and complete UI-flow tests
 
 ## Verification
 
+[Quality audit and regression guide — 28 November 2026](docs/QUALITY_AUDIT_2026-11-28.md).
+
 ```sh
 flutter analyze
 flutter test
@@ -172,5 +174,6 @@ Visual previews: [Discovery](docs/screenshots/01-discovery.png) · [Restaurant](
 Optional live **read-only** integration check (never creates reservations):
 
 ```sh
-dart run tool/check_live_readonly.dart https://casa-di-fratelli-api.onrender.com
+flutter test tool/live_readonly_test.dart \
+  --dart-define=LIVE_API_URL=https://casa-di-fratelli-api.onrender.com
 ```

@@ -28,7 +28,8 @@ void main() {
     await tester.tap(find.text('Выбрать столик'));
     await tester.pumpAndSettle();
     expect(find.text('Выберите столик'), findsOneWidget);
-    expect(find.text('Стол 08'), findsOneWidget);
+    expect(find.text('2 мест · Выбран'), findsOneWidget);
+    expect(find.textContaining('Стол 08'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Продолжить'));
     await tester.pumpAndSettle();
@@ -44,6 +45,9 @@ void main() {
     await tester.tap(find.text('Создать тестовую бронь'));
     await tester.pumpAndSettle();
     expect(controller.bookings, hasLength(1));
+    // Customer labels hide numbering, but booking identity must survive.
+    expect(controller.bookings.single.tableIds, ['08']);
+    expect(controller.bookings.single.tableLabel, '08');
     expect(find.text('Ваш тестовый\nстолик забронирован'), findsOneWidget);
     expect(find.byType(AlertDialog), findsOneWidget);
     await tester.tap(find.text('Позже'));

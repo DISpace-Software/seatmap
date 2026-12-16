@@ -419,8 +419,7 @@ class _CofeinSeatMapState extends State<CofeinSeatMap>
         button: true,
         enabled: true,
         selected: selected,
-        label: context.l10n.msgTablePPSeatsP(
-          table.label,
+        label: context.l10n.msgPSeatsP(
           '${table.capacity}',
           selected ? context.l10n.msgSelected : context.l10n.msgAvailable,
         ),
@@ -453,7 +452,8 @@ CofeinTablePainter _furniture(
   rotation: p.rotationDegrees,
   compact: p.compact,
   openEnd: p.openEnd,
-  label: table.label,
+  // Operational table numbers stay in admin; guests choose by position.
+  label: '',
   seats: table.capacity,
   selected: selected,
 );

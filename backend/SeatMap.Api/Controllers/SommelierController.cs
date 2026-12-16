@@ -37,12 +37,19 @@ public sealed class SommelierController(AppDbContext db, IServiceProvider servic
             .Where(x => x.Match != null).OrderByDescending(x => x.Match!.Value.Score).ThenBy(x => x.Offer.Item.Price).ThenBy(x => x.Offer.Item.Id)
             .DistinctBy(x => x.Wine.Id).Take(3).Select(x => new {
                 menuItemId = x.Offer.Item.Id,
-                name = request.Language == "ru" ? x.Offer.Item.NameRu : request.Language == "en" ? x.Offer.Item.NameEn : x.Offer.Item.NameBg,
+                name = MenuName(x.Offer.Item, request.Language),
                 wineName = x.Wine.Name, priceMinor = (long)decimal.Round(x.Offer.Item.Price * 100), currency = "EUR",
                 volume = x.Offer.Item.Weight, serving = x.Offer.Profile.Serving, style = x.Wine.Style,
                 image = x.Offer.Item.ImageUrl, reasons = x.Match!.Value.Reasons
             }).ToArray();
         return Ok(new { status = ranked.Length == 0 ? "no_match" : "ok", recommendations = ranked });
+    }
+
+    private static string MenuName(SeatMap.Api.Models.MenuItem item, string language)
+    {
+        var translated = language == "ru" ? item.NameRu : language == "en" ? item.NameEn : item.NameBg;
+        // A missing optional translation must not produce a nameless selectable wine in mobile.
+        return string.IsNullOrWhiteSpace(translated) ? item.NameBg : translated;
     }
 
     private async Task<IActionResult> MenuFallback(SommelierRequest request)
@@ -54,7 +61,7 @@ public sealed class SommelierController(AppDbContext db, IServiceProvider servic
             (!profiles.TryGetValue(x.Id, out var p) || p.Kind != "wine" || p.Available)).ToArray();
         var options = wineItems.Where(x => request.MaxPriceMinor == null || decimal.Round(x.Price * 100) <= request.MaxPriceMinor)
             .OrderBy(x => x.Price).ThenBy(x => x.Id).Take(6).Select(x => new {
-                menuItemId = x.Id, name = request.Language == "ru" ? x.NameRu : request.Language == "en" ? x.NameEn : x.NameBg,
+                menuItemId = x.Id, name = MenuName(x, request.Language),
                 wineName = x.NameBg, volume = x.Weight, priceMinor = (long)decimal.Round(x.Price * 100), currency = "EUR", reasons = Array.Empty<string>()
             }).ToArray();
         // Generic menu positions are displayed as consultation options, never claimed as pairings.

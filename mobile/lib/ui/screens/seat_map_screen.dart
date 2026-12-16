@@ -173,9 +173,14 @@ class _SeatMapScreenState extends State<SeatMapScreen>
         ) &&
         error == null &&
         !loading;
+    // IDs remain in selection/API requests; customer summaries expose capacity
+    // rather than the restaurant's operational table numbering.
     final selectionText = selection.isEmpty
         ? context.l10n.msgChooseYourTable
-        : '${selection.length == 1 ? context.l10n.msgTable : context.l10n.msgTables} ${selection.map((table) => table.label).join(' + ')}';
+        : context.l10n.msgPSeatsP(
+            '${selection.fold<int>(0, (sum, table) => sum + table.capacity)}',
+            context.l10n.msgSelected,
+          );
     return Scaffold(
       body: Padding(
         padding: EdgeInsets.only(top: topInset(context)),
@@ -769,11 +774,11 @@ class _FloorCanvas extends StatelessWidget {
                     height - 60,
                   ),
                   child: Semantics(
+                    key: ValueKey('seat-table-${table.id}'),
                     button: true,
                     selected: selected.contains(table.id),
                     enabled: !table.occupied,
-                    label: context.l10n.msgTablePPSeatsP(
-                      (table.label).toString(),
+                    label: context.l10n.msgPSeatsP(
                       (table.capacity).toString(),
                       (table.occupied
                               ? context.l10n.msgOccupied259
@@ -783,11 +788,13 @@ class _FloorCanvas extends StatelessWidget {
                           .toString(),
                     ),
                     child: Tooltip(
-                      message: context.l10n.msgTablePPSeatsP262(
-                        (table.label).toString(),
+                      message: context.l10n.msgPSeatsP(
                         (table.capacity).toString(),
-                        (table.occupied ? context.l10n.msgOccupied263 : '')
-                            .toString(),
+                        table.occupied
+                            ? context.l10n.msgOccupied259
+                            : selected.contains(table.id)
+                            ? context.l10n.msgSelected260
+                            : context.l10n.msgAvailable261,
                       ),
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -803,7 +810,7 @@ class _FloorCanvas extends StatelessWidget {
                             ),
                             child: Center(
                               child: Text(
-                                table.label,
+                                '${table.capacity}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,

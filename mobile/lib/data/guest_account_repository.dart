@@ -62,9 +62,11 @@ class GuestAccountRepository {
     required this.baseUrl,
     http.Client? client,
     GuestSessionStore? store,
+    this.requestTimeout = const Duration(seconds: 20),
   }) : _client = client ?? http.Client(),
        _store = store ?? SecureGuestSessionStore(baseUrl);
   final String baseUrl;
+  final Duration requestTimeout;
   final http.Client _client;
   final GuestSessionStore _store;
   String? _token;
@@ -102,8 +104,12 @@ class GuestAccountRepository {
     if (body != null) request.body = jsonEncode(body);
     http.Response response;
     try {
-      response = await http.Response.fromStream(await _client.send(request))
-          .timeout(Duration(seconds: 20));
+      // Bound both connecting/waiting for headers and reading the response body.
+      // Timing only fromStream leaves login spinning forever if send never ends.
+      response = await _client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(requestTimeout);
     } on Exception {
       throw GuestAccountException(
         appStrings.msgCouldNotReachTheServerCheckYourConnection,
@@ -146,6 +152,14 @@ class GuestAccountRepository {
         fields: fields,
       );
     }
+    // Gate successful payloads here so an HTML proxy response or JSON array
+    // becomes a recoverable account error, not an unchecked cast in the UI.
+    // Empty responses remain valid for logout/password/delete operations.
+    if (response.body.isNotEmpty && json is! Map<String, dynamic>) {
+      throw GuestAccountException(
+        appStrings.msgTheServerReturnedIncompleteAccountDetails,
+      );
+    }
     return json;
   }
 
@@ -171,17 +185,40 @@ class GuestAccountRepository {
     _ => null,
   };
 
+  Map<String, dynamic> _requiredObject(dynamic value) {
+    if (value is! Map<String, dynamic>) {
+      throw GuestAccountException(
+        appStrings.msgTheServerReturnedIncompleteAccountDetails,
+      );
+    }
+    return value;
+  }
+
+  GuestProfile _profile(dynamic value) {
+    try {
+      return GuestProfile.fromJson(_requiredObject(value));
+    } on TypeError {
+      throw GuestAccountException(
+        appStrings.msgTheServerReturnedIncompleteAccountDetails,
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> waitlistInbox() async =>
-      Map<String, dynamic>.from(await _request('waitlist') as Map);
+      _requiredObject(await _request('waitlist'));
 
   Future<Map<String, dynamic>> waitlist(
     String restaurantId, {
     String path = '',
     String method = 'GET',
     Map<String, dynamic>? body,
-  }) async => Map<String, dynamic>.from(
-    await _request(path, restaurantId: restaurantId, method: method, body: body)
-        as Map,
+  }) async => _requiredObject(
+    await _request(
+      path,
+      restaurantId: restaurantId,
+      method: method,
+      body: body,
+    ),
   );
 
   Future<GuestProfile?> restore() async {
@@ -190,9 +227,7 @@ class GuestAccountRepository {
     return fetchProfile();
   }
 
-  Future<GuestProfile> fetchProfile() async => GuestProfile.fromJson(
-    Map<String, dynamic>.from(await _request('me') as Map),
-  );
+  Future<GuestProfile> fetchProfile() async => _profile(await _request('me'));
   Future<GuestProfile> login(String email, String password) async =>
       _authenticate('login', {'email': email.trim(), 'password': password});
   Future<Map<String, dynamic>> register(
@@ -200,7 +235,7 @@ class GuestAccountRepository {
     String password,
     String confirmation, {
     required bool privacyConsent,
-  }) async => Map<String, dynamic>.from(
+  }) async => _requiredObject(
     await _request(
       'register',
       method: 'POST',
@@ -211,19 +246,19 @@ class GuestAccountRepository {
         'confirmPassword': confirmation,
         'privacyConsent': privacyConsent,
       },
-    ) as Map,
+    ),
   );
 
   Future<Map<String, dynamic>> sendEmailCode(
     String email, {
     bool reset = false,
-  }) async => Map<String, dynamic>.from(
+  }) async => _requiredObject(
     await _request(
       reset ? 'password/forgot' : 'email/code',
       method: 'POST',
       authenticated: false,
       body: {'email': email.trim()},
-    ) as Map,
+    ),
   );
 
   Future<GuestProfile> verifyEmail(String challengeId, String code) =>
@@ -253,33 +288,33 @@ class GuestAccountRepository {
     String path,
     Map<String, dynamic> body,
   ) async {
-    final result = Map<String, dynamic>.from(
-      await _request(path, method: 'POST', body: body, authenticated: false)
-          as Map,
+    final result = _requiredObject(
+      await _request(path, method: 'POST', body: body, authenticated: false),
     );
-    final token = result['token'] as String?;
-    if (token == null || token.length < 32 || result['profile'] is! Map) {
+    final token = result['token'];
+    if (token is! String || token.length < 32 || result['profile'] is! Map) {
       throw GuestAccountException(
         appStrings.msgTheServerReturnedIncompleteAccountDetails,
       );
     }
+    // Validate the profile before persisting credentials: a broken payload must
+    // not leave a durable session behind when the UI reports login failed.
+    final profile = _profile(result['profile']);
     await _store.write(token);
     _token = token;
-    return GuestProfile.fromJson(
-      Map<String, dynamic>.from(result['profile'] as Map),
-    );
+    return profile;
   }
 
   Future<GuestProfile> update(
     GuestProfile profile, {
     String? currentPassword,
-  }) async => GuestProfile.fromJson(
-    Map<String, dynamic>.from(
+  }) async => _profile(
+    _requiredObject(
       await _request(
         'me',
         method: 'PUT',
         body: {...profile.toJson(), 'currentPassword': ?currentPassword},
-      ) as Map,
+      ),
     ),
   );
   Future<void> changePassword(

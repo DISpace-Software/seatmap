@@ -387,7 +387,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                 ),
                 SizedBox(height: 8),
                 Text(
-                  '${widget.booking.date.day}.${widget.booking.date.month} · ${widget.booking.time} · ${context.l10n.msgTable} ${widget.booking.tableLabel}',
+                  '${widget.booking.date.day}.${widget.booking.date.month} · ${widget.booking.time} · ${context.l10n.msgPGuests('${widget.booking.guests}')}',
                   style: TextStyle(color: SeatMapColors.muted),
                 ),
                 SizedBox(height: 12),
@@ -454,8 +454,21 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                                       final q = quantities[dish.id]! - 1;
                                       if (q == 0) {
                                         quantities.remove(dish.id);
+                                        dishNotes.remove(dish.id);
+                                        portionNotes.remove(dish.id);
                                       } else {
                                         quantities[dish.id] = q;
+                                        // Removing the last portion also removes its
+                                        // instructions. Re-adding must not revive an
+                                        // invisible customization from a deleted meal.
+                                        final portions = portionNotes[dish.id];
+                                        if (portions != null &&
+                                            portions.length > q) {
+                                          portions.removeRange(
+                                            q,
+                                            portions.length,
+                                          );
+                                        }
                                       }
                                       _changed();
                                     }),

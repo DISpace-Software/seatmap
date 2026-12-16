@@ -483,7 +483,13 @@ class AppController extends ChangeNotifier {
       response: response,
       phone: ownerPhone,
     );
-    await bookingAccess.write(booking.id, booking.managementToken);
+    // Confirmation has already committed on the server. A Keychain failure must
+    // not hide the reservation or make the guest retry an accepted offer.
+    try {
+      await bookingAccess.write(booking.id, booking.managementToken);
+    } catch (_) {
+      bookingsError = appStrings.bookingAccessSaveFailed;
+    }
     if (!isLoggedIn || profile.id != owner) return;
     bookings.removeWhere((b) => b.id == booking.id);
     bookings.insert(0, booking);
@@ -533,15 +539,26 @@ class AppController extends ChangeNotifier {
   Future<void> cancelBooking(String bookingId) async {
     final index = bookings.indexWhere((booking) => booking.id == bookingId);
     if (index < 0) return;
+    final original = bookings[index];
     _bookingRevision++;
+
+    // New bookings can be inserted while the request is in flight. Resolve by
+    // stable ID on completion; an index captured before await may now be another
+    // guest reservation. Do not resurrect a record removed in the meantime.
+    void apply(Booking updated) {
+      final current = bookings.indexWhere((booking) => booking.id == bookingId);
+      if (current >= 0) bookings[current] = updated;
+    }
+
     try {
-      final updated = await repository.cancelBooking(bookings[index]);
-      bookings[index] = updated;
+      final updated = await repository.cancelBooking(original);
+      apply(updated);
       await _saveBookings();
     } catch (error) {
       try {
-        bookings[index] = await repository.refreshBooking(bookings[index]);
-        if (bookings[index].status == 'cancelled') {
+        final refreshed = await repository.refreshBooking(original);
+        apply(refreshed);
+        if (refreshed.status == 'cancelled') {
           await _saveBookings();
           return;
         }
@@ -549,7 +566,14 @@ class AppController extends ChangeNotifier {
         // Keep the last known status if the restaurant is unreachable.
       }
       if (error is SeatMapException && error.code == 'RESERVATION_NOT_FOUND') {
-        bookings[index] = bookings[index].copyWith(serverCanCancel: false);
+        final current = bookings.indexWhere(
+          (booking) => booking.id == bookingId,
+        );
+        if (current >= 0) {
+          bookings[current] = bookings[current].copyWith(
+            serverCanCancel: false,
+          );
+        }
       }
       rethrow;
     } finally {

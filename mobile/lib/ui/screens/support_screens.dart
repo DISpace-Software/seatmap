@@ -1060,11 +1060,10 @@ class _BookingsScreenState extends State<BookingsScreen> {
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(13),
-                                child: Image.asset(
+                                child: RestaurantPhoto(
                                   booking.restaurantImage,
                                   width: 70,
                                   height: 75,
-                                  fit: BoxFit.cover,
                                 ),
                               ),
                               SizedBox(width: 13),
@@ -1089,9 +1088,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
                                     ),
                                     SizedBox(height: 5),
                                     Text(
-                                      context.l10n.msgPGuestsTableP(
-                                        (booking.guests).toString(),
-                                        (booking.tableLabel).toString(),
+                                      context.l10n.msgPGuests(
+                                        booking.guests.toString(),
                                       ),
                                       style: TextStyle(
                                         fontSize: 12,
@@ -1408,14 +1406,6 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     icon: Icons.people_outline_rounded,
                     text: context.l10n.msgPGuests(
                       (widget.controller.guestCount).toString(),
-                    ),
-                  ),
-                  SizedBox(height: 13),
-                  _SummaryLine(
-                    icon: Icons.chair_alt_outlined,
-                    text: context.l10n.msgTableP(
-                      (widget.tables.map((table) => table.label).join(' + '))
-                          .toString(),
                     ),
                   ),
                 ],
@@ -1764,11 +1754,10 @@ class _BookingSuccessScreenState extends State<BookingSuccessScreen> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
+                        child: RestaurantPhoto(
                           booking.restaurantImage,
                           width: 58,
                           height: 58,
-                          fit: BoxFit.cover,
                         ),
                       ),
                       SizedBox(width: 13),
@@ -1792,10 +1781,7 @@ class _BookingSuccessScreenState extends State<BookingSuccessScreen> {
                   SizedBox(height: 17),
                   _SummaryLine(
                     icon: Icons.people_outline_rounded,
-                    text: context.l10n.msgPGuestsTableP(
-                      (booking.guests).toString(),
-                      (booking.tableLabel).toString(),
-                    ),
+                    text: context.l10n.msgPGuests(booking.guests.toString()),
                   ),
                   SizedBox(height: 17),
                   _SummaryLine(

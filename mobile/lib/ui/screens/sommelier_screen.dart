@@ -159,9 +159,13 @@ class _SommelierScreenState extends State<SommelierScreen> {
           ),
           const SizedBox(height: 18),
           ExpansionTile(
+            // The outlined field's floating label paints above its border.
+            // Keep it inside the expansion's animated clipping boundary.
+            childrenPadding: const EdgeInsets.only(top: 16, bottom: 8),
             title: Text(context.l10n.sommelierFilters),
             children: [
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: 'any',
                 decoration: InputDecoration(
                   labelText: context.l10n.sommelierServing,
@@ -169,15 +173,24 @@ class _SommelierScreenState extends State<SommelierScreen> {
                 items: [
                   DropdownMenuItem(
                     value: 'any',
-                    child: Text(context.l10n.sommelierAny),
+                    child: Text(
+                      context.l10n.sommelierAny,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: 'glass',
-                    child: Text(context.l10n.sommelierGlass),
+                    child: Text(
+                      context.l10n.sommelierGlass,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: 'bottle',
-                    child: Text(context.l10n.sommelierBottle),
+                    child: Text(
+                      context.l10n.sommelierBottle,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 onChanged: (value) => setState(() {
@@ -187,6 +200,7 @@ class _SommelierScreenState extends State<SommelierScreen> {
               ),
               const SizedBox(height: 18),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: 'any',
                 decoration: InputDecoration(
                   labelText: context.l10n.sommelierStyle,
@@ -200,7 +214,10 @@ class _SommelierScreenState extends State<SommelierScreen> {
                     ('sparkling', context.l10n.sommelierSparkling),
                     ('dessert', context.l10n.sommelierDessert),
                   ])
-                    DropdownMenuItem(value: pair.$1, child: Text(pair.$2)),
+                    DropdownMenuItem(
+                      value: pair.$1,
+                      child: Text(pair.$2, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (value) => setState(() {
                   style = value == 'any' ? null : value;
