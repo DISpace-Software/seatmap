@@ -118,6 +118,8 @@ FloorPlan get demoFloorPlan => FloorPlan(
 List<Restaurant> get demoRestaurants => [
   Restaurant(
     id: 'cosmos',
+    imageAsset: 'assets/images/cosmos.png',
+    availableTimes: ['19:00', '19:30', '20:15', '20:45'],
     area: appStrings.centreLabel,
     city: appStrings.msgSofia,
     name: 'Cosmos',
@@ -159,10 +161,10 @@ List<Restaurant> get demoRestaurants => [
   Restaurant(
     id: 'cofein',
     area: appStrings.centreLabel,
-    city: appStrings.msgSofia,
+    city: appStrings.msgPlovdiv,
     name: 'Cofein',
     cuisine: appStrings.msgCafAndBistro,
-    address: appStrings.msgSofiaCentre,
+    address: appStrings.msgPlovdiv,
     imageAsset: 'assets/images/cofein.webp',
     rating: 4.6,
     availableTimes: ['17:00', '18:00', '19:30'],

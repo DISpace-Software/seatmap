@@ -90,6 +90,31 @@ class AppLocalizationsRu extends AppLocalizations {
   String get msgPlovdiv25 => 'Пловдива';
 
   @override
+  String get cityUnspecified => 'Без города';
+
+  @override
+  String get noCityDirectory => 'Рестораны без указанного города';
+
+  @override
+  String get directoryHeading => 'Рестораны';
+
+  @override
+  String get checkTables => 'Проверить места';
+
+  @override
+  String get chooseVisitTime =>
+      'Выберите время визита. Свободные места проверим на карте.';
+
+  @override
+  String get noVisitTimes =>
+      'На эту дату нет времени для онлайн-брони. Выберите другой день.';
+
+  @override
+  String directorySnapshot(String savedAt) {
+    return 'Не удалось обновить список. Показаны данные от $savedAt.';
+  }
+
+  @override
   String get msgAllPlaces => 'Все места';
 
   @override

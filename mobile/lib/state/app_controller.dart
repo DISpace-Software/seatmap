@@ -8,6 +8,7 @@ import '../data/booking_access_store.dart';
 import '../data/booking_response_mapper.dart';
 import '../data/guest_account_repository.dart';
 import '../data/seatmap_repository.dart';
+import '../data/restaurant_directory.dart';
 import '../data/waitlist_inbox_snapshot.dart';
 import '../domain/models.dart';
 import '../l10n/language.dart';
@@ -40,12 +41,14 @@ class AppController extends ChangeNotifier {
   String get appLanguageCode => _languageCode;
   String? get languageOverride => _savedLanguage;
   Locale get locale => Locale(_languageCode);
-  String get selectedCityLabel => switch (canonicalCity(selectedCity)) {
+  String get selectedCityLabel => cityLabel(selectedCity);
+  String cityLabel(String id) => switch (canonicalCity(id)) {
     'sofia' => appStrings.msgSofia,
     'plovdiv' => appStrings.msgPlovdiv,
     'varna' => appStrings.msgVarna,
     'burgas' => appStrings.msgBurgas,
-    _ => selectedCity,
+    '' => appStrings.cityUnspecified,
+    _ => id,
   };
   Future<void> setAppLanguage(String? value) async {
     _savedLanguage = value;
@@ -90,24 +93,26 @@ class AppController extends ChangeNotifier {
   bool loading = true;
   String? error;
   bool get demoMode => repository.demoMode;
-  String selectedCity = appStrings.msgSofia;
+  String? _city;
+  String get selectedCity => _city ?? (demoMode ? 'sofia' : '');
+  List<String> get cityIds => restaurants
+      .map((restaurant) => canonicalCity(restaurant.city))
+      .toSet()
+      .toList();
   List<Restaurant> get visibleRestaurants => restaurants
-      .where(
-        (restaurant) =>
-            restaurant.city.isEmpty ||
-            canonicalCity(restaurant.city) == canonicalCity(selectedCity),
-      )
+      .where((restaurant) => canonicalCity(restaurant.city) == selectedCity)
       .toList();
   DateTime selectedDate = _initialDate();
   static DateTime _initialDate() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     return now.hour * 60 + now.minute >= 19 * 60 + 30
-        ? today.add(Duration(days: 1))
+        ? DateTime(now.year, now.month, now.day + 1)
         : today;
   }
 
   String get availabilityHeading {
+    if (!demoMode) return appStrings.directoryHeading;
     final now = DateTime.now();
     final days = DateTime(
       selectedDate.year,
@@ -193,17 +198,59 @@ class AppController extends ChangeNotifier {
     await refreshBookings();
   }
 
+  int _directoryRevision = 0;
+  DateTime? cachedDirectoryAt;
+  void _showDirectory(List<Restaurant> cards) {
+    restaurants = cards;
+    // Keep an explicit selection on refresh, including the empty city bucket.
+    _city ??= cityIds.where((id) => id.isNotEmpty).firstOrNull;
+  }
+
   Future<void> refreshRestaurants() async {
+    final revision = ++_directoryRevision;
+    final language = appLanguageCode;
+    final cacheKey = 'seatmap.directory.v1.${repository.baseUrl}.$language';
     loading = true;
     notifyListeners();
     try {
-      restaurants = await repository.getRestaurants();
+      final result = await repository.getRestaurants();
+      if (revision != _directoryRevision) return;
+      _showDirectory(result);
       error = null;
+      cachedDirectoryAt = null;
+      if (!demoMode) {
+        try {
+          await _preferences?.setString(
+            cacheKey,
+            RestaurantDirectory.encode(result, DateTime.now(), language),
+          );
+        } catch (_) {
+          // A storage error must not discard a successful network response.
+        }
+      }
     } catch (exception) {
+      if (revision != _directoryRevision) return;
       error = _message(exception);
+      cachedDirectoryAt = null;
+      if (!demoMode) {
+        try {
+          final saved = _preferences?.getString(cacheKey);
+          final snapshot = saved == null
+              ? null
+              : RestaurantDirectory.restore(saved, DateTime.now(), language);
+          if (snapshot != null) {
+            _showDirectory(snapshot.restaurants);
+            cachedDirectoryAt = snapshot.savedAt;
+          }
+        } catch (_) {
+          // Keep the original error if cache storage is unavailable.
+        }
+      }
     } finally {
-      loading = false;
-      notifyListeners();
+      if (revision == _directoryRevision) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -356,7 +403,7 @@ class AppController extends ChangeNotifier {
   }
 
   void setSearch({String? city, DateTime? date, String? time, int? guests}) {
-    if (city != null) selectedCity = city;
+    if (city != null) _city = canonicalCity(city);
     if (date != null) selectedDate = date;
     if (time != null) selectedTime = time;
     if (guests != null) guestCount = guests.clamp(1, 20);

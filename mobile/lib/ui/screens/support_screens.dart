@@ -1363,7 +1363,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(13),
-                        child: Image.asset(
+                        child: RestaurantPhoto(
                           widget.restaurant.imageAsset,
                           width: 63,
                           height: 65,

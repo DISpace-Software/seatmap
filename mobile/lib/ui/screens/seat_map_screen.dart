@@ -639,13 +639,15 @@ class _ZoomableFloorMap extends StatefulWidget {
 
 class _ZoomableFloorMapState extends State<_ZoomableFloorMap> {
   final transformation = TransformationController();
-  bool fitted = false;
+  Size? fittedViewport;
   String _geometry(List<SeatTable> tables) =>
       tables.map((t) => '${t.id}:${t.x}:${t.y}:${t.wide}').join('|');
   @override
   void didUpdateWidget(covariant _ZoomableFloorMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_geometry(oldWidget.tables) != _geometry(widget.tables)) fitted = false;
+    if (_geometry(oldWidget.tables) != _geometry(widget.tables)) {
+      fittedViewport = null;
+    }
   }
 
   @override
@@ -686,9 +688,9 @@ class _ZoomableFloorMapState extends State<_ZoomableFloorMap> {
           viewport.maxWidth / width,
           viewport.maxHeight / height,
         );
-        if (!fitted) {
+        if (fittedViewport != viewport.biggest) {
           transformation.value = Matrix4.diagonal3Values(fit, fit, 1);
-          fitted = true;
+          fittedViewport = viewport.biggest;
         }
         return Stack(
           children: [
@@ -699,16 +701,24 @@ class _ZoomableFloorMapState extends State<_ZoomableFloorMap> {
                 minScale: fit,
                 maxScale: 4,
                 boundaryMargin: EdgeInsets.all(40),
+                // Center narrow and wide rooms without stretching their landmarks.
+                // Keeping padding inside the viewer also centers the fit button reset.
                 child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: _FloorCanvas(
-                    tables: widget.tables,
-                    landmarks: widget.landmarks,
-                    selected: widget.selected,
-                    onTap: widget.onTap,
-                    demo: false,
-                    terrace: false,
+                  width: viewport.maxWidth / fit,
+                  height: viewport.maxHeight / fit,
+                  child: Center(
+                    child: SizedBox(
+                      width: width,
+                      height: height,
+                      child: _FloorCanvas(
+                        tables: widget.tables,
+                        landmarks: widget.landmarks,
+                        selected: widget.selected,
+                        onTap: widget.onTap,
+                        demo: false,
+                        terrace: false,
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -90,6 +90,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get msgPlovdiv25 => 'Plovdiv';
 
   @override
+  String get cityUnspecified => 'Unspecified city';
+
+  @override
+  String get noCityDirectory => 'Restaurants without a listed city';
+
+  @override
+  String get directoryHeading => 'Restaurants';
+
+  @override
+  String get checkTables => 'Check tables';
+
+  @override
+  String get chooseVisitTime =>
+      'Choose a visit time. We’ll check for free tables on the map.';
+
+  @override
+  String get noVisitTimes =>
+      'No online booking times on this date. Choose a different day.';
+
+  @override
+  String directorySnapshot(String savedAt) {
+    return 'Could not refresh the list. Showing results saved on $savedAt.';
+  }
+
+  @override
   String get msgAllPlaces => 'All places';
 
   @override

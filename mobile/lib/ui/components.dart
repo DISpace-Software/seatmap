@@ -205,28 +205,37 @@ class RestaurantPhoto extends StatelessWidget {
     this.height,
     this.width,
     this.alignment = Alignment.center,
+    this.fit = BoxFit.cover,
   });
   final String asset;
   final double? height, width;
   final Alignment alignment;
-  @override
-  Widget build(BuildContext context) => Image.asset(
-    asset,
+  final BoxFit fit;
+
+  Widget _placeholder() => Container(
     width: width,
     height: height,
-    fit: BoxFit.cover,
-    alignment: alignment,
-    errorBuilder: (_, _, _) => Container(
-      width: width,
-      height: height,
-      color: SeatMapColors.elevated,
-      child: const Icon(
-        Icons.restaurant_rounded,
-        color: SeatMapColors.lavender,
-        size: 35,
-      ),
+    color: SeatMapColors.elevated,
+    child: const Icon(
+      Icons.restaurant_rounded,
+      color: SeatMapColors.lavender,
+      size: 35,
     ),
   );
+
+  @override
+  Widget build(BuildContext context) => asset.isEmpty
+      ? _placeholder()
+      : Image(
+          image: asset.startsWith('https://')
+              ? NetworkImage(asset)
+              : AssetImage(asset),
+          width: width,
+          height: height,
+          fit: fit,
+          alignment: alignment,
+          errorBuilder: (_, _, _) => _placeholder(),
+        );
 }
 
 class EmptyState extends StatelessWidget {

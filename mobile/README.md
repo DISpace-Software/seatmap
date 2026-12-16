@@ -36,9 +36,10 @@ Only offline demo mode shows a one-tap test account button. This is local demo a
 ## Features
 
 - Reference-matched dark/lavender discovery, restaurant detail, and interactive seat-map screens; bundled Inter font and restaurant photographs.
-- Four-tab navigation: overview, search, bookings, profile.
-- Restaurant search by name, cuisine and area, city selection and cuisine filters.
-- Casa di Fratelli permits up to eight guests online; attempting a ninth guest opens the restaurant phone. Larger groups selected in discovery see the contact dialog when opening Casa. The booking adapter also enforces this limit.
+- Five tabs cover discovery, search, bookings, orders and profile.
+- One public directory request loads all restaurant cards. Search covers names, addresses, areas and available cuisine metadata. City options come from the directory. Records without an assigned city have a separate group.
+- An offline directory snapshot is marked with its timestamp and expires after 24 hours. Live opening hours load on the restaurant screen. Availability is checked on the map and again at submission.
+- The current floor plan sets the online party limit. Larger groups see the restaurant contact option. The booking adapter checks the latest floor plan before submitting.
 - Date, time and party-size selection; restaurant menu; six-image demo photo gallery; favourites.
 - Both restaurant maps hide tables with fewer seats than the selected party size, including undersized combination members; availability refresh clears selections that no longer fit.
 - Table status, zones, windows/entrances/TV/partition landmarks from the restaurant plan, capacity and allowed combination checks; selected-table summary and booking contact form with explicit privacy consent.

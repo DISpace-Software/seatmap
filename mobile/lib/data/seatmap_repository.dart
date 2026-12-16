@@ -10,6 +10,7 @@ import '../domain/reservation_policy.dart';
 import '../l10n/data_messages.dart';
 import 'booking_response_mapper.dart';
 import 'demo_data.dart';
+import 'restaurant_directory.dart';
 import 'seatmap_exception.dart';
 
 export 'seatmap_exception.dart';
@@ -192,33 +193,12 @@ class SeatMapRepository {
   Future<List<Restaurant>> getRestaurants() async {
     if (demoMode) return List.of(demoRestaurants);
     final catalog = _object(await _request('/api/v1/restaurants'));
-    return Future.wait(
-      _list(catalog['restaurants']).map((raw) async {
-        final row = _object(raw);
-        final id = _string(row['id']), name = _string(row['name']);
-        if (id.isEmpty || name.isEmpty) {
-          throw SeatMapException(appStrings.msgInvalidRestaurantCatalogue);
-        }
-        final image = id == 'casa-di-fratelli'
-            ? 'assets/images/casa.webp'
-            : id == 'cofein'
-            ? 'assets/images/cofein.webp'
-            : 'assets/images/cosmos.png';
-        final restaurant = Restaurant(
-          id: id,
-          name: name,
-          websiteUrl: _string(row['websiteUrl']),
-          city: '',
-          area: '',
-          imageAsset: image,
-          availableTimes: [],
-        );
-        return _withBranding(
-          restaurant,
-          _object(await _request('${_path(restaurant)}/branding')),
-        );
-      }),
-    );
+    final rows = _list(catalog['restaurants']);
+    final restaurants = RestaurantDirectory.cards(rows, languageCode);
+    if (rows.isNotEmpty && restaurants.isEmpty) {
+      throw SeatMapException(appStrings.msgInvalidRestaurantCatalogue);
+    }
+    return restaurants;
   }
 
   Restaurant _withBranding(Restaurant restaurant, Map<String, dynamic> brand) {
@@ -226,7 +206,7 @@ class SeatMapRepository {
       name: _string(brand['name'], restaurant.name),
       address: _translated(brand, 'address'),
       phone: _string(brand['phone']),
-      timeZone: _string(brand['timeZoneId'], 'Europe/Sofia'),
+      timeZone: _string(brand['timeZoneId'], restaurant.timeZone),
       opensAt: _string(brand['walkInOpeningTime'], '10:00'),
       closesAt: _string(brand['publicLatestReservationTime'], '21:00'),
       leadMinutes: brand['publicLeadMinutes'] as int? ?? 15,
@@ -234,12 +214,17 @@ class SeatMapRepository {
       cancellationLeadMinutes:
           brand['guestCancellationLeadMinutes'] as int? ?? 180,
     );
-    return result.copyWith(
-      availableTimes: timesFor(
-        result,
-        _restaurantNow(result),
-      ).where((time) => _minutes(time) >= 17 * 60).take(4).toList(),
-    );
+    // Validate the live configuration before the UI renders it. A bad time
+    // zone or opening interval must remain local to the selected restaurant.
+    try {
+      if (result.maxDaysAhead < 0 || result.leadMinutes < 0) {
+        throw const FormatException();
+      }
+      timesFor(result, restaurantToday(result));
+    } on Exception {
+      throw SeatMapException(appStrings.msgInvalidRestaurantOpeningTimes);
+    }
+    return result;
   }
 
   Future<Restaurant> loadRestaurantDetail(Restaurant restaurant) async {
@@ -409,16 +394,10 @@ class SeatMapRepository {
     }
   }
 
-  static int _minutes(String value) {
-    if (!RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(value)) {
-      throw SeatMapException(appStrings.msgInvalidRestaurantOpeningTimes);
-    }
-    return int.parse(value.substring(0, 2)) * 60 +
-        int.parse(value.substring(3));
+  DateTime restaurantToday(Restaurant restaurant) {
+    final local = ReservationPolicy.restaurantNow(restaurant, _now());
+    return DateTime(local.year, local.month, local.day);
   }
-
-  DateTime _restaurantNow(Restaurant restaurant) =>
-      ReservationPolicy.restaurantNow(restaurant, _now());
 
   List<String> timesFor(
     Restaurant restaurant,
@@ -448,11 +427,6 @@ class SeatMapRepository {
     String? email,
     String? notes,
   }) async {
-    if (restaurant.id == 'casa-di-fratelli' && guests > 8) {
-      throw SeatMapException(
-        appStrings.msgForPGuestsPleaseContactTheRestaurant(guests.toString()),
-      );
-    }
     if (!demoMode && !timesFor(restaurant, date).contains(time)) {
       throw SeatMapException(
         appStrings.msgChooseAnAvailableTimeDuringTheRestaurantOpening,
@@ -469,6 +443,11 @@ class SeatMapRepository {
       time: time,
       guests: guests,
     );
+    if (guests > plan.publicMaxGuests) {
+      throw SeatMapException(
+        appStrings.msgForPGuestsPleaseContactTheRestaurant(guests.toString()),
+      );
+    }
     final tables = plan.tables
         .where((table) => tableIds.contains(table.id))
         .toList();

@@ -8,13 +8,19 @@ Required registration fields: first name, last name, email, international phone,
 
 The profile editor saves all fields to the server and prefills reservation contacts. Changing the login email requires the current password and a unique normalized email. Changing the password revokes all sessions. Deleting an account requires its password and an explicit confirmation, removes platform data and sessions, and leaves restaurant reservation records intact. It does not cancel reservations.
 
-Email and phone ownership are **not verified** by this release. Password recovery/email verification are not implemented. The consent text is a product draft and should be replaced with the operator's published policy before release. No verified-contact status is presented.
+Registration returns an email challenge. The app opens the verification screen and stores a session only after a successful verification. Changing the login email clears verification and requires signing in again after verification. Password recovery uses a separate email challenge and revokes existing sessions on success. A six-digit code expires after 10 minutes and allows up to five attempts. A successful response to a code request does not establish mailbox delivery.
+
+Phone ownership remains unverified. Confirm the operator's consent text, platform mail configuration and actual receipt of verification and reset codes on staging before rollout. The guest account and restaurant booking email flows use different settings. See [mail operations](../../docs/email-operations.md).
 
 ## Server API
 
 ```text
 POST   /api/v1/guest/register
 POST   /api/v1/guest/login
+POST   /api/v1/guest/email/code
+POST   /api/v1/guest/email/verify
+POST   /api/v1/guest/password/forgot
+POST   /api/v1/guest/password/reset
 GET    /api/v1/guest/me
 PUT    /api/v1/guest/me
 POST   /api/v1/guest/logout
@@ -60,7 +66,7 @@ For a future deployment:
 3. Deploy the updated API and app. Use HTTPS. For a direct browser client, allow its exact origin in `Platform__FrontendOrigins`; native clients do not use browser CORS.
 4. Perform the signup/profile flow against staging first. Confirm native secure storage and production rate limiting behind the actual proxy.
 
-The migration extends GuestProfiles and adds GuestCredentials/GuestSessions only in PlatformDbContext. Guest accounts work across restaurants without storing credentials in any restaurant database. Existing guest favourites and reservation-reference tables are preserved; their API integrations and cross-device booking history are outside this change.
+Platform migrations cover profiles, credentials, sessions and email challenges in PlatformDbContext. Guest accounts work across restaurants without storing credentials in any restaurant database. Existing guest favourites and reservation-reference tables are preserved; their API integrations and cross-device booking history are outside this change.
 
 ## Validation
 

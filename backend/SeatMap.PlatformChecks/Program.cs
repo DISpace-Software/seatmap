@@ -39,6 +39,9 @@ var tenants = new TenantResolutionOptions
 {
     RequireKnownTenant = true, DefaultTenant = alpha, Tenants = [alpha, beta, hidden, inactive]
 };
+Check(!tenants.MigrateOnStartup, "Restaurant DDL is opt-in");
+tenants.Directory["alpha"] = new() { CityId = "plovdiv", Phone = "111", AddressEn = "Main St" };
+tenants.Directory["hidden"] = new() { CityId = "private-city" };
 var catalog = new RestaurantCatalog(Options.Create(tenants));
 Check(catalog.List().Select(x => x.Id).SequenceEqual(["alpha", "beta"]), "Catalog excludes unlisted and inactive restaurants");
 Check(catalog.Find("ALPHA")?.Id == "alpha" && catalog.Find("hidden") == null, "Catalog detail respects publication and canonical IDs");
@@ -120,6 +123,12 @@ try
     using var client = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
     var response = await client.GetAsync("/api/v1/restaurants");
     Check(response.IsSuccessStatusCode && !response.Headers.Contains("X-Tenant-Id"), "Global catalog works in strict mode without selecting Casa");
+    var directory = (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("restaurants");
+    Check(directory.GetArrayLength() == 2 && directory[0].GetProperty("cityId").GetString() == "plovdiv"
+        && directory[0].GetProperty("phone").GetString() == "111"
+        && directory[0].GetProperty("addressEn").GetString() == "Main St"
+        && directory[1].GetProperty("cityId").GetString() == null && !directory.GetRawText().Contains("private-city"),
+        "Directory enriches only matching public rows without opening a restaurant database");
     Check((await client.GetAsync("/api/v1/restaurants/hidden")).StatusCode == HttpStatusCode.NotFound, "Unpublished restaurant is absent from public directory");
     foreach (var resource in new[] { "menu", "layout", "zones", "branding", "reservations/blocked-slots", "closure" })
     {

@@ -55,8 +55,9 @@ abstract final class ReservationPolicy {
     int extraLeadMinutes = 0,
   }) {
     now = restaurantNow(restaurant, now);
-    final day = DateTime(date.year, date.month, date.day),
-        today = DateTime(now.year, now.month, now.day);
+    // Calendar arithmetic must not lose or add a day when the device crosses DST.
+    final day = DateTime.utc(date.year, date.month, date.day),
+        today = DateTime.utc(now.year, now.month, now.day);
     if (day.isBefore(today) ||
         day.isAfter(today.add(Duration(days: restaurant.maxDaysAhead)))) {
       return [];
