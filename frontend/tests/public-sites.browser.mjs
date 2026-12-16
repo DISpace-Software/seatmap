@@ -58,6 +58,8 @@ try {
     if (process.env.SEATMAP_SCREENSHOTS)
       await page.screenshot({path:path.join(process.env.SEATMAP_SCREENSHOTS,target + width + '.png')});
     if (cofein) {
+      assert.ok(![...resources].some(x => /^\/cofein\/(wooden-room|bar|garden)-/.test(x)),
+        'Below-fold photos should wait for scroll');
       await page.locator('.hero-actions .text-link').click();
       await page.locator('#cofein-menu-search').fill('espreso');
       await page.getByText('Потърси в бара').click();
@@ -65,6 +67,13 @@ try {
       assert.equal(await page.locator('#cofein-menu-search').inputValue(), 'espreso');
       await page.keyboard.press('Escape');
       await page.locator('.menu-modal').waitFor({state:'hidden'});
+      for (const section of ['spaces', 'gallery', 'visit']) {
+        await page.locator('#'+section).scrollIntoViewIfNeeded();
+        await page.waitForFunction(id => {
+          const photos = document.querySelectorAll('#'+id+' img');
+          return photos.length > 0 && [...photos].every(i => i.complete && i.naturalWidth);
+        }, section);
+      }
     } else {
       assert.ok(![...resources].some(x => /AdminPage-|gallery-.*png|award-.*png|restaurant-terrace.jpg/.test(x)));
       const banner = page.locator('aside[aria-label="Бисквитки"]');
