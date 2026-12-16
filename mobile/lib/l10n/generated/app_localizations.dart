@@ -256,6 +256,48 @@ abstract class AppLocalizations {
   /// **'Пловдива'**
   String get msgPlovdiv25;
 
+  /// No description provided for @cityUnspecified.
+  ///
+  /// In ru, this message translates to:
+  /// **'Без города'**
+  String get cityUnspecified;
+
+  /// No description provided for @noCityDirectory.
+  ///
+  /// In ru, this message translates to:
+  /// **'Рестораны без указанного города'**
+  String get noCityDirectory;
+
+  /// No description provided for @directoryHeading.
+  ///
+  /// In ru, this message translates to:
+  /// **'Рестораны'**
+  String get directoryHeading;
+
+  /// No description provided for @checkTables.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проверить места'**
+  String get checkTables;
+
+  /// No description provided for @chooseVisitTime.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выберите время визита. Свободные места проверим на карте.'**
+  String get chooseVisitTime;
+
+  /// No description provided for @noVisitTimes.
+  ///
+  /// In ru, this message translates to:
+  /// **'На эту дату нет времени для онлайн-брони. Выберите другой день.'**
+  String get noVisitTimes;
+
+  /// No description provided for @directorySnapshot.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось обновить список. Показаны данные от {savedAt}.'**
+  String directorySnapshot(String savedAt);
+
   /// No description provided for @msgAllPlaces.
   ///
   /// In ru, this message translates to:

@@ -11,6 +11,7 @@ Mobile rules provide immediate feedback; they must never replace server checks.
 | `lib/domain/models.dart`, `menu.dart` | Booking, restaurant, floor-plan and menu vocabulary | Changing a model shared by multiple features |
 | `lib/domain/reservation_policy.dart` | Deterministic table selection, booking overlap, time slots and cancellation hints | Changing a reservation rule, with matching server review |
 | `lib/data/seatmap_repository.dart` | Restaurant API, response validation, demo adapter and compatibility facade | Changing HTTP endpoints or restaurant data loading |
+| `lib/data/restaurant_directory.dart` | Parse the public directory and cache localized cards for up to 24 hours | Changing summary fields, city fallback or cache format |
 | `lib/data/booking_response_mapper.dart` | Translate API reservation fields/statuses into the local booking model | Changing booking or waitlist confirmation response contracts |
 | `lib/data/waitlist_inbox_snapshot.dart` | Parse inbox metadata and retain failed-restaurant entries | Changing partial inbox refresh behavior |
 | `lib/data/guest_account_repository.dart` | Guest session transport and account API | Changing authentication or guest-owned endpoints |
@@ -33,6 +34,15 @@ metadata. Avoid creating generic repositories or one-method interfaces unless a
 real alternate implementation or boundary requires them. Existing constructor
 injection, HTTP mock clients, clock injection and secure-store abstractions are
 the testing seams.
+
+## Discovery and local availability
+
+Discovery reads the public directory in one request. Old API records for Casa and
+Cofein fall back to Plovdiv only when the city field is absent. Unassigned records
+appear in their own city group. The first listed city with a name is the default.
+A failed refresh can show a timestamped public snapshot for the same API and
+language. Opening a restaurant still fetches live branding and its floor plan.
+Only the map confirms current availability, and booking rechecks it on the server.
 
 ## Menu and preorder boundaries
 

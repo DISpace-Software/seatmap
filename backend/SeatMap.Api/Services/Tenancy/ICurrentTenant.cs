@@ -18,6 +18,8 @@ public interface ICurrentTenant
 
     ReservationConfirmationMode ReservationConfirmationMode { get; }
 
+    bool QueueConfirmationEmails => false;
+
     bool NotificationsEnabled { get; }
 
     bool IsResolved { get; }

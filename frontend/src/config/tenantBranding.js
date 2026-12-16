@@ -45,7 +45,7 @@ export function normalizeTenantBranding(value, options = {}) {
     // Keep logoUrl untouched: saved API branding and custom artwork remain authoritative.
     fallbackLogoUrl: isCasa ? "/casa-di-fratelli-logo.svg" : isCofein ? "/cofein/brand/cofein-lockup.svg" : "",
     faviconUrl: isCasa ? "/favicon-48x48.png" : isCofein ? "/cofein/favicon.svg" : "/restaurant-generic.svg",
-    heroImageUrl: isCasa ? "/restaurant-terrace.jpg" : "", address: result.addressBg, city: isCasa ? "Пловдив" : "", openingHoursText: result.openingHoursBg,
+    heroImageUrl: isCasa ? "/casa/restaurant-terrace-960.webp" : "", address: result.addressBg, city: isCasa ? "Пловдив" : "", openingHoursText: result.openingHoursBg,
   };
 }
 

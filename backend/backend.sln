@@ -10,6 +10,18 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeatMap.Domain", "SeatMap.D
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeatMap.DomainChecks", "SeatMap.DomainChecks\SeatMap.DomainChecks.csproj", "{4C4F0831-B73D-45B1-B060-C4DA2210688E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CasaDiFratelli.ReservationChecks", "CasaDiFratelli.ReservationChecks\CasaDiFratelli.ReservationChecks.csproj", "{02D4FA9F-C603-4717-A0E9-C85929CD4091}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CasaDiFratelli.TenancyChecks", "CasaDiFratelli.TenancyChecks\CasaDiFratelli.TenancyChecks.csproj", "{E6C1316D-2779-4DC6-AF2A-26A58302349E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeatMap.GuestChecks", "SeatMap.GuestChecks\SeatMap.GuestChecks.csproj", "{76075093-8105-41CC-80CF-06F3662C77EE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeatMap.InventoryChecks", "SeatMap.InventoryChecks\SeatMap.InventoryChecks.csproj", "{DF5D3290-CC14-42FF-8B8C-9C3E63EB5665}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeatMap.SommelierChecks", "SeatMap.SommelierChecks\SeatMap.SommelierChecks.csproj", "{58354C77-565E-48A7-BAC1-6D5F8019F20B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SeatMap.WaitlistChecks", "SeatMap.WaitlistChecks\SeatMap.WaitlistChecks.csproj", "{329CA9A0-DE9B-4A40-A147-7B137B23DEFC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -32,6 +44,30 @@ Global
 		{4C4F0831-B73D-45B1-B060-C4DA2210688E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{4C4F0831-B73D-45B1-B060-C4DA2210688E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{4C4F0831-B73D-45B1-B060-C4DA2210688E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{02D4FA9F-C603-4717-A0E9-C85929CD4091}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{02D4FA9F-C603-4717-A0E9-C85929CD4091}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{02D4FA9F-C603-4717-A0E9-C85929CD4091}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{02D4FA9F-C603-4717-A0E9-C85929CD4091}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E6C1316D-2779-4DC6-AF2A-26A58302349E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E6C1316D-2779-4DC6-AF2A-26A58302349E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E6C1316D-2779-4DC6-AF2A-26A58302349E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E6C1316D-2779-4DC6-AF2A-26A58302349E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{76075093-8105-41CC-80CF-06F3662C77EE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{76075093-8105-41CC-80CF-06F3662C77EE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{76075093-8105-41CC-80CF-06F3662C77EE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{76075093-8105-41CC-80CF-06F3662C77EE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DF5D3290-CC14-42FF-8B8C-9C3E63EB5665}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DF5D3290-CC14-42FF-8B8C-9C3E63EB5665}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DF5D3290-CC14-42FF-8B8C-9C3E63EB5665}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DF5D3290-CC14-42FF-8B8C-9C3E63EB5665}.Release|Any CPU.Build.0 = Release|Any CPU
+		{58354C77-565E-48A7-BAC1-6D5F8019F20B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{58354C77-565E-48A7-BAC1-6D5F8019F20B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{58354C77-565E-48A7-BAC1-6D5F8019F20B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{58354C77-565E-48A7-BAC1-6D5F8019F20B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{329CA9A0-DE9B-4A40-A147-7B137B23DEFC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{329CA9A0-DE9B-4A40-A147-7B137B23DEFC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{329CA9A0-DE9B-4A40-A147-7B137B23DEFC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{329CA9A0-DE9B-4A40-A147-7B137B23DEFC}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

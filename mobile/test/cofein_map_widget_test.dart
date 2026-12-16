@@ -107,6 +107,61 @@ Finder _table(String id) => find.byKey(ValueKey('cofein-table-$id'));
 Finder _view(String id) => find.byKey(ValueKey('cofein-view-$id'));
 
 void main() {
+  for (var guests = 2; guests <= 8; guests++) {
+    testWidgets('guest map hides every table smaller than $guests guests', (
+      tester,
+    ) async {
+      _phone(tester);
+      final plan = FloorPlan(
+        zones: const [Zone(id: 'hall', name: 'Hall')],
+        tables: [
+          for (var seats = 2; seats <= 8; seats++)
+            SeatTable(
+              id: 'private-$seats',
+              label: 'private-$seats',
+              zoneId: 'hall',
+              x: seats * 10.0,
+              y: 50,
+              capacity: seats,
+            ),
+        ],
+      );
+      final repository = _MapRepository(plan);
+      final controller = AppController(
+        repository: repository,
+        initialLanguage: 'en',
+      );
+      controller.setSearch(guests: guests);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: seatMapTheme(),
+          home: SeatMapScreen(
+            controller: controller,
+            restaurant: Restaurant(
+              id: 'casa-di-fratelli',
+              name: 'Casa',
+              floorPlan: plan,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var seats = 2; seats <= 8; seats++) {
+        expect(
+          find.byKey(ValueKey('seat-table-private-$seats')),
+          seats >= guests ? findsOneWidget : findsNothing,
+        );
+      }
+      expect(find.textContaining('private-'), findsNothing);
+      final semantics = tester.ensureSemantics();
+      expect(find.bySemanticsLabel(RegExp('private-')), findsNothing);
+      semantics.dispose();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    });
+  }
+
   testWidgets(
     'Casa map shows six-seat tables for six guests and restores smaller tables for two',
     (tester) async {
@@ -131,15 +186,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('T19'), findsNothing);
-      expect(find.text('T20'), findsNothing);
-      expect(find.text('T23'), findsOneWidget);
+      expect(find.byKey(const ValueKey('seat-table-T19')), findsNothing);
+      expect(find.byKey(const ValueKey('seat-table-T20')), findsNothing);
+      expect(find.byKey(const ValueKey('seat-table-T23')), findsOneWidget);
       controller.setSearch(guests: 2);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(find.text('T19'), findsOneWidget);
-      expect(find.text('T20'), findsOneWidget);
-      expect(find.text('T23'), findsOneWidget);
+      expect(find.byKey(const ValueKey('seat-table-T19')), findsOneWidget);
+      expect(find.byKey(const ValueKey('seat-table-T20')), findsOneWidget);
+      expect(find.byKey(const ValueKey('seat-table-T23')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       repository.close();
@@ -223,7 +278,7 @@ void main() {
       expect(_table('C'), findsOneWidget);
       expect(_table('D'), findsOneWidget);
       await select('C');
-      expect(find.text('Table C'), findsOneWidget);
+      expect(find.text('6 seats · Selected'), findsOneWidget);
       expect(
         tester.widget<PrimaryButton>(find.byType(PrimaryButton)).onPressed,
         isNotNull,
@@ -233,7 +288,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(_table('C'), findsNothing);
       expect(_table('D'), findsOneWidget);
-      expect(find.text('Table C'), findsNothing);
+      expect(find.text('6 seats · Selected'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       repository.close();
@@ -267,7 +322,7 @@ void main() {
       await tester.ensureVisible(_table('T19'));
       await tester.tap(_table('T19'));
       await tester.pump();
-      expect(find.text('Table T19'), findsOneWidget);
+      expect(find.text('4 seats · Selected'), findsOneWidget);
       repository.plan = _plan.copyWith(
         tables: [
           for (final table in _plan.tables)
@@ -277,7 +332,7 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       expect(_table('T19'), findsNothing);
-      expect(find.text('Table T19'), findsNothing);
+      expect(find.text('4 seats · Selected'), findsNothing);
       repository.plan = repository.plan.copyWith(
         zones: [
           const Zone(id: 'interior', name: 'Interior', active: false),
@@ -643,7 +698,11 @@ void main() {
     });
     await tester.tap(_table('T19'));
     await tester.pumpAndSettle();
-    expect(find.text('Маса T19'), findsOneWidget);
+    final selectedCapacity = plan.tables
+        .singleWhere((table) => table.id == 'T19')
+        .capacity;
+    expect(find.text('$selectedCapacity места · Избрана'), findsOneWidget);
+    expect(find.textContaining('Маса T19'), findsNothing);
     await tester.runAsync(() async {
       final image =
           await (boundary.currentContext!.findRenderObject()!

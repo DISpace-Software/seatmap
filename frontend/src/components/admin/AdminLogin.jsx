@@ -18,8 +18,8 @@ export default function AdminLogin({ onLogin }) {
   }, []);
   const [email, setEmail] = React.useState(() =>
     resetParams.email || (typeof window === "undefined"
-      ? (branding.isCasa ? "admin@casadifratelli.local" : "")
-      : window.localStorage.getItem(tenantStorageKey("admin-email")) || (branding.isCasa ? "admin@casadifratelli.local" : ""))
+      ? ""
+      : window.localStorage.getItem(tenantStorageKey("admin-email")) || "")
   );
   const [password, setPassword] = React.useState("");
   const [resetToken, setResetToken] = React.useState(resetParams.token);
@@ -50,7 +50,7 @@ export default function AdminLogin({ onLogin }) {
       });
 
       if (!response.ok) {
-        setError("Грешен email или парола.");
+        setError("Грешен имейл или парола.");
         return;
       }
 
@@ -180,19 +180,19 @@ export default function AdminLogin({ onLogin }) {
         className="luxury-panel w-full max-w-md rounded-[28px] p-6 md:p-8"
       >
         <TenantBrandLogo branding={branding} className="mb-7 h-16 w-[220px] object-left" />
-        <p className="section-kicker">{branding.name} Admin OS</p>
+        <p className="section-kicker">{branding.name}</p>
         <h1 className="mt-3 text-3xl font-semibold text-[#fff4df]">
-          {authMode === "login" ? "Admin Login" : authMode === "forgot" ? "Възстановяване" : "Нова парола"}
+          {authMode === "login" ? "Вход за екипа" : authMode === "forgot" ? "Възстановяване" : "Нова парола"}
         </h1>
         <p className="mt-3 text-sm leading-6 text-stone-400">
           {authMode === "login"
-            ? "Въведете email и парола за достъп до CRM панела."
+            ? "Въведете имейл и парола за достъп до CRM панела."
             : authMode === "forgot"
-            ? "Въведете email и ще изпратим линк за нова парола."
+            ? "Въведете имейл и ще изпратим линк за нова парола."
             : "Задайте нова парола за админ профила."}
         </p>
 
-        <label htmlFor={`${formId}-email`} className="mt-7 block text-sm font-semibold text-white/65">Email</label>
+        <label htmlFor={`${formId}-email`} className="mt-7 block text-sm font-semibold text-white/65">Имейл</label>
         <input
           id={`${formId}-email`}
           name="email"

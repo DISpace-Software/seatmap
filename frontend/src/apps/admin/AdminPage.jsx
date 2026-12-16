@@ -1,8 +1,13 @@
+import GuestMoveDialog from '../../components/admin/map/GuestMoveDialog.jsx';
+import { useMoveConfirmation } from '../../admin/useMoveConfirmation.js';
+import { sameTables } from '../../domain/adminMap/shiftSchedule.js';
+import AdminSection from '../../components/admin/AdminSection.jsx';
 import TodayGuestSummary from '../../components/admin/TodayGuestSummary.jsx';
 import { isCasaTenant } from '../../admin/tenant.js';
 import { adminText, adminLocalText } from '../../i18n/adminText.js';
 import { showBrowserNotification, getReadyAdminPushRegistration, urlBase64ToUint8Array } from '../../admin/browser/notifications.js';
 import { normalizeAdminRole, adminRoleOptions, getAdminUserId, getAdminRoleLabel, canActorManageAdminUser } from '../../admin/presentation/roles.js';
+import { createLiveList } from '../../admin/api/liveList.js';
 import { fetchJsonOrEmpty, readErrorMessage } from '../../admin/api/response.js';
 import { normalizeReservation, normalizeDiningOrder, normalizeLayoutItem, normalizeCustomerHistoryReservation } from '../../admin/api/reservationMappers.js';
 import { hasLayoutOverlap } from '../../admin/presentation/layout.js';
@@ -12,13 +17,10 @@ import { compressMenuImage, compressEventImage } from '../../admin/browser/media
 import { getValue } from '../../admin/api/wireValue.js';
 import { toLocalDateTimeInputValue, formatEuroAmount, formatBirthday } from '../../admin/presentation/formatters.js';
 import { RoleProfileIcon, RefreshIcon, ThemeIcon, StatCard, AdminNavIcon, Panel, StatusBadge } from '../../components/admin/AdminPrimitives.jsx';
-import { hasUnseenGuestItems, hasReadyDiningItems, hasWaiterAttentionItems, hasNewDiningItems, getDiningItemStatusLabel } from '../../admin/presentation/diningOrders.js';
+import { isClosedDiningOrder, hasUnseenGuestItems, hasReadyDiningItems, hasWaiterAttentionItems, hasNewDiningItems, getDiningItemStatusLabel } from '../../admin/presentation/diningOrders.js';
 import { ReservationOperationsMap } from '../../components/admin/map/ReservationOperationsMap.jsx';
 import { TableChipSelector } from '../../components/admin/TableChipSelector.jsx';
 import { TableLayoutEditor } from '../../components/admin/map/TableLayoutEditor.jsx';
-import { InventoryModule } from '../../components/admin/InventoryModule.jsx';
-import { MaintenanceModule } from '../../components/admin/MaintenanceModule.jsx';
-import { MarketingModule } from '../../components/admin/MarketingModule.jsx';
 import WaitlistPanel from '../../components/admin/WaitlistPanel';
 import SommelierSettings from '../../components/admin/SommelierSettings';
 import { restaurantAssetUrl } from '../../domain/adminMap/restaurantAssets';
@@ -49,6 +51,10 @@ import { shouldUseNativeMapFullscreen } from '../../domain/adminMap/mapInteracti
 import { formatBirthdayEmailSentAt, daysUntilBirthday, getCustomerBirthDate, searchCustomers, sortCustomers } from '../../domain/customers/customerDirectory';
 import { getActiveLayoutTables } from '../../domain/reservations/adminPlanRules';
 import { resolveAdminMapViewMode } from '../../domain/adminMap/mapViewMode';
+
+const InventoryModule = React.lazy(() => import('../../components/admin/InventoryModule.jsx').then(m => ({ default: m.InventoryModule })));
+const MaintenanceModule = React.lazy(() => import('../../components/admin/MaintenanceModule.jsx').then(m => ({ default: m.MaintenanceModule })));
+const MarketingModule = React.lazy(() => import('../../components/admin/MarketingModule.jsx').then(m => ({ default: m.MarketingModule })));
 
 const adminMapViewStorageKey = () => tenantStorageKey(tenantContext.tenantId === "cofein" ? "cofein-admin-map-view-mode-v1" : "casa-admin-map-view-mode");
 
@@ -176,6 +182,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [developerSection, setDeveloperSection] = React.useState("service");
   const [adminLanguage, setAdminLanguage] = React.useState("bg");
   const [reservations, setReservations] = React.useState([]);
+  const moveConfirmation = useMoveConfirmation();
+  const reservationWrites = React.useRef(new Set());
+  const mapReservations = React.useMemo(() => activeTab === "liveMap"
+    ? reservations.filter(row => !isHallBlock(row)) : [], [activeTab, reservations]);
   const [reservationsLoaded, setReservationsLoaded] = React.useState(false);
   const [reservationsStale, setReservationsStale] = React.useState(false);
   const [diningOrders, setDiningOrders] = React.useState([]);
@@ -247,7 +257,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     setAdminMapViewMode(mode);
     try { window.localStorage.setItem(adminMapViewStorageKey(), mode); } catch { /* Keep the selected view for this session. */ }
   }, []);
-  const [reservationMapDate, setReservationMapDate] = React.useState(() => formatLocalDate(new Date()));
+  const [reservationMapDate, setReservationMapDate] = React.useState("");
   const [noteEdits, setNoteEdits] = React.useState({});
   const [orderMenuSearches, setOrderMenuSearches] = React.useState({});
   const [hallBlock, setHallBlock] = React.useState(emptyHallBlock);
@@ -418,29 +428,43 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     };
   }, [adminToken, adminFetch]);
 
-  const loadReservations = React.useCallback(async ({ silent = false } = {}) => {
+  const liveLists = React.useMemo(() => {
+    const list = (path, onRows) => createLiveList({
+      read: options => fetchJsonOrEmpty(`${API_BASE_URL}/api/${path}`, null, withAdminToken(options)),
+      role: currentAdminRole,
+      onRoleChange: onAdminLogout,
+      onRows,
+    });
+    return {
+      reservations: list("reservations", rows => {
+        setReservations(rows.map(normalizeReservation).filter(row => row.status !== "Cancelled"));
+        setReservationsLoaded(true);
+        setReservationsStale(false);
+      }),
+      orders: list("dining-orders", rows => setDiningOrders(rows.map(normalizeDiningOrder))),
+    };
+  }, [withAdminToken, currentAdminRole, onAdminLogout]);
+
+  React.useEffect(() => () => {
+    liveLists.reservations.reset();
+    liveLists.orders.reset();
+  }, [liveLists]);
+
+  const loadReservations = React.useCallback(async ({ silent = false, poll = false } = {}) => {
     if (!silent) {
       setLoading(true);
       setAdminError("");
     }
-
     try {
-      const reservationsData = await fetchJsonOrEmpty(`${API_BASE_URL}/api/reservations`, [], withAdminToken());
-      setReservations(Array.isArray(reservationsData) ? reservationsData.map(normalizeReservation).filter((reservation) => reservation.status !== "Cancelled") : []);
-      setReservationsLoaded(true);
-      setReservationsStale(false);
+      await liveLists.reservations.load({ poll });
     } catch (error) {
       setReservationsStale(true);
       console.error("Failed to load reservations", error);
-      if (!silent) {
-        setAdminError(error?.message || "Failed to load reservations.");
-      }
+      if (!silent) setAdminError(error?.message || "Failed to load reservations.");
     } finally {
-      if (!silent) {
-        setLoading(false);
-      }
+      if (!silent) setLoading(false);
     }
-  }, [withAdminToken]);
+  }, [liveLists]);
 
   const loadDeletedReservations = React.useCallback(async ({ silent = false } = {}) => {
     if (!canUseReservationTrash) {
@@ -547,30 +571,29 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     await loadFeedbackEntries();
   }
 
-  const loadDiningOrders = React.useCallback(async ({ silent = false, force = false } = {}) => {
+  const loadDiningOrders = React.useCallback(async ({ silent = false, force = false, poll = false } = {}) => {
     if (!isProVersion && !force) {
+      liveLists.orders.reset();
       setDiningOrders([]);
       return;
     }
-
     try {
-      const ordersData = await fetchJsonOrEmpty(`${API_BASE_URL}/api/dining-orders`, [], withAdminToken());
-      setDiningOrders(Array.isArray(ordersData) ? ordersData.map(normalizeDiningOrder) : []);
+      await liveLists.orders.load({ poll });
     } catch (error) {
       console.error("Failed to load dining orders", error);
-      if (!silent) {
-        setAdminError(error?.message || "Failed to load dining orders.");
-      }
+      if (!silent) setAdminError(error?.message || "Failed to load dining orders.");
     }
-  }, [isProVersion, withAdminToken]);
+  }, [isProVersion, liveLists]);
 
   const loadProductTier = React.useCallback(async () => {
     try {
       const data = await fetchJsonOrEmpty(`${API_BASE_URL}/api/product-tier`, { tier: "Basic" }, withAdminToken());
-      setProductTier(data?.isPro || data?.tier === "Pro" ? "Pro" : "Basic");
+      const pro = Boolean(data?.isPro || data?.tier === "Pro");
+      setProductTier(pro ? "Pro" : "Basic");
+      return pro;
     } catch (error) {
       console.error("Failed to load product tier", error);
-      setProductTier("Basic");
+      return null;
     }
   }, [withAdminToken]);
 
@@ -637,9 +660,22 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   React.useEffect(() => {
     let cancelled = false;
+    let retry;
 
     async function loadInitialData() {
-      await loadProductTier();
+      const pro = await loadProductTier();
+      // A tier transition reruns this effect. Avoid an interim manager
+      // bootstrap (including CRM) for a kitchen or bar terminal.
+      if (cancelled) return;
+      if (pro === null && (isWaiterRole || isProductionRole)) {
+        retry = window.setTimeout(loadInitialData, 5000);
+        return;
+      }
+      if (pro !== null && pro !== isProVersion) return;
+      if (!pro && (isWaiterRole || isProductionRole)) {
+        onAdminLogout();
+        return;
+      }
 
       if (isWaiterRole && isProVersion) {
         setLoading(true);
@@ -679,8 +715,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
     return () => {
       cancelled = true;
+      window.clearTimeout(retry);
     };
-  }, [canViewFeedback, isProductionRole, isProVersion, isWaiterRole, loadBlacklist, loadCustomerProfiles, loadDiningOrders, loadEvents, loadFeedbackEntries, loadMenuItems, loadProductTier, loadPublicTableHolds, loadReservations, loadTableLayout]);
+  }, [canViewFeedback, isProductionRole, isProVersion, isWaiterRole, loadBlacklist, loadCustomerProfiles, loadDiningOrders, loadEvents, loadFeedbackEntries, loadMenuItems, loadProductTier, loadPublicTableHolds, loadReservations, loadTableLayout, onAdminLogout]);
 
   React.useEffect(() => {
     setAdminError("");
@@ -720,10 +757,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
     if (activeTab === "liveMap") {
       loadReservations({ silent: true });
-      if (isProVersion) {
-        loadDiningOrders();
-        loadMenuItems();
-      }
+      if (isProVersion) loadDiningOrders();
       loadMenuItems();
     }
 
@@ -1316,6 +1350,67 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     await loadPublicTableHolds();
   }
 
+  // All three editors share the same confirmation, original table snapshot and
+  // conflict handling. Reordering a group or changing only the time is not a move.
+  async function patchReservation(reservation, payload, tablesOnly) {
+    const id = reservation.id;
+    if (reservationWrites.current.has(id)) return { cancelled: true };
+    reservationWrites.current.add(id);
+    const stale = async () => {
+      const message = adminLocalText(adminLanguage,
+        "Масите са променени от друг служител. Отворете резервацията отново.",
+        "Another staff member changed the tables. Reopen this booking before moving it.",
+        "Другой сотрудник изменил столы. Откройте бронь заново.");
+      setTableEdits(previous => {
+        if (!previous[id]) return previous;
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
+      setAdminError(message);
+      await loadReservations({ silent: true });
+      return { ok: false, message };
+    };
+    try {
+      const current = reservations.find(row => row.id === id);
+      if (!current || !sameTables(current.tableIds, reservation.tableIds)) return await stale();
+      const changes = { ...payload };
+      if (tablesOnly) {
+        for (const field of ["guestCount", "reservedDate", "reservedTime"]) {
+          if (changes[field] === reservation[field]) delete changes[field];
+        }
+      }
+      const target = { ...current, ...changes };
+      if (!await moveConfirmation.confirmMove(current, target)) return { cancelled: true };
+      const path = tablesOnly ? "/tables" : "";
+      const response = await adminFetch(`${API_BASE_URL}/api/reservations/${id}${path}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...changes, expectedTableIds: reservation.tableIds }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          const conflict = await response.clone().json().catch(() => null);
+          if (conflict?.code === "RESERVATION_TABLES_CHANGED") return await stale();
+        }
+        const message = localizeReservationSaveError(await readErrorMessage(response, ""), adminLanguage);
+        setAdminError(message);
+        return { ok: false, message };
+      }
+      await Promise.all([loadReservations(), loadDiningOrders()]);
+      return true;
+    } catch {
+      const message = adminLocalText(adminLanguage,
+        "Не получихме потвърждение. Проверете резервацията преди нов опит.",
+        "No confirmation received. Check the booking before retrying.",
+        "Нет ответа сервера. Проверьте бронь перед повторной попыткой.");
+      setAdminError(message);
+      return { ok: false, message };
+    } finally {
+      reservationWrites.current.delete(id);
+    }
+  }
+
   async function moveReservationFromMap(reservation, area, tableIds, guestCount) {
     setAdminNotice("");
     setAdminError("");
@@ -1330,31 +1425,18 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     const unavailableSelectedTableIds = getUnavailableSelectedTableIds(tableIds, unavailableTableIds);
 
     if (unavailableSelectedTableIds.length > 0) {
-      const message = adminLanguage === "bg"
-        ? `Маса ${unavailableSelectedTableIds.join(", ")} вече е заета около този час.`
-        : `Table ${unavailableSelectedTableIds.join(", ")} is already reserved around this time.`;
+      const tables = unavailableSelectedTableIds.join(", ");
+      const message = adminLocalText(adminLanguage,
+        `Маса ${tables} вече е заета около този час.`,
+        `Table ${tables} is already reserved around this time.`,
+        `Стол ${tables} уже занят на это время.`);
       setAdminError(message);
       return { ok: false, message };
     }
 
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${reservation.id}/tables`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        area,
-        tableIds,
-        guestCount: nextGuestCount,
-      }),
-    });
-
-    if (!response.ok) {
-      const message = await readErrorMessage(response, "Selected table is not available.");
-      setAdminError(localizeReservationSaveError(message, adminLanguage));
-      return { ok: false, message };
-    }
-
-    setAdminNotice(adminLanguage === "bg" ? "Резервацията е преместена." : "Reservation moved.");
-    await Promise.all([loadReservations(), loadDiningOrders()]);
+    const result = await patchReservation(reservation, { area, tableIds, guestCount: nextGuestCount }, true);
+    if (result !== true) return result;
+    setAdminNotice(adminLocalText(adminLanguage, "Резервацията е преместена.", "Reservation moved.", "Бронь перенесена."));
     return true;
   }
 
@@ -1368,6 +1450,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   function getTableEdit(reservation) {
     return (
       tableEdits[reservation.id] || {
+        original: reservation,
         area: reservation.area,
         tableIds: reservation.tableIds,
         guestCount: reservation.guestCount,
@@ -1528,30 +1611,21 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       return;
     }
 
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${reservation.id}/tables`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        area: edit.area,
-        tableIds: edit.tableIds,
-        guestCount: Number(edit.guestCount || reservation.guestCount || 0),
-        reservedDate: edit.reservedDate || reservation.reservedDate,
-        reservedTime: edit.reservedTime || reservation.reservedTime,
-      }),
-    });
-
-    if (!response.ok) {
-      setAdminError(await readErrorMessage(response, "Selected table is not available."));
-      return;
-    }
+    const result = await patchReservation(edit.original, {
+      area: edit.area,
+      tableIds: edit.tableIds,
+      guestCount: Number(edit.guestCount || reservation.guestCount || 0),
+      reservedDate: edit.reservedDate || reservation.reservedDate,
+      reservedTime: edit.reservedTime || reservation.reservedTime,
+    }, true);
+    if (result !== true) return;
 
     setTableEdits((prev) => {
       const next = { ...prev };
       delete next[reservation.id];
       return next;
     });
-    setAdminNotice("Tables updated.");
-    await Promise.all([loadReservations(), loadDiningOrders()]);
+    setAdminNotice(adminLocalText(adminLanguage, "Масите са обновени.", "Tables updated.", "Столы обновлены."));
   }
 
   async function saveBlacklistPayload(payload) {
@@ -1802,20 +1876,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     }));
   }
 
-  async function editAdminReservationPayload(id, payload) {
+  async function editAdminReservationPayload(reservation, payload) {
     setAdminNotice("");
     setAdminError("");
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      const message = await readErrorMessage(response, "Failed to update reservation.");
-      setAdminError(message);
-      return { ok: false, message };
-    }
-    await loadReservations();
+    const result = await patchReservation(reservation, payload, false);
+    if (result !== true) return result;
     setAdminNotice(adminLocalText(adminLanguage, "Резервацията е запазена.", "Reservation saved.", "Резервация сохранена."));
     return true;
   }
@@ -2132,6 +2197,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     }
 
     setProductTier("Basic");
+    liveLists.orders.reset();
     setDiningOrders([]);
     if (activeTab === "orders") {
       setActiveTab("home");
@@ -2435,11 +2501,14 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       (minutes !== null && minutes < 0);
   }
 
+  const reportDates = React.useMemo(
+    () => new Map(reservations.map(row => [Number(row.id), row.reservedDate])),
+    [reservations]
+  );
+
   function getOrderReportDate(order) {
-    const relatedReservation = reservations.find(
-      (reservation) => Number(reservation.id) === Number(order.reservationId)
-    );
-    if (relatedReservation?.reservedDate) return relatedReservation.reservedDate;
+    const reservedDate = reportDates.get(Number(order.reservationId));
+    if (reservedDate) return reservedDate;
     if (!order.createdAtUtc) return "";
     const createdAt = new Date(order.createdAtUtc);
     return Number.isNaN(createdAt.getTime()) ? "" : formatLocalDate(createdAt);
@@ -3077,14 +3146,14 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     loadTableLayout,
   ]);
 
-  const refreshLiveData = React.useCallback(async () => {
+  const refreshLiveData = React.useCallback(async (poll) => {
     await Promise.all([
-      ...(isProductionRole ? [] : [loadReservations({ silent: true })]),
-      loadDiningOrders({ silent: true }),
+      ...(isProductionRole ? [] : [loadReservations({ silent: true, poll })]),
+      ...(isProVersion ? [loadDiningOrders({ silent: true, poll })] : []),
     ]);
-  }, [isProductionRole, loadDiningOrders, loadReservations]);
+  }, [isProductionRole, isProVersion, loadDiningOrders, loadReservations]);
 
-  const shouldPauseLiveDataRefresh = Boolean(
+  const shouldPauseLiveDataRefresh = activeTab !== "liveMap" && Boolean(
     showCreateReservation ||
     menuMode !== "list" ||
     eventMode !== "list" ||
@@ -3096,16 +3165,17 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   React.useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return undefined;
-    const liveDataTabs = new Set(["home", "liveMap", "reservations", "orders"]);
-
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      if (!liveDataTabs.has(activeTab) && !isCasaTenant) return;
-      if (shouldPauseLiveDataRefresh) return;
-      void refreshLiveData();
-    }, 5000);
-
-    return () => window.clearInterval(intervalId);
+    if (shouldPauseLiveDataRefresh || (!isCasaTenant && !["home", "liveMap", "reservations", "orders"].includes(activeTab))) return;
+    const refresh = (poll) => {
+      if (document.visibilityState === "visible") void refreshLiveData(poll);
+    };
+    const resume = () => refresh(false);
+    const intervalId = window.setInterval(() => refresh(true), 5000);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, [activeTab, refreshLiveData, shouldPauseLiveDataRefresh]);
 
   React.useEffect(() => {
@@ -3252,7 +3322,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         },
       ];
   const recentDashboardOrders = diningOrders
-    .filter((order) => !["Done", "Cancelled"].includes(order.status))
+    .filter((order) => !isClosedDiningOrder(order) && !["Done", "Cancelled"].includes(order.status))
     .slice(0, 5);
 
   function renderReservationTrash() {
@@ -3387,6 +3457,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   return (
     <div className="admin-page luxury-shell min-h-screen text-white">
+      {moveConfirmation.request && <GuestMoveDialog request={moveConfirmation.request}
+        zones={plan.zones} language={adminLanguage} onAnswer={moveConfirmation.finish} />}
       <div className="mx-auto max-w-[1500px] px-5 py-8 md:px-8">
         <div className={`admin-hero-panel luxury-panel relative mb-8 rounded-[28px] flex flex-col ${
           isDashboard
@@ -3915,7 +3987,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                 ) : null}
                 language={adminLanguage}
                 layout={plan.tables}
-                reservations={reservations.filter((reservation) => !isHallBlock(reservation))}
+                reservations={mapReservations}
+                stale={reservationsStale}
+                onRefresh={() => loadReservations({ silent: true })}
                 diningOrders={diningOrders}
                 menuItems={menuItems}
                 selectedArea={reservationMapArea}
@@ -4214,7 +4288,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <div className="min-w-0">
                               <div className="truncate text-lg font-semibold text-white">{r.guestName}</div>
                               <div className="mt-1 text-xs text-stone-500">
-                                #{r.id} · {r.createdByAdmin ? a.reservations.sourceAdmin : a.reservations.sourceWebsite}
+                                #{r.id} · {a.reservations.source[r.bookingOrigin]}
                               </div>
                             </div>
                             <StatusBadge status={r.status} />
@@ -4437,7 +4511,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                 >
                                   <div className="font-medium text-white">{r.guestName}</div>
                                   <div className="mt-1 text-xs text-stone-500">
-                                    #{r.id} · {r.createdByAdmin ? a.reservations.sourceAdmin : a.reservations.sourceWebsite}
+                                    #{r.id} · {a.reservations.source[r.bookingOrigin]}
                                   </div>
                                 </button>
                               </td>
@@ -4653,7 +4727,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 	                      const detailsId = `dining-order-${order.id}-details`;
 	                      const hasReadyItems = hasReadyDiningItems(order);
 	                      const hasNewItems = isWaiterRole ? hasUnseenGuestItems(order) : hasNewDiningItems(order);
-                      const visibleOrderItems = isWaiterRole
+                      const closed = isClosedDiningOrder(order);
+                      const visibleOrderItems = isWaiterRole && !closed
                         ? order.items.filter((item) => item.status !== "Done" && item.status !== "Cancelled")
                         : order.items;
                       const productionOrderComplete =
@@ -4661,7 +4736,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         order.items.length > 0 &&
                         order.items.every((item) => ["Ready", "Done"].includes(item.status));
                       const waiterOrderServed =
-                        isWaiterRole &&
+                        isWaiterRole && !closed &&
                         order.items.length > 0 &&
                         visibleOrderItems.length === 0;
                       const compactOrder = productionOrderComplete || waiterOrderServed;
@@ -4695,6 +4770,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <div>
                               <div className="text-xs uppercase tracking-[0.2em] text-[#c9a56a]">
                                 {a.orders.table}
+                                {closed && (
+                                  <span className="ml-2 text-emerald-200">
+                                    {order.status === "Paid" ? a.orders.paid : adminLocalText(adminLanguage, "Приключена", "Closed", "Закрыт")}
+                                  </span>
+                                )}
                               </div>
                               <div className="mt-1 text-xl font-semibold text-[#fff4df]">{order.tableLabel}</div>
                             </div>
@@ -4787,7 +4867,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                 </div>
 
                                 <div className="flex flex-wrap gap-2">
-                                  {isProductionRole && order.status === "New" && (
+                                  {!closed && isProductionRole && order.status === "New" && (
                                     <button
                                       type="button"
                                       onClick={() => updateDiningOrderStatus(order.id, "Seen")}
@@ -4796,7 +4876,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                       {adminLanguage === "bg" ? "Приета" : "Accepted"}
                                     </button>
                                   )}
-                                  {isWaiterRole && !order.assignedWaiterId && (
+                                  {!closed && isWaiterRole && !order.assignedWaiterId && (
                                     <button
                                       type="button"
                                       onClick={() => claimDiningOrder(order.id)}
@@ -4816,15 +4896,15 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                           {a.orders.markSeen}
                                         </button>
                                       )}
-                                      <button
+                                      {!closed && <button
                                         type="button"
                                         onClick={() => updateDiningOrderStatus(order.id, "Paid")}
                                         className="rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-3 py-2 text-xs font-semibold text-emerald-100"
                                       >
                                         {a.orders.paid}
-                                      </button>
+                                      </button>}
                                     </>
-                                  ) : !isProductionRole && (
+                                  ) : !closed && !isProductionRole && (
                                     <>
                                       <button
                                         type="button"
@@ -4904,6 +4984,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                               </button>
                                             )}
                                           </div>
+                                        ) : closed ? (
+                                          <span className="text-sm text-white">× {item.quantity}</span>
                                         ) : (
                                           <div className="flex items-center overflow-hidden rounded-full border border-white/10">
                                             <button type="button" onClick={() => updateConsumptionItem(item.id, item.quantity - 1)} className="px-3 py-1 text-[#f2d39a]" aria-label={`${a.orders.addItem} ${item.name}`}>-</button>
@@ -4917,7 +4999,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                 ))}
                               </div>
 
-                              {!isProductionRole && (
+                              {!closed && !isProductionRole && (
                               <div className="mt-4 rounded-2xl border border-emerald-300/15 bg-emerald-400/10 p-4">
                                 <div className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-emerald-100">
                                   {a.orders.addItem}
@@ -6369,23 +6451,27 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             )}
 
             {activeTab === "inventory" && isProVersion && !isWaiterRole && !isProductionRole && (
-              <InventoryModule
-                adminLanguage={adminLanguage}
-                adminFetch={adminFetch}
-                menuItems={menuItems}
-                loadMenuItems={loadMenuItems}
-              />
+              <AdminSection language={adminLanguage}>
+                <InventoryModule
+                  adminLanguage={adminLanguage}
+                  adminFetch={adminFetch}
+                  menuItems={menuItems}
+                  loadMenuItems={loadMenuItems}
+                />
+              </AdminSection>
             )}
 
             {canUseMaintenance && (activeTab === "maintenance" || (activeTab === "dev" && isDeveloperRole && developerSection === "maintenance")) && (
               <>
-                <MaintenanceModule
-                  adminLanguage={adminLanguage}
-                  adminFetch={adminFetch}
-                  loadReservations={loadReservations}
-                  loadDiningOrders={loadDiningOrders}
-                  isProVersion={isProVersion}
-                />
+                <AdminSection language={adminLanguage}>
+                  <MaintenanceModule
+                    adminLanguage={adminLanguage}
+                    adminFetch={adminFetch}
+                    loadReservations={loadReservations}
+                    loadDiningOrders={loadDiningOrders}
+                    isProVersion={isProVersion}
+                  />
+                </AdminSection>
                 {activeTab === "dev" && isDeveloperRole && (
                   <DeveloperDataTools language={adminLanguage} onClearData={clearReservationsAndOrders} />
                 )}
@@ -6580,10 +6666,12 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             )}
 
             {activeTab === "marketing" && canManageMarketing && (
-              <MarketingModule
-                adminLanguage={adminLanguage}
-                adminFetch={adminFetch}
-              />
+              <AdminSection language={adminLanguage}>
+                <MarketingModule
+                  adminLanguage={adminLanguage}
+                  adminFetch={adminFetch}
+                />
+              </AdminSection>
             )}
 
             {activeTab === "customers" && (

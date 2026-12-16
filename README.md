@@ -31,8 +31,7 @@ Restaurant context is resolved by the API's tenancy layer. Domain, route and oth
 
 This repository was renamed from `casa-di-fratelli` to **`seatmap`**. The restaurant's name, tenant identifiers and existing service URLs do not need to change with the repository name.
 
-The default branch is `main`. Changes go through pull requests and the required
-`Verify` web/backend checks. Each application has a separate deployment target;
+The default branch is `main`. Pull requests run the `Verify` workflow for web, backend and mobile. Check branch rules separately for required jobs. Each application has a separate deployment target;
 a successful web deployment does not imply that the API was deployed too.
 See [release operations and migrations](docs/release-operations.md).
 
@@ -73,13 +72,14 @@ VITE_COFEIN_API_BASE_URL=http://localhost:5183 npm --prefix frontend run dev:cof
 VITE_API_BASE_URL=http://localhost:5183 npm --prefix frontend run dev:admin
 ```
 
-Configure local tenant/database settings before starting the backend:
+Configure isolated development databases and initial owner credentials for every active restaurant. Initialize the schema and then start the HTTP service.
 
 ```sh
+dotnet run --project backend/SeatMap.Api/SeatMap.Api.csproj -- --MigrateRestaurants=true
 dotnet run --project backend/SeatMap.Api/SeatMap.Api.csproj
 ```
 
-The API's startup can run migrations and compatibility initialization. Use development databases; do not point a local test instance at production. Restaurant connection settings and the platform database are configured separately. See [multi-tenancy](docs/multi-tenancy.md) and [guest database setup](mobile/docs/GUEST_ACCOUNTS.md).
+HTTP startup leaves migrations disabled by default. To initialize one active restaurant add `--MigrationTenant=<id>` to the migration command. Keep local processes off production databases. Restaurant connection settings and the platform database are configured separately. See [multi-tenancy](docs/multi-tenancy.md) and [guest database setup](mobile/docs/GUEST_ACCOUNTS.md).
 
 Build individual web targets:
 
@@ -89,6 +89,14 @@ npm --prefix frontend run build:cofein
 npm --prefix frontend run build:admin
 dotnet build backend/SeatMap.Api/SeatMap.Api.csproj
 ```
+
+To exercise a full installation locally without existing database credentials, run the disposable integration check with PostgreSQL tools on PATH. It creates its own databases, loads synthetic data, checks concurrent writes and restores a test backup.
+
+```sh
+python3 scripts/check-shared-admin-local.py --fixtures-root . --extended --report /tmp/seatmap-integration.json
+```
+
+See [release verification](docs/release-operations.md) for the site packaging tests, [Cofein menu comparison](docs/cofein-menu-check.md) and [booking mail operations](docs/email-operations.md).
 
 ## Documentation
 

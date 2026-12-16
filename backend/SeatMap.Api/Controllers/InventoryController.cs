@@ -92,11 +92,15 @@ public class InventoryController : ControllerBase
     [HttpPut("items/{id:int}")]
     public async Task<IActionResult> UpdateItem(int id, [FromBody] InventoryItemRequest request)
     {
-        var item = await _db.InventoryItems.FindAsync(id);
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var item = (await InventoryWriteTransaction.LoadIngredientsAsync(_db, [id])).SingleOrDefault();
         if (item == null) return NotFound();
 
         var validation = ValidateItemRequest(request);
         if (validation != null) return validation;
+
+        if (request.ExpectedQuantity.HasValue && request.ExpectedQuantity != item.CurrentQuantity)
+            return Conflict(new { message = "Stock changed since this form was opened. Reload the ingredient and try again." });
 
         var before = new { item.Name, item.Category, item.Unit, item.CurrentQuantity, item.MinimumQuantity, item.UnitCost, item.IsActive };
         item.Name = request.Name.Trim();
@@ -110,6 +114,7 @@ public class InventoryController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "update", "InventoryItem", item.Id.ToString(), before, item);
+        await transaction.CommitAsync();
 
         return Ok(item);
     }
@@ -217,7 +222,8 @@ public class InventoryController : ControllerBase
         if (request.Quantity == 0)
             return BadRequest(new { message = "Quantity must not be zero." });
 
-        var item = await _db.InventoryItems.FindAsync(request.InventoryItemId);
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var item = (await InventoryWriteTransaction.LoadIngredientsAsync(_db, [request.InventoryItemId])).SingleOrDefault();
         if (item == null) return NotFound();
 
         var admin = AdminAuthService.Current(HttpContext);
@@ -238,6 +244,7 @@ public class InventoryController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "adjust", "InventoryItem", item.Id.ToString(), after: new { item.Id, item.CurrentQuantity, movement.Type, movement.Quantity });
+        await transaction.CommitAsync();
 
         return Ok(new { item.Id, item.CurrentQuantity, Movement = movement });
     }
@@ -595,6 +602,7 @@ public class InventoryAuditsController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateAudit(int id, [FromBody] ConfirmInventoryAuditRequest request)
     {
+        await using var transaction = await InventoryWriteTransaction.ForAuditAsync(_db, id);
         var audit = await _db.InventoryAudits
             .Include(x => x.Lines)
             .FirstOrDefaultAsync(x => x.Id == id);
@@ -614,6 +622,7 @@ public class InventoryAuditsController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "update-audit", "InventoryAudit", audit.Id.ToString(), after: new { audit.Id, Lines = audit.Lines.Count });
+        await transaction.CommitAsync();
 
         return await GetAudit(audit.Id);
     }
@@ -621,6 +630,7 @@ public class InventoryAuditsController : ControllerBase
     [HttpPost("{id:int}/confirm")]
     public async Task<IActionResult> ConfirmAudit(int id, [FromBody] ConfirmInventoryAuditRequest request)
     {
+        await using var transaction = await InventoryWriteTransaction.ForAuditAsync(_db, id);
         var audit = await _db.InventoryAudits
             .Include(x => x.Lines)
             .FirstOrDefaultAsync(x => x.Id == id);
@@ -643,13 +653,14 @@ public class InventoryAuditsController : ControllerBase
             line.DifferenceQuantity = line.ActualQuantity - line.ExpectedQuantity;
         }
 
-        var itemIds = audit.Lines.Select(x => x.InventoryItemId).ToList();
-        var items = await _db.InventoryItems.Where(x => itemIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id);
+        var corrections = audit.Lines.Where(x => x.DifferenceQuantity != 0).ToArray();
+        var itemIds = corrections.Select(x => x.InventoryItemId).ToArray();
+        var items = (await InventoryWriteTransaction.LoadIngredientsAsync(_db, itemIds)).ToDictionary(x => x.Id);
 
-        foreach (var line in audit.Lines)
+        foreach (var line in corrections)
         {
-            if (!items.TryGetValue(line.InventoryItemId, out var item)) continue;
-            if (line.DifferenceQuantity == 0) continue;
+            if (!items.TryGetValue(line.InventoryItemId, out var item) || item.CurrentQuantity != line.ExpectedQuantity)
+                return Conflict(new { message = "Stock changed since this count. Start a new audit before correcting it.", line.InventoryItemId });
 
             item.CurrentQuantity = line.ActualQuantity;
             item.UpdatedAtUtc = now;
@@ -673,6 +684,7 @@ public class InventoryAuditsController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "confirm-audit", "InventoryAudit", audit.Id.ToString(), after: new { audit.Id, audit.Status });
+        await transaction.CommitAsync();
 
         return await GetAudit(audit.Id);
     }
@@ -680,6 +692,7 @@ public class InventoryAuditsController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteAudit(int id)
     {
+        await using var transaction = await InventoryWriteTransaction.ForAuditAsync(_db, id);
         var audit = await _db.InventoryAudits
             .Include(x => x.Lines)
             .FirstOrDefaultAsync(x => x.Id == id);
@@ -692,6 +705,7 @@ public class InventoryAuditsController : ControllerBase
         _db.InventoryAudits.Remove(audit);
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "delete-audit", "InventoryAudit", id.ToString(), before: new { audit.Id, audit.Title });
+        await transaction.CommitAsync();
 
         return NoContent();
     }
@@ -709,6 +723,7 @@ public class InventoryItemRequest
     public string Category { get; set; } = string.Empty;
     public string Unit { get; set; } = "g";
     public decimal CurrentQuantity { get; set; }
+    public decimal? ExpectedQuantity { get; set; }
     public decimal MinimumQuantity { get; set; }
     public decimal UnitCost { get; set; }
     public bool IsActive { get; set; } = true;

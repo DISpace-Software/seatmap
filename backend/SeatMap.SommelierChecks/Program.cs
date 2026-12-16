@@ -50,6 +50,20 @@ async Task<System.Text.Json.JsonElement> Query(SommelierRequest request) {
  return System.Text.Json.JsonSerializer.SerializeToElement(result.Value);
 }
 Check((await Query(new() { DishId = 1 })).GetProperty("recommendations").GetArrayLength() == 1, "Available local wine recommended");
+// Mobile switches language independently of the restaurant's translation completeness.
+Check((await Query(new() { DishId = 1, Language = "ru" })).GetProperty("recommendations")[0].GetProperty("name").GetString() == "Wine", "Missing wine translation falls back to restaurant name");
+Check((await Query(new() { DishId = 1, MaxPriceMinor = 800 })).GetProperty("recommendations").GetArrayLength() == 1, "Wine priced exactly at budget remains eligible");
+Check(controller.Response.Headers.CacheControl == "no-store", "Recommendations cannot cache stale restaurant stock");
+Check(await controller.Recommend(new() { DishId = 999 }) is Microsoft.AspNetCore.Mvc.NotFoundObjectResult, "Unknown dish returns not found");
+var menuWine = await db.MenuItems.SingleAsync(x => x.Id == 2);
+menuWine.IsActive = false; await db.SaveChangesAsync();
+Check((await Query(new() { DishId = 1 })).GetProperty("recommendations").GetArrayLength() == 0, "Hidden menu wine is never recommended");
+menuWine.IsActive = true; menuWine.Price = 0; await db.SaveChangesAsync();
+Check((await Query(new() { DishId = 1 })).GetProperty("recommendations").GetArrayLength() == 0, "Wine without a valid selling price is excluded");
+menuWine.Price = 8; await db.SaveChangesAsync();
+actualWine.Verified = false; await platform.SaveChangesAsync();
+Check((await Query(new() { DishId = 1 })).GetProperty("recommendations").GetArrayLength() == 0, "Unverified shared catalogue wine cannot leak into recommendations");
+actualWine.Verified = true; await platform.SaveChangesAsync();
 Check((await Query(new() { DishId = 1, MaxPriceMinor = 799 })).GetProperty("recommendations").GetArrayLength() == 0, "Budget enforced");
 Check((await Query(new() { DishId = 1, Serving = "bottle" })).GetProperty("recommendations").GetArrayLength() == 0, "Serving enforced");
 Check((await Query(new() { DishId = 1, Style = "red" })).GetProperty("recommendations").GetArrayLength() == 0, "Style enforced");
@@ -57,7 +71,12 @@ var offer = await db.SommelierProfiles.SingleAsync(x => x.MenuItemId == 2); offe
 Check((await Query(new() { DishId = 1 })).GetProperty("recommendations").GetArrayLength() == 0, "Unavailable wine excluded");
 var foodProfile = await db.SommelierProfiles.SingleAsync(x => x.MenuItemId == 1); foodProfile.Verified = false; offer.Available = true; await db.SaveChangesAsync();
 Check((await Query(new() { DishId = 1, MaxPriceMinor = 1 })).GetProperty("status").GetString() == "no_match", "Empty generic budget result is clearly reported");
+Check((await Query(new() { DishId = 1, Style = "red" })).GetProperty("status").GetString() == "no_match", "Consultation enforces style");
+Check((await Query(new() { DishId = 1, Serving = "bottle" })).GetProperty("status").GetString() == "no_match", "Consultation enforces serving");
+Check((await Query(new() { DishId = 1, Serving = "glass", Style = "white" })).GetProperty("status").GetString() == "consultation", "Verified menu options match both filters");
 var fallback = await Query(new() { DishId = 1 });
+Check((await Query(new() { DishId = 1, Language = "ru" })).GetProperty("menuOptions")[0].GetProperty("name").GetString() == "Wine", "Consultation also falls back when translation is missing");
+
 Check(fallback.GetProperty("status").GetString() == "consultation" && fallback.GetProperty("recommendations").GetArrayLength() == 0, "Generic wine is consultation, not invented pairing");
 await using var otherConnection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:"); await otherConnection.OpenAsync();
 await using var otherDb = new SeatMap.Api.Data.AppDbContext(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<SeatMap.Api.Data.AppDbContext>().UseSqlite(otherConnection).Options); await otherDb.Database.EnsureCreatedAsync();

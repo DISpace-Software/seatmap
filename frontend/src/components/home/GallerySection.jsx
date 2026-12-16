@@ -22,7 +22,10 @@ export default function GallerySection({ t }) {
             className={`${idx === 1 ? "md:translate-y-8" : ""} reveal-fade group overflow-hidden rounded-[24px] border border-white/10 bg-white/[0.04] p-2 shadow-2xl shadow-black/25`}
           >
             <img
-              src={src}
+              src={`${src}-480.webp`}
+              srcSet={`${src}-480.webp 480w, ${src}-960.webp 960w`}
+              sizes="(max-width: 767px) 100vw, (max-width: 1280px) 33vw, 400px"
+              decoding="async" loading="lazy"
               alt={`${t.galleryAlt} ${idx + 1}`}
               className="h-80 w-full rounded-[18px] object-cover transition duration-500 group-hover:scale-[1.035]"
             />

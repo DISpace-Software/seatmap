@@ -65,7 +65,7 @@ public sealed class ReservationBookingNotifications(
         var guestName = WebUtility.HtmlEncode(reservation.GuestName);
         var confirmUrl = WebUtility.HtmlEncode($"{GetFrontendUrl()}/reservation-confirm?token={Uri.EscapeDataString(token)}");
 
-        await _emailService.SendAsync(
+        var accepted = await _emailService.TrySendTransactionalAsync(
             reservation.Email,
             $"Потвърдете резервацията си · {brand.Name}",
             $"""
@@ -77,7 +77,7 @@ public sealed class ReservationBookingNotifications(
                 <p>Получихме заявката Ви за резервация. За да пазим масите коректно за всички гости, моля потвърдете резервацията от бутона по-долу.</p>
                 <div style="background:#fff3df;border:1px solid #ead8bd;border-radius:16px;padding:16px;margin:20px 0">
                   <p style="margin:0"><strong>Дата:</strong> {reservation.ReservedDate:dd.MM.yyyy} г.</p>
-                  <p style="margin:6px 0 0"><strong>Час:</strong> {reservation.ReservedTime}</p>
+                  <p style="margin:6px 0 0"><strong>Час:</strong> {WebUtility.HtmlEncode(reservation.ReservedTime)}</p>
                   <p style="margin:6px 0 0"><strong>Гости:</strong> {reservation.GuestCount}</p>
                 </div>
                 <p>
@@ -88,10 +88,11 @@ public sealed class ReservationBookingNotifications(
                 <p style="color:#6b7280;font-size:14px">Ако не сте направили тази резервация, просто игнорирайте това писмо.</p>
               </div>
             </div>
-            """
+            """,
+            $"booking-confirm-{_branding.TenantId}-{reservation.Id}"
         );
+        if (!accepted) throw new HttpRequestException("Booking confirmation delivery was not acknowledged.");
     }
-
 
     private async Task SendAdminReservationEmailAsync(Reservation reservation)
     {
@@ -101,7 +102,7 @@ public sealed class ReservationBookingNotifications(
         if (string.IsNullOrWhiteSpace(adminEmail))
             return;
 
-        var adminUrl = $"{GetFrontendUrl()}/admin";
+        var adminUrl = WebUtility.HtmlEncode(RestaurantPublicLinks.GetAdminUrl(tenant, configuration));
 
         await _emailService.SendAsync(
             adminEmail,
@@ -109,14 +110,14 @@ public sealed class ReservationBookingNotifications(
             $"""
             <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1f2937">
               <h2>Нова потвърдена резервация в {htmlRestaurantName}</h2>
-              <p><strong>Гост:</strong> {reservation.GuestName}</p>
-              <p><strong>Телефон:</strong> {reservation.Phone}</p>
-              <p><strong>Email:</strong> {reservation.Email}</p>
+              <p><strong>Гост:</strong> {WebUtility.HtmlEncode(reservation.GuestName)}</p>
+              <p><strong>Телефон:</strong> {WebUtility.HtmlEncode(reservation.Phone)}</p>
+              <p><strong>Email:</strong> {WebUtility.HtmlEncode(reservation.Email)}</p>
               <p><strong>Дата:</strong> {reservation.ReservedDate:dd.MM.yyyy} г.</p>
-              <p><strong>Час:</strong> {reservation.ReservedTime}</p>
-              <p><strong>Маси:</strong> {string.Join(", ", reservation.Tables.Select(t => t.TableCode))}</p>
+              <p><strong>Час:</strong> {WebUtility.HtmlEncode(reservation.ReservedTime)}</p>
+              <p><strong>Маси:</strong> {WebUtility.HtmlEncode(string.Join(", ", reservation.Tables.Select(t => t.TableCode)))}</p>
               <p><strong>Гости:</strong> {reservation.GuestCount}</p>
-              <p><strong>Специални изисквания:</strong> {reservation.Notes}</p>
+              <p><strong>Специални изисквания:</strong> {WebUtility.HtmlEncode(reservation.Notes)}</p>
               <p>
                 <a href="{adminUrl}" style="display:inline-block;background:#c9a56a;color:#111827;padding:12px 18px;border-radius:12px;text-decoration:none;font-weight:700">
                   Отвори админ панела

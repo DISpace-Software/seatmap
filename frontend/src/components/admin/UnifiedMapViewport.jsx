@@ -122,6 +122,11 @@ export default function UnifiedMapViewport({
       worldRef.current.style.transition = animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "transform 260ms cubic-bezier(.22,.8,.3,1)"
         : "none";
+      // Counterbalance zoom for a readable digit without redrawing the map on pan.
+      const badgeScale = Math.min(3.2, Math.max(0.74, 0.94 / camera.scale)).toFixed(2);
+      if (worldRef.current.style.getPropertyValue("--map-count-scale") !== badgeScale)
+        worldRef.current.style.setProperty("--map-count-scale", badgeScale);
+      worldRef.current.toggleAttribute("data-compact-tables", !hallNavigation && camera.scale < 0.72);
       worldRef.current.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.scale})`;
     }
     if (animate || persist) setScaleLabel(camera.scale);
@@ -155,12 +160,12 @@ export default function UnifiedMapViewport({
       fitToBounds(detailBoundsRef.current, animate);
       return;
     }
-    if (viewMode === "section") {
+    if (viewMode === "section" || (autoExpand && !hallNavigation && zones.length === 1)) {
       fitToBounds(getZone(activeZone), animate);
       return;
     }
     fitToMap(animate);
-  }, [activeZone, fitToBounds, fitToMap, viewMode, getZone, hallNavigation]);
+  }, [activeZone, fitToBounds, fitToMap, viewMode, getZone, hallNavigation, autoExpand, zones.length]);
 
   const focusZone = React.useCallback((zoneId) => {
     const zone = getZone(zoneId);
@@ -223,6 +228,7 @@ export default function UnifiedMapViewport({
       if (!initializedRef.current) {
         initializedRef.current = true;
         if (!hallNavigation && readSavedCamera(storageKey)) applyCamera(cameraRef.current, { persist: false });
+        else if (!hallNavigation && autoExpand && next.width < 700) fitToBounds(getZone(activeZone), false);
         else fitToCurrentView(false);
       } else if (hallNavigation) {
         fitToCurrentView(false);
@@ -232,7 +238,7 @@ export default function UnifiedMapViewport({
     });
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [applyCamera, fitToCurrentView, storageKey, hallNavigation]);
+  }, [applyCamera, fitToCurrentView, storageKey, hallNavigation, autoExpand, activeZone, fitToBounds, getZone]);
 
   React.useLayoutEffect(() => {
     if (hallNavigation && initializedRef.current) fitToCurrentView(true);
@@ -425,6 +431,8 @@ export default function UnifiedMapViewport({
 
   const labels = language === "bg"
     ? { in: "Увеличи", out: "Намали", fit: "Покажи цялата карта", reset: "Начален изглед", zone: "Премини към зона", fullscreen: "Отвори картата на цял екран", exitFullscreen: "Затвори цял екран" }
+    : language === "ru"
+    ? { in: "Увеличить", out: "Уменьшить", fit: "Показать всю карту", reset: "Начальный вид", zone: "Перейти в зону", fullscreen: "Открыть карту на весь экран", exitFullscreen: "Выйти из полноэкранного режима" }
     : { in: "Zoom in", out: "Zoom out", fit: "Fit to map", reset: "Reset view", zone: "Jump to zone", fullscreen: "Open map fullscreen", exitFullscreen: "Exit fullscreen" };
 
   const toggleFullscreen = async () => {
@@ -458,8 +466,8 @@ export default function UnifiedMapViewport({
           <button type="button" onClick={() => zoomAtCenter(-1)} aria-label={labels.out} title={labels.out} className="ghost-button h-11 w-11 rounded-xl text-xl">−</button>
           <span className="hidden min-w-[58px] text-center text-xs font-semibold text-white/50 sm:block">{Math.round(scaleLabel * 100)}%</span>
           <button type="button" onClick={() => zoomAtCenter(1)} aria-label={labels.in} title={labels.in} className="ghost-button h-11 w-11 rounded-xl text-xl">+</button>
-          <button type="button" onClick={() => fitToCurrentView(true)} aria-label={hallNavigation && viewMode === "section" ? (language === "bg" ? "Покажи избраната част" : language === "ru" ? "Показать выбранную часть" : "Fit selected section") : labels.fit} title={labels.fit} className="ghost-button min-h-[44px] rounded-xl px-3 text-xs font-semibold">{hallNavigation ? (language === "bg" ? "Побери" : language === "ru" ? "Целиком" : "Fit") : "Fit"}</button>
-          {!hallNavigation && <button type="button" onClick={() => { window.localStorage.removeItem(storageKey); fitToCurrentView(true); }} aria-label={labels.reset} title={labels.reset} className="ghost-button hidden min-h-[44px] rounded-xl px-3 text-xs font-semibold sm:block">Reset</button>}
+          <button type="button" onClick={() => fitToCurrentView(true)} aria-label={hallNavigation && viewMode === "section" ? (language === "bg" ? "Покажи избраната част" : language === "ru" ? "Показать выбранную часть" : "Fit selected section") : labels.fit} title={labels.fit} className="ghost-button min-h-[44px] rounded-xl px-3 text-xs font-semibold">{language === "bg" ? "Побери" : language === "ru" ? "Целиком" : "Fit"}</button>
+          {!hallNavigation && <button type="button" onClick={() => { window.localStorage.removeItem(storageKey); fitToCurrentView(true); }} aria-label={labels.reset} title={labels.reset} className="ghost-button hidden min-h-[44px] rounded-xl px-3 text-xs font-semibold sm:block">{language === "bg" ? "Начало" : language === "ru" ? "Сброс" : "Reset"}</button>}
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -468,8 +476,8 @@ export default function UnifiedMapViewport({
             className="luxury-button min-h-[44px] rounded-xl px-3 text-xs font-semibold sm:px-4"
           >
             {isExpanded
-              ? language === "bg" ? "Затвори" : "Close"
-              : language === "bg" ? "Цял екран" : "Fullscreen"}
+              ? language === "bg" ? "Затвори" : language === "ru" ? "Закрыть" : "Close"
+              : language === "bg" ? "Цял екран" : language === "ru" ? "На весь экран" : "Fullscreen"}
           </button>
         </div>
   );
@@ -499,14 +507,14 @@ export default function UnifiedMapViewport({
         selectionSummary={selectionSummary}
         viewMode={viewMode}
         onViewModeChange={onViewModeChange}
-      /> : <div className="mb-3 flex flex-wrap items-center gap-2">
+      /> : <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <select
           name="mapZone"
           value={activeZone}
           onChange={(event) => focusZone(event.target.value)}
           aria-label={labels.zone}
           title={labels.zone}
-          className="min-h-[44px] min-w-0 flex-1 rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-sm font-semibold text-[#fff4df] outline-none sm:max-w-[280px]"
+          className="min-h-[44px] min-w-0 flex-1 basis-[215px] rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-sm font-semibold text-[#fff4df] outline-none sm:max-w-[280px]"
         >
           {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
         </select>
@@ -525,6 +533,7 @@ export default function UnifiedMapViewport({
           {expandedControls}
         </div>
       ) : null}
+      {hud && <div className="shift-map-stats">{hud}</div>}
       <div
         ref={viewportRef}
         data-admin-swipe-lock="true"
@@ -578,11 +587,6 @@ export default function UnifiedMapViewport({
         >
           {children}
         </div>
-        {hud ? (
-          <div className="pointer-events-none absolute right-3 top-3 z-[80] sm:right-4 sm:top-4">
-            {hud}
-          </div>
-        ) : null}
       </div>
       {overlay}
     </ShellElement>

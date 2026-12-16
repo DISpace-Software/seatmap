@@ -32,7 +32,25 @@ const spaces = [
 ];
 
 function Photo({ id, alt, className = '', eager = false, sizes = '100vw' }) {
-  return <img className={className} src={`/cofein/${id}-1280.webp`} srcSet={`/cofein/${id}-640.webp 640w, /cofein/${id}-1280.webp 1280w, /cofein/${id}-1920.webp 1920w`} sizes={sizes} alt={alt} width="1920" height="1440" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" />;
+  const image = useRef(null);
+  const [near, setNear] = useState(() => eager || typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (eager || near) return;
+    // Native lazy loading may fetch the entire gallery several screens ahead.
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        setNear(true);
+      }
+    }, { rootMargin: '400px 0px' });
+    observer.observe(image.current);
+    return () => observer.disconnect();
+  }, [eager, near]);
+  const load = eager || near;
+  return <img ref={image} className={className}
+    src={load ? `/cofein/${id}-1280.webp` : undefined}
+    srcSet={load ? `/cofein/${id}-640.webp 640w, /cofein/${id}-1280.webp 1280w, /cofein/${id}-1920.webp 1920w` : undefined}
+    sizes={sizes} alt={alt} width="1920" height="1440" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} decoding="async" />;
 }
 function Wordmark() {
   return <CofeinBrand className="wordmark" />;

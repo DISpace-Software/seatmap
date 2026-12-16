@@ -11,6 +11,7 @@ import '../../data/seatmap_repository.dart';
 import '../../state/app_controller.dart';
 import '../components.dart';
 import '../theme.dart';
+import '../widgets/selection_motion.dart';
 import '../maps/cofein_seat_map.dart';
 import 'discovery_screens.dart';
 import 'support_screens.dart';
@@ -173,9 +174,14 @@ class _SeatMapScreenState extends State<SeatMapScreen>
         ) &&
         error == null &&
         !loading;
+    // IDs remain in selection/API requests; customer summaries expose capacity
+    // rather than the restaurant's operational table numbering.
     final selectionText = selection.isEmpty
         ? context.l10n.msgChooseYourTable
-        : '${selection.length == 1 ? context.l10n.msgTable : context.l10n.msgTables} ${selection.map((table) => table.label).join(' + ')}';
+        : context.l10n.msgPSeatsP(
+            '${selection.fold<int>(0, (sum, table) => sum + table.capacity)}',
+            context.l10n.msgSelected,
+          );
     return Scaffold(
       body: Padding(
         padding: EdgeInsets.only(top: topInset(context)),
@@ -520,37 +526,40 @@ class _SeatMapScreenState extends State<SeatMapScreen>
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        selectionText,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                  child: SelectionSummary(
+                    selection: selected,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          selectionText,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 5),
-                      Text(
-                        selection.length == 1 &&
-                                selection.first.description.isNotEmpty
-                            ? selection.first.description
-                            : selection.isEmpty
-                            ? context.l10n.msgTapAnAvailableTableOnTheMap
-                            : context.l10n.msgPSeatsP(
-                                (selection.fold(
-                                  0,
-                                  (sum, table) => sum + table.capacity,
-                                )).toString(),
-                                (guestLabel(widget.controller.guestCount))
-                                    .toString(),
-                              ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: SeatMapColors.muted,
+                        SizedBox(height: 5),
+                        Text(
+                          selection.length == 1 &&
+                                  selection.first.description.isNotEmpty
+                              ? selection.first.description
+                              : selection.isEmpty
+                              ? context.l10n.msgTapAnAvailableTableOnTheMap
+                              : context.l10n.msgPSeatsP(
+                                  (selection.fold(
+                                    0,
+                                    (sum, table) => sum + table.capacity,
+                                  )).toString(),
+                                  (guestLabel(widget.controller.guestCount))
+                                      .toString(),
+                                ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: SeatMapColors.muted,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 ChoicePill(
@@ -634,13 +643,15 @@ class _ZoomableFloorMap extends StatefulWidget {
 
 class _ZoomableFloorMapState extends State<_ZoomableFloorMap> {
   final transformation = TransformationController();
-  bool fitted = false;
+  Size? fittedViewport;
   String _geometry(List<SeatTable> tables) =>
       tables.map((t) => '${t.id}:${t.x}:${t.y}:${t.wide}').join('|');
   @override
   void didUpdateWidget(covariant _ZoomableFloorMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_geometry(oldWidget.tables) != _geometry(widget.tables)) fitted = false;
+    if (_geometry(oldWidget.tables) != _geometry(widget.tables)) {
+      fittedViewport = null;
+    }
   }
 
   @override
@@ -681,9 +692,9 @@ class _ZoomableFloorMapState extends State<_ZoomableFloorMap> {
           viewport.maxWidth / width,
           viewport.maxHeight / height,
         );
-        if (!fitted) {
+        if (fittedViewport != viewport.biggest) {
           transformation.value = Matrix4.diagonal3Values(fit, fit, 1);
-          fitted = true;
+          fittedViewport = viewport.biggest;
         }
         return Stack(
           children: [
@@ -694,16 +705,24 @@ class _ZoomableFloorMapState extends State<_ZoomableFloorMap> {
                 minScale: fit,
                 maxScale: 4,
                 boundaryMargin: EdgeInsets.all(40),
+                // Center narrow and wide rooms without stretching their landmarks.
+                // Keeping padding inside the viewer also centers the fit button reset.
                 child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: _FloorCanvas(
-                    tables: widget.tables,
-                    landmarks: widget.landmarks,
-                    selected: widget.selected,
-                    onTap: widget.onTap,
-                    demo: false,
-                    terrace: false,
+                  width: viewport.maxWidth / fit,
+                  height: viewport.maxHeight / fit,
+                  child: Center(
+                    child: SizedBox(
+                      width: width,
+                      height: height,
+                      child: _FloorCanvas(
+                        tables: widget.tables,
+                        landmarks: widget.landmarks,
+                        selected: widget.selected,
+                        onTap: widget.onTap,
+                        demo: false,
+                        terrace: false,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -761,6 +780,7 @@ class _FloorCanvas extends StatelessWidget {
               ),
               for (final table in tables)
                 Positioned(
+                  key: ValueKey(table.id),
                   left:
                       (21 + innerWidth * table.x / 100 - (table.wide ? 30 : 22))
                           .clamp(0, width - 60),
@@ -769,11 +789,11 @@ class _FloorCanvas extends StatelessWidget {
                     height - 60,
                   ),
                   child: Semantics(
+                    key: ValueKey('seat-table-${table.id}'),
                     button: true,
                     selected: selected.contains(table.id),
                     enabled: !table.occupied,
-                    label: context.l10n.msgTablePPSeatsP(
-                      (table.label).toString(),
+                    label: context.l10n.msgPSeatsP(
                       (table.capacity).toString(),
                       (table.occupied
                               ? context.l10n.msgOccupied259
@@ -783,11 +803,13 @@ class _FloorCanvas extends StatelessWidget {
                           .toString(),
                     ),
                     child: Tooltip(
-                      message: context.l10n.msgTablePPSeatsP262(
-                        (table.label).toString(),
+                      message: context.l10n.msgPSeatsP(
                         (table.capacity).toString(),
-                        (table.occupied ? context.l10n.msgOccupied263 : '')
-                            .toString(),
+                        table.occupied
+                            ? context.l10n.msgOccupied259
+                            : selected.contains(table.id)
+                            ? context.l10n.msgSelected260
+                            : context.l10n.msgAvailable261,
                       ),
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -795,23 +817,26 @@ class _FloorCanvas extends StatelessWidget {
                         child: SizedBox(
                           width: table.wide ? 60 : 44,
                           height: 52,
-                          child: CustomPaint(
-                            painter: _TablePainter(
-                              selected: selected.contains(table.id),
-                              occupied: table.occupied,
-                              wide: table.wide,
-                            ),
-                            child: Center(
-                              child: Text(
-                                table.label,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected.contains(table.id)
-                                      ? SeatMapColors.background
-                                      : table.occupied
-                                      ? SeatMapColors.muted
-                                      : SeatMapColors.text,
+                          child: SelectionPulse(
+                            active: selected.contains(table.id),
+                            child: CustomPaint(
+                              painter: _TablePainter(
+                                selected: selected.contains(table.id),
+                                occupied: table.occupied,
+                                wide: table.wide,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '${table.capacity}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: selected.contains(table.id)
+                                        ? SeatMapColors.background
+                                        : table.occupied
+                                        ? SeatMapColors.muted
+                                        : SeatMapColors.text,
+                                  ),
                                 ),
                               ),
                             ),

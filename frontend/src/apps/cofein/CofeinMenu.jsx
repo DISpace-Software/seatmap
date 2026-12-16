@@ -29,10 +29,10 @@ export default function CofeinMenu({ initialDepartment = 'food' }) {
   }, [searchTerm, categories, selected]);
   const count = result.reduce((total, category) => total + category.items.length, 0);
 
-  function changeDepartment(next) {
+  function changeDepartment(next, keepSearch = false) {
     setDepartment(next);
     setCategoryId(sections[next][0].id);
-    setQuery('');
+    if (!keepSearch) setQuery('');
   }
   function changeCategory(id) {
     setCategoryId(id);
@@ -74,7 +74,10 @@ export default function CofeinMenu({ initialDepartment = 'food' }) {
             <div className="menu-dish-meta"><span>{item.portion}</span>{item.allergenIds?.length > 0 && <span title={describeAllergens(item.allergenIds)}><span aria-hidden="true">Алергени: {item.allergenIds.join(', ')}</span><span className="menu-sr-only">Алергени: {describeAllergens(item.allergenIds)}.</span></span>}</div>
           </article>)}</div>
         </section>)}
-        {!count && <div className="menu-empty"><h3>Да опитаме друго?</h3><p>Няма предложения с „{query}“ в този раздел.</p><button type="button" className="menu-reset" onClick={clearSearch}>Изчисти търсенето</button></div>}
+        {!count && <div className="menu-empty"><h3>Да опитаме друго?</h3><p>Няма предложения с „{query}“ в този раздел.</p>
+          <button type="button" className="menu-reset" onClick={() => changeDepartment(department === 'food' ? 'drinks' : 'food', true)}>
+            Потърси в {department === 'food' ? 'бара' : 'кухнята'}
+          </button>{' '}<button type="button" className="menu-reset" onClick={clearSearch}>Изчисти търсенето</button></div>}
         <details className="menu-allergens"><summary>Информация за алергените <span aria-hidden="true">+</span></summary><p>Номерата са от печатното меню. Липсата на обозначение не означава липса на алергени. За конкретно ястие или напитка попитай екипа.</p><dl>{allergens.map(allergen => <div key={allergen.id}><dt>{allergen.id}</dt><dd>{allergen.label}</dd></div>)}</dl></details>
       </div>
     </div>

@@ -296,7 +296,8 @@ export default function CofeinBooking({ onClose, onBusyChange }) {
       </div>}
       {finished && <div className="cofein-booking-result">
         <div className="cofein-booking-result-icon"><BookingIcon kind={submission.status === 'unknown' ? 'phone' : 'check'} /></div>
-        <p role="status">{submission.status === 'unknown' ? <>Не получихме потвърждение от системата. Възможно е резервацията да е записана. Свържете се с <CofeinBrand compact />, преди да изпратите нова.</> : submission.result?.status === 'Approved' ? 'Резервацията Ви е потвърдена.' : 'Изпратихме линк на посочения имейл. Отворете го, за да потвърдите резервацията. Проверете и папката „Спам“.'}</p>
+        <p role="status">{submission.status === 'unknown' ? <>Не получихме потвърждение от системата. Възможно е резервацията да е записана. Свържете се с <CofeinBrand compact />, преди да изпратите нова.</> : submission.result?.status === 'Approved' ? 'Резервацията Ви е потвърдена.' : 'Заявката е записана. Потвърдете от линка в имейла. Проверете и папката „Спам“. Ако писмото не пристигне, обадете ни се, без да правите нова резервация.'}</p>
+        {submission.result?.requiresEmailConfirmation && telephone && <a href={`tel:${telephone}`}>{phoneLabel}</a>}
         {submission.result && <><p className="cofein-booking-reference">Резервация №{submission.result.id}</p><dl className="cofein-booking-receipt">
           <div><dt>Кога</dt><dd>{dateLabel(submission.result.reservedDate)} · {submission.result.reservedTime}</dd></div>
           <div><dt>Гости</dt><dd>{guestsLabel(submission.result.guestCount)}</dd></div>

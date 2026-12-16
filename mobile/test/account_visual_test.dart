@@ -56,8 +56,9 @@ void main() {
           final bytes = await screenshot.toByteData(
             format: ui.ImageByteFormat.png,
           );
-          await File('docs/screenshots/$file.png')
-              .writeAsBytes(bytes!.buffer.asUint8List());
+          final output = File('docs/screenshots/$file.png');
+          await output.parent.create(recursive: true);
+          await output.writeAsBytes(bytes!.buffer.asUint8List());
         });
       }
 

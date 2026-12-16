@@ -110,16 +110,6 @@ public class DiningOrdersController : ControllerBase
         return role is AdminRoleAccess.Kitchen or AdminRoleAccess.Bar or AdminRoleAccess.Owner or AdminRoleAccess.Administrator or AdminRoleAccess.Developer;
     }
 
-    private static bool CanProductionRoleSeeItem(string role, DiningOrderItem item)
-    {
-        return role switch
-        {
-            AdminRoleAccess.Kitchen => item.Kind == "Dish",
-            AdminRoleAccess.Bar => item.Kind == "Drink",
-            _ => true
-        };
-    }
-
     private static bool CanWorkWithOrder(AdminPrincipal? admin, DiningOrder order)
     {
         if (admin == null) return false;
@@ -148,11 +138,11 @@ public class DiningOrdersController : ControllerBase
     {
         var admin = AdminAuthService.Current(HttpContext);
         var role = AdminRoleAccess.Normalize(admin?.Role);
+        var poll = await AdminListRevision.ReadAsync(_db, HttpContext, admin, orders: true);
+        if (poll?.Unchanged == true) return Ok(poll);
+
         var query = _db.DiningOrders
-            .Include(x => x.Items)
-            .Include(x => x.Reservation)
-                .ThenInclude(x => x!.Tables)
-            .AsQueryable();
+            .AsNoTracking();
 
         if (role == AdminRoleAccess.Waiter && admin != null)
         {
@@ -167,11 +157,10 @@ public class DiningOrdersController : ControllerBase
             query = query.Where(x => x.Items.Any(item => item.Kind == "Drink"));
         }
 
-        var orderEntities = await query
+        var orders = await query
             .OrderByDescending(x => x.CreatedAtUtc)
-            .ToListAsync();
-
-        var orders = orderEntities.Select(x => new
+            .ThenByDescending(x => x.Id)
+            .Select(x => new
             {
                 x.Id,
                 x.ReservationId,
@@ -188,15 +177,16 @@ public class DiningOrdersController : ControllerBase
                 x.CreatedAtUtc,
                 Reservation = x.Reservation == null ? null : new
                 {
-                    x.Reservation.Phone,
-                    x.Reservation.Email,
+                    Phone = role == AdminRoleAccess.Kitchen || role == AdminRoleAccess.Bar ? null : x.Reservation.Phone,
+                    Email = role == AdminRoleAccess.Kitchen || role == AdminRoleAccess.Bar ? null : x.Reservation.Email,
                     x.Reservation.ReservedDate,
                     x.Reservation.ReservedTime,
                     x.Reservation.IsWalkIn,
                     TableIds = x.Reservation.Tables.Select(t => t.TableCode).ToList()
                 },
                 Items = x.Items
-                    .Where(item => CanProductionRoleSeeItem(role, item))
+                    .Where(item => (role != AdminRoleAccess.Kitchen || item.Kind == "Dish")
+                        && (role != AdminRoleAccess.Bar || item.Kind == "Drink"))
                     .Select(item => new
                     {
                         item.Id,
@@ -211,9 +201,9 @@ public class DiningOrdersController : ControllerBase
                         item.WaiterSeenAtUtc
                     }).ToList()
             })
-            .ToList();
+            .ToListAsync(HttpContext.RequestAborted);
 
-        return Ok(orders);
+        return Ok(poll?.Snapshot(orders) ?? orders);
     }
 
     [HttpGet("reservation/{reservationId:int}")]
@@ -355,6 +345,23 @@ public class DiningOrdersController : ControllerBase
         });
     }
 
+    private static bool IsClosed(DiningOrder order) =>
+        order.InventoryConsumedAtUtc.HasValue || InventoryConsumptionService.IsFinalOrderStatus(order.Status);
+
+    private Task<DiningOrder?> FindOpenOrderAsync(int reservationId) =>
+        _db.DiningOrders.Include(x => x.Items)
+            .Where(x => x.ReservationId == reservationId && x.InventoryConsumedAtUtc == null &&
+                x.Status != "Paid" && x.Status != "Completed" && x.Status != "Cancelled")
+            .OrderBy(x => x.CreatedAtUtc)
+            .ThenBy(x => x.Id)
+            .FirstOrDefaultAsync();
+
+    private Task<bool> IsAssignedToOtherWaiterAsync(int reservationId, AdminPrincipal? admin) =>
+        admin != null && AdminRoleAccess.Normalize(admin.Role) == AdminRoleAccess.Waiter
+            ? _db.DiningOrders.AnyAsync(x => x.ReservationId == reservationId && x.Status != "Cancelled" &&
+                x.AssignedWaiterId.HasValue && x.AssignedWaiterId != admin.Id)
+            : Task.FromResult(false);
+
     [HttpPost("request")]
     public async Task<IActionResult> CreateGuestRequest([FromBody] CreateDiningOrderGuestRequest request)
     {
@@ -375,11 +382,8 @@ public class DiningOrdersController : ControllerBase
         if (!reservation.IsArrived || reservation.Status == "Cancelled")
             return BadRequest(new { message = "This order link is not active." });
 
-        var order = await _db.DiningOrders
-            .Include(x => x.Items)
-            .Where(x => x.ReservationId == reservation.Id && x.Status != "Cancelled")
-            .OrderBy(x => x.CreatedAtUtc)
-            .FirstOrDefaultAsync();
+        await using var transaction = await InventoryWriteTransaction.ForReservationAsync(_db, reservation.Id);
+        var order = await FindOpenOrderAsync(reservation.Id);
 
         if (order == null)
         {
@@ -409,6 +413,7 @@ public class DiningOrdersController : ControllerBase
         await RecalculateOrderTotalAsync(order);
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "guest-request", "DiningOrder", order.Id.ToString(), after: new { order.Id, order.ReservationId, Type = requestType });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, Type = requestType });
     }
@@ -421,6 +426,7 @@ public class DiningOrdersController : ControllerBase
         if (request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.Name) || request.UnitPrice < 0)
             return BadRequest(new { message = "Order item is required." });
 
+        await using var transaction = await InventoryWriteTransaction.ForReservationAsync(_db, reservationId);
         var reservation = await _db.Reservations
             .Include(x => x.Tables)
             .FirstOrDefaultAsync(x => x.Id == reservationId);
@@ -428,11 +434,10 @@ public class DiningOrdersController : ControllerBase
         if (reservation == null)
             return NotFound();
 
-        var order = await _db.DiningOrders
-            .Include(x => x.Items)
-            .Where(x => x.ReservationId == reservationId && x.Status != "Cancelled")
-            .OrderBy(x => x.CreatedAtUtc)
-            .FirstOrDefaultAsync();
+        if (await IsAssignedToOtherWaiterAsync(reservationId, admin))
+            return Forbid();
+
+        var order = await FindOpenOrderAsync(reservationId);
 
         if (order == null)
         {
@@ -457,6 +462,7 @@ public class DiningOrdersController : ControllerBase
         AddOrIncreaseItem(order, request, itemSource, await ResolveItemKindAsync(request));
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "add-item", "DiningOrder", order.Id.ToString(), after: new { order.Id, order.ReservationId, order.TotalPrice });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, order.TotalPrice });
     }
@@ -469,6 +475,7 @@ public class DiningOrdersController : ControllerBase
         if (request.Quantity <= 0 || string.IsNullOrWhiteSpace(request.Name) || request.UnitPrice < 0)
             return BadRequest(new { message = "Order item is required." });
 
+        await using var transaction = await InventoryWriteTransaction.ForOrderAsync(_db, orderId);
         var order = await _db.DiningOrders
             .Include(x => x.Items)
             .FirstOrDefaultAsync(x => x.Id == orderId && x.Status != "Cancelled");
@@ -479,11 +486,15 @@ public class DiningOrdersController : ControllerBase
         if (!CanWorkWithOrder(admin, order))
             return Forbid();
 
+        if (IsClosed(order))
+            return Conflict(new { message = "Closed orders cannot be edited. Start a new order." });
+
         AssignToWaiterIfNeeded(order, admin);
         var itemSource = AdminRoleAccess.Normalize(admin?.Role) == AdminRoleAccess.Waiter ? "Waiter" : "Admin";
         AddOrIncreaseItem(order, request, itemSource, await ResolveItemKindAsync(request));
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "add-item", "DiningOrder", order.Id.ToString(), after: new { order.Id, order.ReservationId, order.TotalPrice });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, order.TotalPrice });
     }
@@ -494,6 +505,7 @@ public class DiningOrdersController : ControllerBase
     public async Task<IActionResult> UpdateItemQuantity(int itemId, [FromBody] UpdateDiningOrderItemRequest request, int? orderId = null)
     {
         var admin = AdminAuthService.Current(HttpContext);
+        await using var transaction = await InventoryWriteTransaction.ForItemAsync(_db, itemId);
         var item = await _db.DiningOrderItems.FirstOrDefaultAsync(x =>
             x.Id == itemId &&
             (!orderId.HasValue || x.DiningOrderId == orderId.Value));
@@ -510,6 +522,9 @@ public class DiningOrdersController : ControllerBase
         if (!CanWorkWithOrder(admin, order))
             return Forbid();
 
+        if (IsClosed(order))
+            return Conflict(new { message = "Closed orders cannot be edited. Start a new order." });
+
         if (request.Quantity <= 0)
         {
             _db.DiningOrderItems.Remove(item);
@@ -525,6 +540,7 @@ public class DiningOrdersController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "update-item", "DiningOrder", order.Id.ToString(), after: new { order.Id, order.TotalPrice });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, order.TotalPrice });
     }
@@ -534,6 +550,7 @@ public class DiningOrdersController : ControllerBase
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateDiningOrderStatusRequest request)
     {
         var admin = AdminAuthService.Current(HttpContext);
+        await using var transaction = await InventoryWriteTransaction.ForOrderAsync(_db, id);
         var order = await _db.DiningOrders.FindAsync(id);
 
         if (order == null)
@@ -558,18 +575,27 @@ public class DiningOrdersController : ControllerBase
                 .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.WaiterSeenAtUtc, DateTime.UtcNow));
 
             await _audit.RecordAsync(HttpContext, "waiter-seen", "DiningOrder", order.Id.ToString(), new { Status = previousStatus }, new { SeenAtUtc = DateTime.UtcNow });
+            await transaction.CommitAsync();
             return Ok(new { order.Id, order.Status });
         }
 
-        order.Status = nextStatus;
-        await _db.SaveChangesAsync();
+        var finalizing = InventoryConsumptionService.IsFinalOrderStatus(nextStatus);
+        if (!finalizing && IsClosed(order))
+            return Conflict(new { message = "Closed orders cannot be reopened." });
 
-        if (InventoryConsumptionService.IsFinalOrderStatus(nextStatus))
+        order.Status = nextStatus;
+        InventoryConsumptionResult? consumption = null;
+        if (finalizing)
         {
-            await _inventory.ConsumeOrderAsync(order.Id, admin, $"Order marked as {nextStatus}");
+            consumption = await _inventory.StageConsumptionAsync(order, admin);
+            if (!consumption.Success)
+                return Conflict(new { message = consumption.Message });
         }
 
-        await _audit.RecordAsync(HttpContext, "update-status", "DiningOrder", order.Id.ToString(), new { Status = previousStatus }, new { order.Status });
+        await _db.SaveChangesAsync();
+        await _audit.RecordAsync(HttpContext, "update-status", "DiningOrder", order.Id.ToString(),
+            new { Status = previousStatus }, new { order.Status, Consumption = consumption });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, order.Status });
     }
@@ -582,9 +608,13 @@ public class DiningOrdersController : ControllerBase
         if (admin == null || AdminRoleAccess.Normalize(admin.Role) != AdminRoleAccess.Waiter)
             return Forbid();
 
+        await using var transaction = await InventoryWriteTransaction.ForOrderAsync(_db, id);
         var order = await _db.DiningOrders.FindAsync(id);
         if (order == null)
             return NotFound();
+
+        if (IsClosed(order))
+            return Conflict(new { message = "Closed orders cannot be claimed." });
 
         if (order.AssignedWaiterId.HasValue && order.AssignedWaiterId.Value != admin.Id)
             return Conflict(new { message = "Order is already assigned to another waiter." });
@@ -595,6 +625,7 @@ public class DiningOrdersController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "claim", "DiningOrder", order.Id.ToString(), after: new { order.Id, order.AssignedWaiterId, order.AssignedWaiterName });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, order.AssignedWaiterId, order.AssignedWaiterName, order.ClaimedAtUtc });
     }
@@ -607,6 +638,7 @@ public class DiningOrdersController : ControllerBase
         if (admin == null || AdminRoleAccess.Normalize(admin.Role) != AdminRoleAccess.Waiter)
             return Forbid();
 
+        await using var transaction = await InventoryWriteTransaction.ForReservationAsync(_db, reservationId);
         var reservation = await _db.Reservations
             .Include(x => x.Tables)
             .FirstOrDefaultAsync(x => x.Id == reservationId);
@@ -614,10 +646,10 @@ public class DiningOrdersController : ControllerBase
         if (reservation == null)
             return NotFound();
 
-        var order = await _db.DiningOrders
-            .Where(x => x.ReservationId == reservationId && x.Status != "Cancelled")
-            .OrderBy(x => x.CreatedAtUtc)
-            .FirstOrDefaultAsync();
+        if (await IsAssignedToOtherWaiterAsync(reservationId, admin))
+            return Conflict(new { message = "Reservation is already assigned to another waiter." });
+
+        var order = await FindOpenOrderAsync(reservationId);
 
         if (order == null)
         {
@@ -632,10 +664,6 @@ public class DiningOrdersController : ControllerBase
             };
             _db.DiningOrders.Add(order);
         }
-        else if (order.AssignedWaiterId.HasValue && order.AssignedWaiterId.Value != admin.Id)
-        {
-            return Conflict(new { message = "Reservation is already assigned to another waiter." });
-        }
 
         order.AssignedWaiterId = admin.Id;
         order.AssignedWaiterName = admin.Name;
@@ -643,6 +671,7 @@ public class DiningOrdersController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "claim-reservation", "DiningOrder", order.Id.ToString(), after: new { order.Id, order.ReservationId, order.AssignedWaiterId, order.AssignedWaiterName });
+        await transaction.CommitAsync();
 
         return Ok(new { order.Id, order.ReservationId, order.AssignedWaiterId, order.AssignedWaiterName, order.ClaimedAtUtc });
     }
@@ -655,6 +684,7 @@ public class DiningOrdersController : ControllerBase
         if (admin == null)
             return Forbid();
 
+        await using var transaction = await InventoryWriteTransaction.ForItemAsync(_db, itemId);
         var item = await _db.DiningOrderItems
             .Include(x => x.DiningOrder)
                 .ThenInclude(x => x!.Items)
@@ -689,7 +719,7 @@ public class DiningOrdersController : ControllerBase
         var previousStatus = item.Status;
         item.Status = nextStatus;
 
-        if (item.DiningOrder.Items.Count > 0 && item.DiningOrder.Items.All(x => x.Status == "Ready" || x.Status == "Done"))
+        if (!IsClosed(item.DiningOrder) && item.DiningOrder.Items.Count > 0 && item.DiningOrder.Items.All(x => x.Status == "Ready" || x.Status == "Done"))
         {
             item.DiningOrder.Status = "Done";
         }
@@ -704,6 +734,7 @@ public class DiningOrdersController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "update-item-status", "DiningOrderItem", item.Id.ToString(), new { Status = previousStatus }, new { item.Status, OrderStatus = item.DiningOrder.Status });
+        await transaction.CommitAsync();
 
         return Ok(new { item.Id, item.Status, OrderId = item.DiningOrderId, OrderStatus = item.DiningOrder.Status });
     }
@@ -713,6 +744,7 @@ public class DiningOrdersController : ControllerBase
     public async Task<IActionResult> AddItemInventoryExtra(int itemId, [FromBody] CreateDiningOrderItemInventoryExtraRequest request)
     {
         var admin = AdminAuthService.Current(HttpContext);
+        await using var transaction = await InventoryWriteTransaction.ForItemAsync(_db, itemId);
         var item = await _db.DiningOrderItems
             .Include(x => x.DiningOrder)
             .Include(x => x.InventoryExtras)
@@ -724,7 +756,7 @@ public class DiningOrdersController : ControllerBase
         if (!CanWorkWithOrder(admin, item.DiningOrder))
             return Forbid();
 
-        if (item.DiningOrder.InventoryConsumedAtUtc.HasValue)
+        if (IsClosed(item.DiningOrder))
             return Conflict(new { message = "Inventory was already consumed for this order." });
 
         if (request.InventoryItemId <= 0 || request.Quantity <= 0)
@@ -743,6 +775,7 @@ public class DiningOrdersController : ControllerBase
 
         await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "add-inventory-extra", "DiningOrderItem", item.Id.ToString(), after: new { item.Id, request.InventoryItemId, request.Quantity });
+        await transaction.CommitAsync();
 
         return Ok(new { item.Id, item.DiningOrderId });
     }

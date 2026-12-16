@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import '../motion.dart';
+import '../widgets/restaurant_cover.dart';
+import '../widgets/selection_motion.dart';
+import '../widgets/visit_times.dart';
 import '../restaurant_contact.dart';
 import '../../l10n/language.dart';
 
@@ -100,20 +103,28 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         child: IndexedStack(
           index: tab,
           children: [
-            DiscoveryScreen(
-              controller: widget.controller,
-              onOpen: openRestaurant,
-              onSearch: () => setState(() {
-                favoritesOnly = false;
-                tab = 1;
-              }),
+            // The indexed stack keeps both lists mounted. Only the visible
+            // list may provide a photo for a shared-element transition.
+            HeroMode(
+              enabled: tab == 0,
+              child: DiscoveryScreen(
+                controller: widget.controller,
+                onOpen: openRestaurant,
+                onSearch: () => setState(() {
+                  favoritesOnly = false;
+                  tab = 1;
+                }),
+              ),
             ),
-            SearchScreen(
-              controller: widget.controller,
-              onOpen: openRestaurant,
-              favoritesOnly: favoritesOnly,
-              onFavoritesChange: (value) =>
-                  setState(() => favoritesOnly = value),
+            HeroMode(
+              enabled: tab == 1,
+              child: SearchScreen(
+                controller: widget.controller,
+                onOpen: openRestaurant,
+                favoritesOnly: favoritesOnly,
+                onFavoritesChange: (value) =>
+                    setState(() => favoritesOnly = value),
+              ),
             ),
             BookingsScreen(
               controller: widget.controller,
@@ -314,36 +325,49 @@ class DiscoveryScreen extends StatelessWidget {
                 letterSpacing: -.7,
               ),
             ),
-            Spacer(),
-            InkWell(
-              onTap: () => chooseCity(context, controller),
-              borderRadius: BorderRadius.circular(30),
-              child: Container(
-                height: 33,
-                padding: EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: SeatMapColors.surface,
-                  border: Border.all(color: SeatMapColors.line),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.location_on_outlined,
-                      color: SeatMapColors.lavender,
-                      size: 16,
+            SizedBox(width: 8),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: InkWell(
+                  onTap: controller.cityIds.isEmpty
+                      ? null
+                      : () => chooseCity(context, controller),
+                  borderRadius: BorderRadius.circular(30),
+                  child: Container(
+                    height: 33,
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: SeatMapColors.surface,
+                      border: Border.all(color: SeatMapColors.line),
+                      borderRadius: BorderRadius.circular(24),
                     ),
-                    SizedBox(width: 4),
-                    Text(
-                      controller.selectedCityLabel,
-                      style: TextStyle(fontSize: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.location_on_outlined,
+                          color: SeatMapColors.lavender,
+                          size: 16,
+                        ),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            controller.cityIds.isEmpty
+                                ? context.l10n.msgYourCity
+                                : controller.selectedCityLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        Icon(
+                          Icons.expand_more,
+                          size: 15,
+                          color: SeatMapColors.muted,
+                        ),
+                      ],
                     ),
-                    Icon(
-                      Icons.expand_more,
-                      size: 15,
-                      color: SeatMapColors.muted,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -359,18 +383,23 @@ class DiscoveryScreen extends StatelessWidget {
             letterSpacing: -.9,
           ),
         ),
-        SizedBox(height: 7),
-        Text(
-          context.l10n.msgRestaurantTablesInP(
-            (controller.selectedCityLabel == context.l10n.msgSofia
-                    ? context.l10n.msgSofia23
-                    : controller.selectedCityLabel == context.l10n.msgPlovdiv
-                    ? context.l10n.msgPlovdiv25
-                    : controller.selectedCityLabel)
-                .toString(),
+        if (controller.cityIds.isNotEmpty) ...[
+          SizedBox(height: 7),
+          Text(
+            controller.selectedCity.isEmpty
+                ? context.l10n.noCityDirectory
+                : context.l10n.msgRestaurantTablesInP(
+                    (controller.selectedCityLabel == context.l10n.msgSofia
+                            ? context.l10n.msgSofia23
+                            : controller.selectedCityLabel ==
+                                  context.l10n.msgPlovdiv
+                            ? context.l10n.msgPlovdiv25
+                            : controller.selectedCityLabel)
+                        .toString(),
+                  ),
+            style: TextStyle(fontSize: 14, color: SeatMapColors.muted),
           ),
-          style: TextStyle(fontSize: 14, color: SeatMapColors.muted),
-        ),
+        ],
         SizedBox(height: 17),
         SearchParameters(controller: controller, onSearch: onSearch),
         SizedBox(height: 24),
@@ -413,12 +442,15 @@ class DiscoveryScreen extends StatelessWidget {
           ],
         ),
         SizedBox(height: 13),
+        if (!controller.loading && controller.cachedDirectoryAt != null)
+          _DirectoryWarning(controller),
         if (controller.loading)
           SizedBox(
             height: 270,
             child: Center(child: CircularProgressIndicator()),
           )
-        else if (controller.error != null)
+        else if (controller.error != null &&
+            controller.cachedDirectoryAt == null)
           _LoadError(
             message: controller.error!,
             onRetry: controller.refreshRestaurants,
@@ -438,28 +470,30 @@ class DiscoveryScreen extends StatelessWidget {
               onTap: () => onOpen(controller.visibleRestaurants[1]),
             ),
           ],
-          SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.l10n.msgForASpecialEvening,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -.5,
+          if (controller.visibleRestaurants.length > 2) ...[
+            SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    context.l10n.msgForASpecialEvening,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.5,
+                    ),
                   ),
                 ),
-              ),
-              SizedBox(width: 12),
-              Icon(
-                Icons.auto_awesome_outlined,
-                size: 19,
-                color: SeatMapColors.lavender,
-              ),
-            ],
-          ),
-          SizedBox(height: 12),
+                SizedBox(width: 12),
+                Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 19,
+                  color: SeatMapColors.lavender,
+                ),
+              ],
+            ),
+            SizedBox(height: 12),
+          ],
           ...controller.visibleRestaurants
               .skip(2)
               .map(
@@ -595,7 +629,7 @@ class RestaurantCard extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                RestaurantPhoto(restaurant.imageAsset),
+                RestaurantCover(restaurant),
                 if (restaurant.badge != null)
                   Positioned(
                     top: 13,
@@ -656,40 +690,52 @@ class RestaurantCard extends StatelessWidget {
                     restaurant.cuisine.isEmpty
                         ? context.l10n.restaurantLabel
                         : restaurant.cuisine,
-                    restaurant.area,
+                    restaurant.area.isEmpty
+                        ? restaurant.address
+                        : restaurant.area,
                   ].where((value) => value.isNotEmpty).join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: SeatMapColors.muted),
                 ),
                 SizedBox(height: 16),
-                Row(
-                  children: restaurant.availableTimes
-                      .take(3)
-                      .map(
-                        (time) => Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(
-                              right:
-                                  time == restaurant.availableTimes.take(3).last
-                                  ? 0
-                                  : 12,
-                            ),
-                            child: ChoicePill(
-                              time,
-                              onTap: () {
-                                controller.setSearch(time: time);
-                                onTap();
-                              },
-                              selected: time == controller.selectedTime,
-                              height: 34,
-                              padding: 5,
+                if (!controller.demoMode)
+                  Text(
+                    context.l10n.checkTables,
+                    style: const TextStyle(
+                      color: SeatMapColors.lavender,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                else
+                  Row(
+                    children: restaurant.availableTimes
+                        .take(3)
+                        .map(
+                          (time) => Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                right:
+                                    time ==
+                                        restaurant.availableTimes.take(3).last
+                                    ? 0
+                                    : 12,
+                              ),
+                              child: ChoicePill(
+                                time,
+                                onTap: () {
+                                  controller.setSearch(time: time);
+                                  onTap();
+                                },
+                                selected: time == controller.selectedTime,
+                                height: 34,
+                                padding: 5,
+                              ),
                             ),
                           ),
-                        ),
-                      )
-                      .toList(),
-                ),
+                        )
+                        .toList(),
+                  ),
               ],
             ),
           ),
@@ -723,7 +769,7 @@ class CompactRestaurantCard extends StatelessWidget {
               child: SizedBox(
                 width: 89,
                 height: 89,
-                child: RestaurantPhoto(restaurant.imageAsset),
+                child: RestaurantCover(restaurant, compact: true),
               ),
             ),
             SizedBox(width: 13),
@@ -743,27 +789,38 @@ class CompactRestaurantCard extends StatelessWidget {
                       restaurant.cuisine.isEmpty
                           ? context.l10n.restaurantLabel
                           : restaurant.cuisine,
-                      restaurant.area,
+                      restaurant.area.isEmpty
+                          ? restaurant.address
+                          : restaurant.area,
                     ].where((value) => value.isNotEmpty).join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11, color: SeatMapColors.muted),
                   ),
                   SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    children: restaurant.availableTimes
-                        .take(2)
-                        .map(
-                          (time) => ChoicePill(
-                            time,
-                            onTap: onTap,
-                            height: 25,
-                            padding: 14,
-                          ),
-                        )
-                        .toList(),
-                  ),
+                  if (restaurant.availableTimes.isEmpty)
+                    Text(
+                      context.l10n.checkTables,
+                      style: const TextStyle(
+                        color: SeatMapColors.lavender,
+                        fontSize: 12,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      children: restaurant.availableTimes
+                          .take(2)
+                          .map(
+                            (time) => ChoicePill(
+                              time,
+                              onTap: onTap,
+                              height: 25,
+                              padding: 14,
+                            ),
+                          )
+                          .toList(),
+                    ),
                 ],
               ),
             ),
@@ -780,26 +837,6 @@ class CompactRestaurantCard extends StatelessWidget {
       ),
     ),
   );
-}
-
-class RestaurantPhoto extends StatelessWidget {
-  const RestaurantPhoto(this.asset, {super.key, this.fit = BoxFit.cover});
-  final String asset;
-  final BoxFit fit;
-  @override
-  Widget build(BuildContext context) => asset.startsWith('http')
-      ? Image.network(
-          asset,
-          fit: fit,
-          errorBuilder: (_, _, _) =>
-              Image.asset('assets/images/cosmos.png', fit: fit),
-        )
-      : Image.asset(
-          asset,
-          fit: fit,
-          errorBuilder: (_, _, _) =>
-              Image.asset('assets/images/cosmos.png', fit: fit),
-        );
 }
 
 class Rating extends StatelessWidget {
@@ -834,6 +871,7 @@ class FavoriteButton extends StatelessWidget {
       final saved = controller.favorites.contains(restaurant.id);
       return CircleButton(
         icon: saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        pulse: saved,
         tooltip: saved
             ? context.l10n.msgRemoveFromFavourites
             : context.l10n.msgAddToFavourites,
@@ -850,11 +888,13 @@ class CircleButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.tooltip,
+    this.pulse = false,
     this.color = SeatMapColors.text,
   });
   final IconData icon;
   final VoidCallback onTap;
   final String? tooltip;
+  final bool pulse;
   final Color color;
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -868,7 +908,10 @@ class CircleButton extends StatelessWidget {
         side: BorderSide(color: SeatMapColors.line),
         padding: EdgeInsets.zero,
       ),
-      icon: Icon(icon, size: 23, color: color),
+      icon: SelectionPulse(
+        active: pulse,
+        child: Icon(icon, size: 23, color: color),
+      ),
     ),
   );
 }
@@ -909,7 +952,7 @@ class _SearchScreenState extends State<SearchScreen> {
           (restaurant) =>
               (!widget.favoritesOnly ||
                   widget.controller.favorites.contains(restaurant.id)) &&
-              '${restaurant.name} ${restaurant.cuisine} ${restaurant.area}'
+              '${restaurant.name} ${restaurant.cuisine} ${restaurant.area} ${restaurant.address}'
                   .toLowerCase()
                   .contains(query.toLowerCase()) &&
               (cuisine.isEmpty ||
@@ -952,35 +995,39 @@ class _SearchScreenState extends State<SearchScreen> {
                       controller: widget.controller,
                       onSearch: () => FocusScope.of(context).unfocus(),
                     ),
-                    SizedBox(height: 17),
-                    SizedBox(
-                      height: 36,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children:
-                            [
-                                  context.l10n.msgAll,
-                                  context.l10n.msgBulgarian,
-                                  context.l10n.msgEuropean,
-                                  context.l10n.msgItalian,
-                                ]
-                                .map(
-                                  (label) => Padding(
-                                    padding: EdgeInsets.only(right: 8),
-                                    child: ChoicePill(
-                                      label,
-                                      selected: cuisine.isEmpty
-                                          ? label == context.l10n.msgAll
-                                          : cuisine == label,
-                                      onTap: () =>
-                                          setState(() => cuisine = label),
-                                      padding: 15,
+                    if (widget.controller.visibleRestaurants.any(
+                      (r) => r.cuisine.isNotEmpty,
+                    )) ...[
+                      SizedBox(height: 17),
+                      SizedBox(
+                        height: 36,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children:
+                              [
+                                    context.l10n.msgAll,
+                                    context.l10n.msgBulgarian,
+                                    context.l10n.msgEuropean,
+                                    context.l10n.msgItalian,
+                                  ]
+                                  .map(
+                                    (label) => Padding(
+                                      padding: EdgeInsets.only(right: 8),
+                                      child: ChoicePill(
+                                        label,
+                                        selected: cuisine.isEmpty
+                                            ? label == context.l10n.msgAll
+                                            : cuisine == label,
+                                        onTap: () =>
+                                            setState(() => cuisine = label),
+                                        padding: 15,
+                                      ),
                                     ),
-                                  ),
-                                )
-                                .toList(),
+                                  )
+                                  .toList(),
+                        ),
                       ),
-                    ),
+                    ],
                     SizedBox(height: 16),
                     Row(
                       children: [
@@ -1013,9 +1060,18 @@ class _SearchScreenState extends State<SearchScreen> {
             ],
           ),
         ),
+        if (!widget.controller.loading &&
+            widget.controller.cachedDirectoryAt != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: _DirectoryWarning(widget.controller),
+            ),
+          ),
         if (widget.controller.loading)
           SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
-        else if (widget.controller.error != null)
+        else if (widget.controller.error != null &&
+            widget.controller.cachedDirectoryAt == null)
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.all(24),
@@ -1097,6 +1153,25 @@ class EmptyStateIcon extends StatelessWidget {
   );
 }
 
+class _DirectoryWarning extends StatelessWidget {
+  const _DirectoryWarning(this.controller);
+  final AppController controller;
+  @override
+  Widget build(BuildContext context) {
+    final date = controller.cachedDirectoryAt!;
+    final locale = MaterialLocalizations.of(context);
+    return TextButton.icon(
+      onPressed: controller.refreshRestaurants,
+      icon: const Icon(Icons.refresh_rounded),
+      label: Text(
+        context.l10n.directorySnapshot(
+          '${locale.formatShortDate(date)} ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
+        ),
+      ),
+    );
+  }
+}
+
 class _LoadError extends StatelessWidget {
   const _LoadError({required this.message, required this.onRetry});
   final String message;
@@ -1143,8 +1218,14 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
   late Restaurant restaurant;
   bool loading = false;
   String? error;
+  bool get exceedsPartyLimit =>
+      !loading &&
+      error == null &&
+      widget.controller.guestCount > restaurant.floorPlan.publicMaxGuests;
   List<String> get availableTimes => widget.controller.demoMode
       ? restaurant.availableTimes
+      : loading || error != null
+      ? const []
       : widget.controller.repository.timesFor(
           restaurant,
           widget.controller.selectedDate,
@@ -1171,10 +1252,11 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
     try {
       final result = await widget.controller.loadRestaurantDetail(restaurant);
       if (mounted) {
-        setState(() => restaurant = result);
-        if (!groupContactShown &&
-            restaurant.id == 'casa-di-fratelli' &&
-            widget.controller.guestCount > 8) {
+        setState(() {
+          restaurant = result;
+          loading = false;
+        });
+        if (!groupContactShown && exceedsPartyLimit) {
           groupContactShown = true;
           showRestaurantContact(
             context,
@@ -1183,11 +1265,6 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
             reason: context.l10n.msgForPGuestsPleaseContactTheRestaurant(
               widget.controller.guestCount.toString(),
             ),
-          );
-        }
-        if (!widget.controller.demoMode && availableTimes.isEmpty) {
-          widget.controller.setSearch(
-            date: DateTime.now().add(Duration(days: 1)),
           );
         }
         _ensureTime();
@@ -1216,21 +1293,7 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  RestaurantPhoto(restaurant.imageAsset),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0x33000000),
-                          Colors.transparent,
-                          SeatMapColors.background,
-                        ],
-                        stops: [0, .65, 1],
-                      ),
-                    ),
-                  ),
+                  RestaurantCover(restaurant, detail: true),
                   Positioned(
                     top: topInset(context) + 11,
                     left: 24,
@@ -1247,31 +1310,32 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                       restaurant: restaurant,
                     ),
                   ),
-                  Positioned(
-                    bottom: 15,
-                    right: 24,
-                    child: InkWell(
-                      onTap: () => _gallery(context),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: SeatMapColors.background.withValues(
-                            alpha: .85,
+                  if (restaurant.imageAsset.isNotEmpty)
+                    Positioned(
+                      bottom: 15,
+                      right: 24,
+                      child: InkWell(
+                        onTap: () => _gallery(context),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 7,
                           ),
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                        child: Text(
-                          widget.controller.demoMode
-                              ? context.l10n.msgOf
-                              : context.l10n.msgOf50,
-                          style: TextStyle(fontSize: 11),
+                          decoration: BoxDecoration(
+                            color: SeatMapColors.background.withValues(
+                              alpha: .85,
+                            ),
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          child: Text(
+                            widget.controller.demoMode
+                                ? context.l10n.msgOf
+                                : context.l10n.msgOf50,
+                            style: TextStyle(fontSize: 11),
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -1357,9 +1421,11 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                             await chooseDate(
                               context,
                               widget.controller,
-                              restaurant: restaurant,
+                              restaurant: loading || error != null
+                                  ? null
+                                  : restaurant,
                             );
-                            _ensureTime();
+                            if (mounted) _ensureTime();
                           },
                         ),
                       ),
@@ -1377,47 +1443,49 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                     ],
                   ),
                   SizedBox(height: 16),
-                  Text(
-                    context.l10n.msgAvailableTimes,
-                    style: TextStyle(fontSize: 12, color: SeatMapColors.muted),
-                  ),
-                  SizedBox(height: 8),
-                  SizedBox(
-                    height: 38,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: availableTimes.length,
-                      separatorBuilder: (_, _) => SizedBox(width: 9),
-                      itemBuilder: (_, index) => ChoicePill(
-                        availableTimes[index],
-                        selected:
-                            availableTimes[index] ==
-                            widget.controller.selectedTime,
-                        onTap: () => widget.controller.setSearch(
-                          time: availableTimes[index],
-                        ),
-                        height: 37,
-                        padding: 21,
+                  if (!loading && error == null) ...[
+                    Text(
+                      widget.controller.demoMode
+                          ? context.l10n.msgAvailableTimes
+                          : availableTimes.isEmpty
+                          ? context.l10n.noVisitTimes
+                          : context.l10n.chooseVisitTime,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: SeatMapColors.muted,
                       ),
                     ),
-                  ),
+                    SizedBox(height: 8),
+                    if (availableTimes.isNotEmpty)
+                      VisitTimes(
+                        times: availableTimes,
+                        selected: widget.controller.selectedTime,
+                        onSelected: (time) =>
+                            widget.controller.setSearch(time: time),
+                      ),
+                  ],
                   SizedBox(height: 23),
                   Divider(height: 1),
                   SizedBox(height: 21),
-                  Text(
-                    context.l10n.msgAboutTheRestaurant,
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                  ),
-                  SizedBox(height: 7),
-                  Text(
-                    restaurant.description,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.35,
-                      color: SeatMapColors.muted,
+                  if (restaurant.description.isNotEmpty) ...[
+                    Text(
+                      context.l10n.msgAboutTheRestaurant,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 21),
+                    SizedBox(height: 7),
+                    Text(
+                      restaurant.description,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: SeatMapColors.muted,
+                      ),
+                    ),
+                    SizedBox(height: 21),
+                  ],
                   InkWell(
                     onTap: () => _menu(context),
                     borderRadius: BorderRadius.circular(15),
@@ -1465,15 +1533,11 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
           border: Border(top: BorderSide(color: SeatMapColors.line)),
         ),
         child: PrimaryButton(
-          label:
-              restaurant.id == 'casa-di-fratelli' &&
-                  widget.controller.guestCount > 8
+          label: exceedsPartyLimit
               ? context.l10n.callRestaurant
               : context.l10n.msgChooseATable,
           loading: loading,
-          onPressed:
-              restaurant.id == 'casa-di-fratelli' &&
-                  widget.controller.guestCount > 8
+          onPressed: exceedsPartyLimit
               ? () => showRestaurantContact(
                   context,
                   restaurantName: restaurant.name,
@@ -1585,8 +1649,10 @@ Future<void> chooseDate(
   AppController controller, {
   Restaurant? restaurant,
 }) async {
-  final now = DateUtils.dateOnly(DateTime.now());
-  final last = now.add(Duration(days: restaurant?.maxDaysAhead ?? 365));
+  final now = restaurant == null || controller.demoMode
+      ? DateUtils.dateOnly(DateTime.now())
+      : controller.repository.restaurantToday(restaurant);
+  final last = DateUtils.addDaysToDate(now, restaurant?.maxDaysAhead ?? 365);
   final date = await showDatePicker(
     context: context,
     initialDate: controller.selectedDate.isBefore(now)
@@ -1595,6 +1661,7 @@ Future<void> chooseDate(
         ? last
         : controller.selectedDate,
     firstDate: now,
+    currentDate: now,
     lastDate: last,
     helpText: context.l10n.msgWhenShallWeMeet,
     cancelText: context.l10n.msgBack,
@@ -1658,8 +1725,8 @@ Future<void> chooseGuests(
   AppController controller, {
   Restaurant? restaurant,
 }) async {
-  final casa = restaurant?.id == 'casa-di-fratelli';
-  var guests = casa ? controller.guestCount.clamp(1, 8) : controller.guestCount;
+  final limit = (restaurant?.floorPlan.publicMaxGuests ?? 20).clamp(1, 20);
+  var guests = controller.guestCount.clamp(1, limit);
   await showSeatMapSheet<void>(
     context,
     title: context.l10n.msgHowManyGuests,
@@ -1704,13 +1771,15 @@ Future<void> chooseGuests(
               IconButton.outlined(
                 onPressed: guests < 20
                     ? () {
-                        if (casa && guests >= 8) {
+                        if (restaurant != null && guests >= limit) {
                           showRestaurantContact(
                             context,
-                            restaurantName: restaurant!.name,
+                            restaurantName: restaurant.name,
                             phone: restaurant.phone,
                             reason: context.l10n
-                                .msgForPGuestsPleaseContactTheRestaurant('9'),
+                                .msgForPGuestsPleaseContactTheRestaurant(
+                                  '${guests + 1}',
+                                ),
                           );
                         } else {
                           setState(() => guests++);
@@ -1740,31 +1809,25 @@ Future<void> chooseCity(BuildContext context, AppController controller) async {
     context,
     title: context.l10n.msgYourCity,
     child: Column(
-      children:
-          [
-                context.l10n.msgSofia,
-                context.l10n.msgPlovdiv,
-                context.l10n.msgVarna,
-                context.l10n.msgBurgas,
-              ]
-              .map(
-                (city) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.location_on_outlined,
-                    color: SeatMapColors.lavender,
-                  ),
-                  title: Text(city),
-                  trailing: controller.selectedCityLabel == city
-                      ? Icon(Icons.check_rounded, color: SeatMapColors.lavender)
-                      : null,
-                  onTap: () {
-                    controller.setSearch(city: city);
-                    Navigator.pop(context);
-                  },
-                ),
-              )
-              .toList(),
+      children: controller.cityIds
+          .map(
+            (city) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.location_on_outlined,
+                color: SeatMapColors.lavender,
+              ),
+              title: Text(controller.cityLabel(city)),
+              trailing: controller.selectedCity == city
+                  ? Icon(Icons.check_rounded, color: SeatMapColors.lavender)
+                  : null,
+              onTap: () {
+                controller.setSearch(city: city);
+                Navigator.pop(context);
+              },
+            ),
+          )
+          .toList(),
     ),
   );
 }

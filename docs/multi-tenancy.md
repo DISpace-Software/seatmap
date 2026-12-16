@@ -85,14 +85,14 @@ fallbacks only for the `DefaultConnection` tenant.
 2. Add one tenant definition. Do not create separate entries for `www`; add
    every frontend URL to `FrontendOrigins`.
 3. Add its connection string and unique initial admin credentials as secrets.
-4. Deploy its frontend with the shared backend in `VITE_API_BASE_URL`.
-5. Restart the backend.
+4. Initialize the new database with `dotnet SeatMap.Api.dll --MigrateRestaurants=true --MigrationTenant=<id>` from the reviewed build.
+5. Roll out the API and any dedicated website for this tenant.
 6. Sign in as `Owner` or `Developer`, open the administrator settings, and
    save the restaurant name, contacts, localized address/opening hours, logo,
    social links, timezone, and reservation limits.
 
-At startup the backend validates tenant configuration. With the default
-`Tenancy:MigrateOnStartup=true`, for every active tenant it:
+At startup the backend validates tenant configuration. HTTP startup defaults to
+`Tenancy:MigrateOnStartup=false`. The explicit restaurant migration command performs these steps for the selected active tenants.
 
 - opens that tenant database;
 - applies EF migrations;
@@ -105,11 +105,9 @@ At startup the backend validates tenant configuration. With the default
 
 The default menu must normally remain disabled for new brands.
 
-Restaurant initialization can instead run in a separate deployment command with
-`--MigrateRestaurants=true`, followed by HTTP startup with
-`Tenancy__MigrateOnStartup=false`. The opt-in platform database has independent
+Omitting `--MigrationTenant` with `--MigrateRestaurants=true` initializes all active tenants. The opt-in platform database has independent
 migrations and is never migrated automatically during HTTP startup. See the
-[rollout commands](seatmap-platform.md).
+[rollout commands](release-operations.md).
 
 ## Branding and business settings
 
@@ -201,10 +199,7 @@ SEO files (`robots.txt`, sitemap, web manifests), and legal documents are
 deployment content. Review or replace those files for each restaurant before
 publishing its public site.
 
-The shared backend remains one deployment failure domain: a failed startup
-migration for one tenant prevents the service from starting for every tenant.
-For a larger fleet, move migrations to a controlled deployment job and add
-per-tenant health monitoring.
+The shared backend remains one deployment failure domain. Invalid tenant configuration can prevent startup for every restaurant. Keep migrations separate from serving traffic and monitor per-tenant reads.
 
 Shared-database tenancy is deliberately unsupported. If added later, every
 tenant-owned table must receive `TenantId`, composite uniqueness constraints,

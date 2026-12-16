@@ -90,6 +90,31 @@ class AppLocalizationsBg extends AppLocalizations {
   String get msgPlovdiv25 => 'Пловдив';
 
   @override
+  String get cityUnspecified => 'Без посочен град';
+
+  @override
+  String get noCityDirectory => 'Ресторанти без посочен град';
+
+  @override
+  String get directoryHeading => 'Ресторанти';
+
+  @override
+  String get checkTables => 'Провери за маса';
+
+  @override
+  String get chooseVisitTime =>
+      'Изберете час за посещение. Ще проверим за свободни маси на картата.';
+
+  @override
+  String get noVisitTimes =>
+      'Няма часове за онлайн резервация на тази дата. Изберете друг ден.';
+
+  @override
+  String directorySnapshot(String savedAt) {
+    return 'Списъкът не бе обновен. Показани са данни от $savedAt.';
+  }
+
+  @override
   String get msgAllPlaces => 'Всички места';
 
   @override

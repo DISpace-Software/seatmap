@@ -61,8 +61,7 @@ export const adminText = {
       changeTables: "Смяна на маси",
       changeTablesHint: "Променете дата, час, гости и маси. Запазването проверява потвърдени резервации с 3 часа буфер.",
       saveTables: "Запази масите",
-      sourceAdmin: "Admin",
-      sourceWebsite: "Сайт",
+      source: { staff: "Екип", guest: "Онлайн", waitlist: "Лист на чакащи", unknown: "—" },
       open: "Детайли",
       close: "Скрий",
     },
@@ -88,12 +87,12 @@ export const adminText = {
     },
     liveMap: {
       title: "Карта на резервациите",
-      subtitle: "Оперативен изглед за следващите гости. Показват се резервации до 30 минути преди часа.",
+      subtitle: "Цифрата до масата показва броя активни резервации за деня. Изберете маса за графика.",
       indoor: "Зала / непушачи",
       garden: "Покрита тераса",
       openTerrace: "Открита тераса",
       next: "Следваща резервация",
-      empty: "Няма резервации до 30 минути в тази зона.",
+      empty: "Няма очаквани гости за този ден.",
       arrived: "Пристигна",
       noShow: "Не дойде",
       move: "Премести",
@@ -248,8 +247,7 @@ export const adminText = {
       changeTables: "Change tables",
       changeTablesHint: "Change date, time, guests, and tables. Saving checks approved reservations with a 3 hour buffer.",
       saveTables: "Save tables",
-      sourceAdmin: "Admin",
-      sourceWebsite: "Website",
+      source: { staff: "Staff", guest: "Online", waitlist: "Waitlist", unknown: "—" },
       open: "Details",
       close: "Hide",
     },
@@ -275,12 +273,12 @@ export const adminText = {
     },
     liveMap: {
       title: "Reservation map",
-      subtitle: "Live host view for the next guests. Reservations appear up to 30 minutes before arrival.",
+      subtitle: "The number beside a table shows active bookings on this day. Select a table to see its schedule.",
       indoor: "Hall / non-smoking",
       garden: "Covered terrace",
       openTerrace: "Open terrace",
       next: "Next reservation",
-      empty: "No reservations due in the next 30 minutes for this area.",
+      empty: "No guests expected on this day.",
       arrived: "Arrived",
       noShow: "No-show",
       move: "Move",
@@ -443,7 +441,7 @@ adminText.ru = {
     changeTables: "Смена столов",
     changeTablesHint: "Измените дату, время, гостей и столы. Сохранение проверяет подтверждённые резервации с буфером 3 часа.",
     saveTables: "Сохранить столы",
-    sourceWebsite: "Сайт",
+    source: { staff: "Сотрудник", guest: "Онлайн", waitlist: "Лист ожидания", unknown: "—" },
     open: "Детали",
     close: "Скрыть",
   },
@@ -471,12 +469,12 @@ adminText.ru = {
   liveMap: {
     ...adminText.bg.liveMap,
     title: "Карта резерваций",
-    subtitle: "Оперативный вид следующих гостей. Резервации показываются до 30 минут до времени.",
+    subtitle: "Цифра рядом со столом показывает число активных броней на выбранный день. Нажмите на стол, чтобы открыть расписание.",
     indoor: "Зал / некурящие",
     garden: "Крытая терраса",
     openTerrace: "Открытая терраса",
     next: "Следующая резервация",
-    empty: "В этой зоне нет резерваций в ближайшие 30 минут.",
+    empty: "На этот день ожидаемых гостей нет.",
     arrived: "Прибыл",
     noShow: "Не пришёл",
     move: "Переместить",
@@ -567,3 +565,19 @@ adminText.ru = {
     overlap: "Столы не должны пересекаться.",
   },
 };
+
+const russianPlural = new Intl.PluralRules("ru");
+const mapUnits = {
+  guests: { ru: { one: "гость", few: "гостя", many: "гостей" }, bg: ["гост", "гости"], en: ["guest", "guests"] },
+  seats: { ru: { one: "место", few: "места", many: "мест" }, bg: ["място", "места"], en: ["seat", "seats"] },
+  tables: { ru: { one: "стол", few: "стола", many: "столов" }, bg: ["маса", "маси"], en: ["table", "tables"] },
+  items: { ru: { one: "позиция", few: "позиции", many: "позиций" }, bg: ["позиция", "позиции"], en: ["item", "items"] },
+};
+
+export function mapQuantity(language, unit, count) {
+  const forms = mapUnits[unit];
+  const noun = language === "ru"
+    ? forms.ru[russianPlural.select(count)] ?? forms.ru.many
+    : (language === "bg" ? forms.bg : forms.en)[Number(count) === 1 ? 0 : 1];
+  return `${count} ${noun}`;
+}

@@ -60,13 +60,26 @@ internal static class CasaStaffParityChecks
         controller.HttpContext.Items["AdminUser"] = staff;
         // Daily public holds intentionally do not prevent staff seating.
         db.PublicTableHolds.Add(new() { ReservedDate = day, TableIdsJson = "[\"29а\"]" }); await db.SaveChangesAsync();
-        Check(await controller.UpdateTables(reservation.Id, new() { Area = "indoor", TableIds = ["29", "29А"], GuestCount = 8 }) is OkObjectResult,
+        Check(await controller.UpdateTables(reservation.Id, new() { Area = "indoor", TableIds = ["29", "29А"], ExpectedTableIds = [" 29 "], GuestCount = 8 }) is OkObjectResult,
             "Staff move 29 -> 29 + Cyrillic 29а must work and canonicalize letter case");
         Check(reservation.Tables.Select(t => t.TableCode).SequenceEqual(["29", "29а"]), "Move must preserve exact configured IDs");
-        Check(await controller.UpdateReservation(reservation.Id, new() {
+        var countBefore = await db.AuditLogs.CountAsync();
+        var stale = await controller.UpdateTables(reservation.Id,
+            new() { Area = "indoor", TableIds = ["29"], ExpectedTableIds = ["29", "29A"] });
+        Check(stale is ConflictObjectResult { StatusCode: 409 } && JsonSerializer.SerializeToElement(
+            ((ConflictObjectResult)stale).Value).GetProperty("code").GetString() == "RESERVATION_TABLES_CHANGED",
+            "A Latin lookalike is not the selected Cyrillic table");
+        var edit = new UpdateReservationRequest {
             GuestName = "Edited parity check", Phone = "local-only", Email = "", GuestCount = 9,
-            ReservedDate = day, ReservedTime = "19:00", Area = "indoor", TableIds = ["29", "29А"]
-        }) is OkObjectResult, "Full edit must preserve staff combination and capacity flexibility");
+            ReservedDate = day, ReservedTime = "19:00", Area = "indoor", TableIds = ["29", "29А"],
+            ExpectedTableIds = ["29"]
+        };
+        Check(await controller.UpdateReservation(reservation.Id, edit) is ConflictObjectResult &&
+            reservation.GuestName == single.GuestName && reservation.GuestCount == 8 &&
+            await db.AuditLogs.CountAsync() == countBefore, "Stale full edit must not persist any changes");
+        edit.ExpectedTableIds = ["29А", " 29 ", "29"];
+        Check(await controller.UpdateReservation(reservation.Id, edit) is OkObjectResult,
+            "Full edit must accept unordered, deduplicated and case-insensitive selected tables");
         Check(await controller.Approve(reservation.Id) is OkObjectResult, "Approve rejected existing staff combination");
         Check(await controller.MarkArrived(reservation.Id) is OkObjectResult, "Arrive rejected existing staff combination");
         Check((await booking.CreateAsync(Request("29а"), staff)).Kind == ReservationBookingResultKind.Conflict,

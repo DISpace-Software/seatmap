@@ -2018,3 +2018,7 @@ html[data-theme="light"] .admin-page .admin-map-table-node[data-admin-blocked="t
   outline: 3px solid #c9a56a;
   outline-offset: 3px;
 }
+
+/* Let keyboard navigation and the last action scroll clear of the consent panel. */
+html { scroll-padding-bottom: var(--consent-space, 0px); }
+body { padding-bottom: var(--consent-space, 0px); }

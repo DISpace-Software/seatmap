@@ -365,14 +365,6 @@ class DataMessages {
     };
     return value;
   }
-  String get msgSofiaCentre {
-    final value = switch (language) {
-      'bg' => "София · Център",
-      'en' => "Sofia · Centre",
-      _ => "София · Центр",
-    };
-    return value;
-  }
   String get msgSpecialtyCoffeeSeasonalDishesAndRelaxedEvenings {
     final value = switch (language) {
       'bg' => "Специално кафе, сезонни ястия и спокойни вечери.",

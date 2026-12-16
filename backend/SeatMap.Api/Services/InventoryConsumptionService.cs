@@ -20,34 +20,33 @@ public class InventoryConsumptionService
              status.Equals("Completed", StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<InventoryConsumptionResult> ConsumeOrderAsync(int orderId, AdminPrincipal? admin, string? comment = null)
+    // The caller holds the order lock and commits the status, stock and audit together.
+    internal async Task<InventoryConsumptionResult> StageConsumptionAsync(DiningOrder order, AdminPrincipal? admin)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync();
-
-        var order = await _db.DiningOrders
-            .Include(x => x.Items)
-                .ThenInclude(x => x.InventoryExtras)
-            .FirstOrDefaultAsync(x => x.Id == orderId);
-
-        if (order == null)
-            return new InventoryConsumptionResult(false, "Order was not found.", 0);
+        if (_db.Database.CurrentTransaction == null || !IsFinalOrderStatus(order.Status))
+            throw new InvalidOperationException("Stock consumption requires a final order in a write transaction.");
 
         if (order.InventoryConsumedAtUtc.HasValue)
             return new InventoryConsumptionResult(true, "Inventory was already consumed for this order.", 0);
 
-        var menuItemIds = order.Items
-            .Where(x => x.MenuItemId.HasValue && x.Quantity > 0)
+        var items = await _db.DiningOrderItems.AsNoTracking()
+            .Where(x => x.DiningOrderId == order.Id && x.Quantity > 0)
+            .Include(x => x.InventoryExtras)
+            .ToListAsync();
+
+        var menuItemIds = items
+            .Where(x => x.MenuItemId.HasValue)
             .Select(x => x.MenuItemId!.Value)
             .Distinct()
             .ToList();
 
-        var recipeLines = await _db.MenuItemRecipeIngredients
+        var recipeLines = await _db.MenuItemRecipeIngredients.AsNoTracking()
             .Where(x => menuItemIds.Contains(x.MenuItemId))
             .ToListAsync();
 
         var required = new Dictionary<int, decimal>();
 
-        foreach (var orderItem in order.Items.Where(x => x.Quantity > 0))
+        foreach (var orderItem in items)
         {
             if (orderItem.MenuItemId.HasValue)
             {
@@ -66,15 +65,12 @@ public class InventoryConsumptionService
         if (required.Count == 0)
         {
             order.InventoryConsumedAtUtc = DateTime.UtcNow;
-            await _db.SaveChangesAsync();
-            await transaction.CommitAsync();
             return new InventoryConsumptionResult(true, "No recipes were configured for this order.", 0);
         }
 
-        var itemIds = required.Keys.ToList();
-        var inventoryItems = await _db.InventoryItems
-            .Where(x => itemIds.Contains(x.Id))
-            .ToListAsync();
+        var inventoryItems = await InventoryWriteTransaction.LoadIngredientsAsync(_db, required.Keys.ToArray());
+        if (inventoryItems.Count != required.Count)
+            return new InventoryConsumptionResult(false, "An inventory ingredient is missing. Check the recipe and extras.", 0);
 
         var now = DateTime.UtcNow;
         foreach (var ingredient in inventoryItems)
@@ -91,14 +87,12 @@ public class InventoryConsumptionService
                 CreatedAtUtc = now,
                 AdminUserId = admin?.Id,
                 AdminName = admin?.Name,
-                Comment = comment ?? $"Auto consumption for order #{order.Id}",
+                Comment = $"Order marked as {order.Status}",
                 DiningOrderId = order.Id
             });
         }
 
         order.InventoryConsumedAtUtc = now;
-        await _db.SaveChangesAsync();
-        await transaction.CommitAsync();
 
         return new InventoryConsumptionResult(true, "Inventory consumed.", required.Count);
     }

@@ -2,7 +2,7 @@
   "redirects": [
     {
       "source": "/admin/:path*",
-      "destination": "https://seatmap-admin-eight.vercel.app/r/casa-di-fratelli/admin",
+      "destination": "https://admin.seatmap.bg/r/casa-di-fratelli/admin",
       "permanent": false
     }
   ],

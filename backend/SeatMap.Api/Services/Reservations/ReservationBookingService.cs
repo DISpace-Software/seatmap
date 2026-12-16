@@ -19,7 +19,8 @@ public sealed class ReservationBookingService(
     TenantBrandingService branding,
     IReservationBookingNotifications notifications,
     TimeProvider time,
-    ILogger<ReservationBookingService> logger)
+    ILogger<ReservationBookingService> logger,
+    ConfirmationOutbox? outbox = null)
 {
     private const int PublicDailyContactReservationLimit = 2;
     private const string ReservationStatusAwaitingEmailConfirmation = "AwaitingEmailConfirmation";
@@ -213,8 +214,13 @@ public sealed class ReservationBookingService(
             await MarkReservationBlacklistFlagAsync(reservation);
         }
 
-        // One SaveChanges commits the booking, table links and CRM changes atomically.
         await _db.SaveChangesAsync();
+        var queueMail = branding.QueueConfirmationEmails && confirmationToken != null;
+        if (queueMail)
+        {
+            if (outbox == null) throw new InvalidOperationException("Confirmation outbox is not configured.");
+            await outbox.EnqueueAsync(reservation, confirmationToken!);
+        }
         if (accepted != null)
         {
             accepted.Status = "booked"; accepted.ReservationId = reservation.Id; accepted.ExpiresAtUtc = null;
@@ -224,8 +230,22 @@ public sealed class ReservationBookingService(
         await transaction.CommitAsync();
         if (!requiresEmailConfirmation && !request.CreatedByAdmin)
             await TryNotifyAsync(() => _notifications.NotifyConfirmedAsync(reservation), reservation.Id);
-        if (requiresEmailConfirmation && confirmationToken != null)
-            await TryNotifyAsync(() => _notifications.SendConfirmationAsync(reservation, confirmationToken), reservation.Id);
+        string? confirmationDelivery = null;
+        if (confirmationToken != null)
+        {
+            var sent = false;
+            await TryNotifyAsync(async () =>
+            {
+                if (queueMail)
+                    sent = await outbox!.DeliverAsync(reservation.Id);
+                else
+                {
+                    await _notifications.SendConfirmationAsync(reservation, confirmationToken);
+                    sent = true;
+                }
+            }, reservation.Id);
+            confirmationDelivery = sent ? "accepted" : queueMail ? "queued" : "unconfirmed";
+        }
 
         return ReservationBookingResult.Success(new
         {
@@ -243,11 +263,14 @@ public sealed class ReservationBookingService(
             reservation.Notes,
             reservation.Status,
             RequiresEmailConfirmation = requiresEmailConfirmation,
+            ConfirmationDelivery = confirmationDelivery,
             ManagementToken = managementToken,
             GuestReservation = GuestReservationService.Describe(reservation, brand, _time.GetUtcNow().UtcDateTime),
             IsReturningCustomer = !requiresEmailConfirmation && !request.CreatedByAdmin && hasConfirmedReservationWithEmail,
             Message = requiresEmailConfirmation
-                ? "Please confirm your reservation from the email we sent."
+                ? confirmationDelivery == "accepted"
+                    ? "Please confirm your reservation from the email we sent."
+                    : "Request saved. Check your email or call the restaurant to confirm. Do not book again."
                 : !request.CreatedByAdmin && hasConfirmedReservationWithEmail
                     ? $"Добре дошли отново, {reservation.GuestName}! Вашата резервация е автоматично потвърдена, защото вече сте клиент на нашия ресторант."
                     : "Reservation confirmed.",
@@ -282,6 +305,9 @@ public sealed class ReservationBookingService(
 
         if (reservation.Status != ReservationStatusApproved)
         {
+            if (ReservationTimeRules.IsPast(reservation.ReservedDate, reservation.ReservedTime,
+                    ReservationTimeRules.GetRestaurantNow(await branding.GetAsync(), _time)))
+                return ReservationBookingResult.Invalid(new { message = "This visit time has passed. Please contact the restaurant." });
             var tableIds = reservation.Tables.Select(t => t.TableCode).ToList();
             var selection = await _seasonalZones.Plans.SelectAsync(tableIds, reservation.Area, reservation.GuestCount);
             if (selection.Error != null) return ReservationBookingResult.Invalid(selection.Error);

@@ -1,0 +1,168 @@
+/* Keep the signature, headline and terrace visible from the first paint. */
+.casa-home .brand-logo,
+.casa-home :is(.brand-led, .luxury-header)::before,
+.casa-home :is(.brand-led, .luxury-header)::after,
+.casa-home :is(.reveal-up, .reveal-fade),
+.casa-reservation .brand-logo {
+  animation: none;
+}
+
+.casa-home .brand-led::before {
+  content: none;
+}
+
+.casa-home .luxury-header::after {
+  background-position: center;
+  opacity: .46;
+}
+
+.casa-home > section[id] {
+  scroll-margin-top: 7rem;
+}
+
+.casa-dialog {
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  align-items: safe center;
+  overscroll-behavior: contain;
+}
+
+.casa-dialog::backdrop {
+  background: transparent;
+}
+
+/* Delivery keeps the dark hero background, booking uses the light form palette. */
+html[data-theme="light"] .casa-home .casa-dialog .delivery-card {
+  border-color: #c9a56a66;
+  background: #f2d39a1a;
+  box-shadow: none;
+}
+
+html[data-theme="light"] .casa-booking .birthday-panel :is(label, p),
+html[data-theme="light"] .casa-booking .privacy-consent-card label {
+  color: #58371d;
+}
+
+html[data-theme="light"] .casa-booking .text-red-200 {
+  color: #8f2623;
+}
+
+html[data-theme="light"] .casa-booking .text-emerald-200 {
+  color: #236342;
+}
+
+.casa-sprig {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 1px);
+  pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .casa-home .casa-sprig {
+    width: 174px;
+    height: 22px;
+    bottom: calc(100% + 5px);
+  }
+}
+
+.casa-table-check {
+  display: none;
+}
+
+.casa-reservation .casa-table-check {
+  display: block;
+  color: #fff4df;
+  filter: drop-shadow(0 1px 2px #32190c);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .casa-sprig path,
+  .casa-table-check path {
+    stroke-dasharray: 1;
+    animation: casa-ink 280ms ease-out backwards;
+  }
+
+  .casa-sprig path:first-child {
+    animation-duration: 720ms;
+  }
+
+  .casa-sprig path:nth-child(2) {
+    animation-delay: 400ms;
+  }
+
+  .casa-sprig path:last-child {
+    animation-delay: 540ms;
+  }
+
+  .casa-home .hero-chef-overlay {
+    animation: casa-chef 960ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .casa-reservation .casa-visit-details,
+  .casa-booking .booking-modal-card,
+  .casa-home .site-hero .casa-dialog > .luxury-panel {
+    animation: casa-settle 320ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .casa-reservation .reservation-map-surface {
+    animation: casa-map 260ms ease-out;
+  }
+
+  .casa-booking .reservation-submit-ready,
+  .casa-booking .reservation-submit-ready::after {
+    animation-iteration-count: 1;
+  }
+
+  /* The static layout is the fallback. No scroll listeners or hidden content. */
+  @supports (animation-timeline: view()) and (animation-range: entry 0% cover 25%) {
+    .casa-home .reveal-up {
+      animation: casa-settle auto ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0% cover 25%;
+    }
+
+    .casa-home :is(.reveal-fade, .reservation-photo-card) > img {
+      animation: casa-photo auto ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0% cover 36%;
+    }
+  }
+}
+
+@keyframes casa-ink {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes casa-chef {
+  from { transform: translate(18px, 6px); opacity: .7; }
+}
+
+@keyframes casa-settle {
+  from { transform: translateY(12px); opacity: .82; }
+}
+
+@keyframes casa-map {
+  from { opacity: .75; }
+}
+
+@keyframes casa-photo {
+  from { transform: scale(1.075); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.casa-home, .casa-reservation, .casa-booking) *,
+  .casa-reservation .public-table-surface {
+    transition: none;
+    animation: none;
+  }
+
+  .casa-home .reveal-fade img {
+    scale: none;
+  }
+}

@@ -121,7 +121,8 @@ static class HttpChecks
           var platformDisabled = new SeatMap.Api.Application.Waitlist.AdministerWaitlist(
               db, scope.ServiceProvider.GetRequiredService<WaitlistService>(),
               scope.ServiceProvider.GetRequiredService<AuditService>(), scope.ServiceProvider.GetRequiredService<FloorPlanService>());
-          var unavailable = await platformDisabled.JoinAsync(new(guest.Email, new(date, 4, "inside", ["19:00"]), true), actor);
+          var unavailable = await platformDisabled.JoinAsync(new(guest.Email ?? throw new InvalidOperationException("Guest fixture requires email"),
+              new(date, 4, "inside", ["19:00"]), true), actor);
           check(unavailable.Kind == ReservationBookingResultKind.Unavailable &&
               unavailable.ToActionResult() is Microsoft.AspNetCore.Mvc.StatusCodeResult { StatusCode: 503 },
               "Disabled platform is an explicit unavailable outcome mapped to legacy 503");

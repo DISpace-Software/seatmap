@@ -24,12 +24,34 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: python3 scripts/check-architecture.py
       - run: python3 -m unittest discover -s tools/dev-hub -p test_server.py
+      - run: python3 -B -m unittest discover -s scripts -p test_cofein_menu.py
+      - run: python3 scripts/check-cofein-menu.py
       - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run lint
       - run: npm --prefix frontend test
       - run: npm --prefix frontend run test:cofein
-      - run: python3 scripts/build-web-release.py casa
-      - run: python3 scripts/build-web-release.py cofein
-      - run: python3 scripts/build-web-release.py admin
+      - run: frontend/node_modules/.bin/playwright install --with-deps chromium
+      - run: npm --prefix frontend run test:waitlist-browser
+      - name: Verify the packaged sites and indexing boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in casa cofein admin; do
+            python3 scripts/build-web-release.py "$target" --production
+            python3 scripts/check-web-release.py "$target" --production
+            if [[ "$target" != admin ]]; then
+              node frontend/tests/public-sites.browser.mjs "$target" .vercel/output/static
+            else
+              node frontend/tests/shift-map.browser.mjs .vercel/output/static
+            fi
+            if [[ "$target" == casa ]]; then
+              node frontend/tests/casa-motion.browser.mjs .vercel/output/static
+            fi
+          done
+          for target in casa cofein; do
+            python3 scripts/build-web-release.py "$target"
+            python3 scripts/check-web-release.py "$target"
+          done
       - name: Control syntax and content
         run: |
           node --check apps/control/app.js
@@ -46,11 +68,37 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '8.0.x'
-      - run: dotnet build backend/SeatMap.Api/SeatMap.Api.csproj --configuration Release
+      - run: dotnet build backend/backend.sln --configuration Release
       - name: Isolated checks (SQLite and local test hosts; no production secrets)
         shell: bash
         run: |
           set -euo pipefail
           for project in backend/*Checks/*.csproj; do
-            dotnet run --project "$project" --configuration Release
+            dotnet run --project "$project" --configuration Release --no-build
           done
+
+      - name: Exercise PostgreSQL migrations, three tenants, concurrency and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(pg_config --bindir):$PATH"
+          python3 scripts/check-shared-admin-local.py --fixtures-root . --extended --report "$RUNNER_TEMP/seatmap-integration.json"
+  mobile:
+    name: mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install Flutter 3.50.0
+        run: |
+          git clone --quiet --depth 1 --branch 3.50.0 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "ab2912035e160d9cad6306df307576da6128ebdb"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Analyze and test mobile
+        working-directory: mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub

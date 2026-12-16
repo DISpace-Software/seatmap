@@ -1,3 +1,6 @@
+export function isClosedDiningOrder(order) {
+  return Boolean(order.inventoryConsumedAtUtc) || ["Paid", "Completed"].includes(order.status);
+}
 
 export function getDiningItemStatusLabel(status, language) {
   if (typeof status === "object" && status?.kind === "WaiterCall") {

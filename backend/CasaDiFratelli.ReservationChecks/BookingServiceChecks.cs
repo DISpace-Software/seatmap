@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using SeatMap.Api.Services.FloorPlans;
 using System.Net;
@@ -49,6 +50,7 @@ internal static class BookingServiceChecks
         await AdminCapacityOverrideAsync();
         await FailureAndAtomicityAsync();
         await ConfirmationTemplateAsync();
+        await DurableMailAsync();
         await HttpAdaptersAsync();
     }
 
@@ -158,6 +160,12 @@ internal static class BookingServiceChecks
         var conflict = await restaurant.Booking.CreateAsync(Request("different@example.test"));
         Check(conflict.Kind == ReservationBookingResultKind.Conflict && await restaurant.Db.Reservations.CountAsync() == 2, "Occupied table must reject without writes");
         Console.WriteLine("PASS: shared booking normalization, confirmation tokens, CRM, blacklist, returning guests, conflict checks and consumed-token protection.");
+
+        await using var past = await Restaurant.CreateAsync("past");
+        await past.Booking.CreateAsync(Request());
+        past.Clock.Now = past.Clock.Now.AddHours(35);
+        Check((await past.Booking.ConfirmByEmailAsync(past.Notices.Tokens.Single())).Kind == ReservationBookingResultKind.Invalid,
+            "An email link must not approve a visit after the slot passed even within its two-day validity");
 
         await using var expired = await Restaurant.CreateAsync("expired");
         await expired.Booking.CreateAsync(Request());
@@ -302,6 +310,92 @@ internal static class BookingServiceChecks
         Check(message.GetProperty("from").GetString() == "Template <booking@template.example.test>" && message.GetProperty("subject").GetString()!.Contains("template"), "Shared confirmation must use the selected restaurant sender and brand");
         Check(html.Contains("https://template.example.test/reservation-confirm?token=local-test-token") && html.Contains("Guest &lt;Test&gt;"), "Shared confirmation must preserve restaurant links and guest escaping");
         Console.WriteLine("PASS: extracted confirmation template preserves tenant sender, brand, website link and HTML escaping; no real email sent.");
+    }
+
+    private static async Task DurableMailAsync()
+    {
+        await using var restaurant = await Restaurant.CreateAsync("queue", t => t.QueueConfirmationEmails = true);
+        var db = restaurant.Db;
+        var current = new CurrentTenant();
+        current.Resolve(restaurant.Tenant);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Tenancy:Email:queue:RESEND_API_KEY"] = "local-test-key",
+            ["Tenancy:Email:queue:FROM_EMAIL"] = "Local <booking@queue.example.test>"
+        }).Build();
+        var capture = new CaptureEmailHandler { FailNext = true };
+        using var http = new HttpClient(capture);
+        var keys = Directory.CreateTempSubdirectory("seatmap-mail-");
+        try
+        {
+            var brand = new TenantBrandingService(db, current, config, NullLogger<TenantBrandingService>.Instance);
+            var email = new EmailService(http, config, NullLogger<EmailService>.Instance, brand);
+            var notices = new ReservationBookingNotifications(email, null!, brand, current, config);
+            ConfirmationOutbox NewWorker(AppDbContext context)
+            {
+                var scopedBrand = new TenantBrandingService(context, current, config, NullLogger<TenantBrandingService>.Instance);
+                var transport = new EmailService(http, config, NullLogger<EmailService>.Instance, scopedBrand);
+                var scopedNotices = new ReservationBookingNotifications(transport, null!, scopedBrand, current, config);
+                return new(context, scopedBrand, scopedNotices, DataProtectionProvider.Create(keys),
+                    restaurant.Clock, NullLogger<ConfirmationOutbox>.Instance);
+            }
+            var booking = new ReservationBookingService(db, new(db), restaurant.Closures, restaurant.Zones, brand,
+                notices, restaurant.Clock, NullLogger<ReservationBookingService>.Instance, NewWorker(db));
+
+            var result = await booking.CreateAsync(Request());
+            var task = await db.ConfirmationMails.AsNoTracking().SingleAsync();
+            var token = System.Text.RegularExpressions.Regex.Match(capture.Messages.Single().GetProperty("html").GetString()!,
+                "token=([a-f0-9]{64})").Groups[1].Value;
+            Check(result.Kind == ReservationBookingResultKind.Success && Json(result).GetProperty("ConfirmationDelivery").GetString() == "queued"
+                && task.Attempts == 1 && token.Length == 64 && !task.ProtectedToken.Contains(token)
+                && (await db.Reservations.SingleAsync()).EmailConfirmationTokenHash == Hash(token),
+                "A provider failure leaves one booking and one protected retry");
+            await using var restarted = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(restaurant.Connection).Options);
+            var worker = NewWorker(restarted);
+            await worker.DeliverDueAsync(default);
+            Check(capture.Messages.Count == 1, "Backoff respected after restart");
+            restaurant.Clock.Now = restaurant.Clock.Now.AddSeconds(31);
+            await worker.DeliverDueAsync(default);
+            await worker.DeliverDueAsync(default);
+            Check(capture.Messages.Count == 2 && capture.Messages.Last().GetProperty("html").GetString()!.Contains(token)
+                && capture.IdempotencyKeys.Distinct().Count() == 1 && !string.IsNullOrEmpty(capture.IdempotencyKeys[0])
+                && !await db.ConfirmationMails.AnyAsync() && await db.Reservations.CountAsync() == 1,
+                "Restart retries the same confirmation once, without duplicating reservations");
+            capture.FailNext = true;
+            var next = Request("cancel@example.test");
+            next.TableIds = ["2"];
+            next.Phone = "+359888123123";
+            await booking.CreateAsync(next);
+            var pending = await db.ConfirmationMails.AsNoTracking().SingleAsync();
+            await db.Reservations.Where(x => x.Id == pending.ReservationId).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "Cancelled"));
+            restaurant.Clock.Now = restaurant.Clock.Now.AddMinutes(2);
+            await worker.DeliverDueAsync(default);
+            Check(capture.Messages.Count == 3 && !await db.ConfirmationMails.AnyAsync(), "Cancellation discards unsent confirmation");
+            var failed = Request("exhausted@example.test");
+            failed.Phone = "+359888123999";
+            failed.ReservedDate = failed.ReservedDate.AddDays(1);
+            capture.FailNext = true;
+            await booking.CreateAsync(failed);
+            for (var retry = 0; retry < 6; retry++)
+            {
+                capture.FailNext = true;
+                restaurant.Clock.Now = restaurant.Clock.Now.AddMinutes(16);
+                await worker.DeliverDueAsync(default);
+            }
+            Check(!await db.ConfirmationMails.AnyAsync() && capture.Messages.Count == 10 &&
+                await db.AuditLogs.CountAsync(x => x.Action == "confirmation-mail-exhausted") == 1,
+                "Exhaustion removes the token and creates a single staff audit event");
+            await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER reject_outbox BEFORE INSERT ON ConfirmationMails BEGIN SELECT RAISE(ABORT, 'outbox failed'); END;");
+            var third = Request("third@example.test");
+            third.Phone = "+359888000111";
+            third.ReservedDate = third.ReservedDate.AddDays(2);
+            try { await booking.CreateAsync(third); throw new Exception("Outbox persistence failure ignored"); }
+            catch (DbUpdateException) { }
+            Check(await restarted.Reservations.CountAsync() == 3 && capture.Messages.Count == 10,
+                "Outbox failure rolls back the booking before delivery");
+            Console.WriteLine("PASS: atomic confirmation queue, protected retry after restart, idempotency, cancellation and rollback.");
+        }
+        finally { keys.Delete(recursive: true); }
     }
 
     private static async Task HttpAdaptersAsync()

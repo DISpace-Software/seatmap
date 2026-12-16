@@ -1,4 +1,3 @@
-import AdminLogin from "../../components/admin/AdminLogin";
 import { useTenantBranding } from "../../context/TenantBrandingContext";
 import { brandTranslations } from "../../config/tenantBranding";
 import React from "react";
@@ -8,11 +7,15 @@ import { galleryImages } from "../../data/restaurantData";
 import HomePage from "./pages/HomePage";
 import { API_BASE_URL } from "../../config/api";
 import BackToTopButton from "../../components/layout/BackToTopButton";
+import "./casaMotion.css";
 
-const AdminPage = React.lazy(() => import("../admin/AdminPage"));
 const ReservationPage = React.lazy(() => import("./pages/ReservationPage"));
 const MenuPage = React.lazy(() => import("./pages/MenuPage"));
 const PrivacyPage = React.lazy(() => import("./pages/PrivacyPage"));
+
+const adminUrl = import.meta.env.DEV
+  ? "http://127.0.0.1:5176/r/casa-di-fratelli/admin"
+  : "https://admin.seatmap.bg/r/casa-di-fratelli/admin";
 
 const COOKIE_CONSENT_COOKIE = "casa_cookie_consent";
 const RESERVATION_GUEST_COOKIE = "casa_reservation_guest";
@@ -25,7 +28,7 @@ function PageLoader() {
       aria-busy="true"
     >
       <div>
-        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-[#c9a56a]/30 border-t-[#c9a56a]" />
+        <div className="mx-auto mb-4 h-10 w-10 motion-safe:animate-spin rounded-full border-2 border-[#c9a56a]/30 border-t-[#c9a56a]" />
         <p className="text-sm font-semibold uppercase tracking-[0.22em] text-[#c9a56a]">Зареждане</p>
       </div>
     </main>
@@ -65,11 +68,6 @@ const safeReadStoredTheme = () => {
   if (typeof window === "undefined") return "dark";
   const stored = window.localStorage.getItem("restaurant-theme");
   return stored === "light" ? "light" : "dark";
-};
-
-const safeReadAdminToken = () => {
-  if (typeof window === "undefined") return "";
-  return window.sessionStorage.getItem("admin-token") || "";
 };
 
 const getInitialPage = () => {
@@ -116,8 +114,22 @@ function isInteractiveSwipeTarget(target) {
 }
 
 function CookieConsentBanner({ language, onOpenPrivacy }) {
-  const { branding } = useTenantBranding();
   const [choice, setChoice] = React.useState(() => getCookieValue(COOKIE_CONSENT_COOKIE));
+
+  const banner = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const element = banner.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const resize = () => root.style.setProperty("--consent-space", `${element.offsetHeight + 24}px`);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--consent-space");
+    };
+  }, [choice]);
 
   if (choice) return null;
 
@@ -133,43 +145,41 @@ function CookieConsentBanner({ language, onOpenPrivacy }) {
   };
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-[85] mx-auto max-w-5xl rounded-[24px] border border-white/12 bg-stone-950/95 p-4 text-white shadow-2xl shadow-black/40 backdrop-blur md:bottom-5 md:p-5">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div className="min-w-0">
-          <p className="section-kicker">{branding.name}</p>
-          <p className="mt-2 text-sm leading-6 text-stone-300">
-            {language === "en"
-              ? "We use cookies to remember your reservation details on this device, so the next booking form can be filled automatically."
-              : language === "ru"
-              ? "Мы используем cookies, чтобы запомнить данные резервации на этом устройстве и автоматически заполнить форму в следующий раз."
-              : "Използваме бисквитки, за да запомним данните за резервация на това устройство и следващия път формата да се попълни автоматично."}
-          </p>
+    <aside ref={banner} aria-label={language === "en" ? "Cookies" : language === "ru" ? "Файлы cookie" : "Бисквитки"}
+      className="fixed inset-x-3 bottom-3 z-[85] mx-auto max-h-[45dvh] max-w-4xl overflow-auto rounded-[20px] border border-white/12 bg-stone-950/95 p-3 text-white shadow-2xl shadow-black/40 backdrop-blur md:p-4">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div className="min-w-0 text-sm leading-5 text-stone-200">
+          {language === "en"
+            ? "Allow cookies to autofill booking details on this device?"
+            : language === "ru"
+            ? "Запомнить данные брони на этом устройстве с помощью cookie?"
+            : "Да запомним ли данните за резервация на това устройство чрез бисквитки?"}{" "}
           <button
             type="button"
             onClick={onOpenPrivacy}
-            className="mt-2 text-sm font-semibold text-[#f2d39a] underline underline-offset-4 transition hover:text-white"
+            className="py-1 text-sm font-semibold text-[#f2d39a] underline underline-offset-4 transition hover:text-white"
           >
             {language === "en" ? "Privacy Policy" : language === "ru" ? "Политика конфиденциальности" : "Политика за поверителност"}
           </button>
         </div>
-        <div className="grid shrink-0 gap-2 sm:grid-cols-2">
+        <div className="grid shrink-0 grid-cols-2 gap-2">
           <button
             type="button"
             onClick={rejectCookies}
-            className="ghost-button rounded-2xl px-5 py-3 text-sm font-semibold"
+            className="ghost-button min-h-11 rounded-2xl px-2 text-sm font-semibold md:px-5"
           >
             {language === "en" ? "Decline" : language === "ru" ? "Отказаться" : "Отказвам"}
           </button>
           <button
             type="button"
             onClick={acceptCookies}
-            className="luxury-button rounded-2xl px-5 py-3 text-sm font-semibold"
+            className="ghost-button min-h-11 rounded-2xl px-2 text-sm font-semibold md:px-5"
           >
             {language === "en" ? "Accept" : language === "ru" ? "Принять" : "Приемам"}
           </button>
         </div>
       </div>
-    </div>
+    </aside>
   );
 }
 
@@ -703,15 +713,6 @@ export default function App() {
   const [cmsEvents, setCmsEvents] = React.useState([]);
   const [restaurantClosure, setRestaurantClosure] = React.useState(null);
   const [closureDismissed, setClosureDismissed] = React.useState(false);
-  const [adminToken, setAdminToken] = React.useState(safeReadAdminToken);
-  const [adminUser, setAdminUser] = React.useState(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      return JSON.parse(window.sessionStorage.getItem("admin-user") || "null");
-    } catch {
-      return null;
-    }
-  });
   const swipeStartRef = React.useRef(null);
   const pendingHomeSectionRef = React.useRef("");
 
@@ -800,10 +801,15 @@ export default function App() {
   React.useEffect(() => {
     if (typeof document === "undefined") return;
 
-    const manifestLink = document.querySelector('link[rel="manifest"]');
-    if (manifestLink) {
-      manifestLink.setAttribute("href", currentPage === "admin" ? "/admin.webmanifest" : "/site.webmanifest");
+    if (currentPage === "admin") {
+      window.location.replace(adminUrl);
+      return;
     }
+    const canonical = branding.isCasa ? "https://casadifratelli.bg" : window.location.origin;
+    const url = canonical + window.location.pathname;
+    document.querySelector('link[rel="canonical"]')?.setAttribute("href", url);
+    document.querySelector('meta[property="og:url"]')?.setAttribute("content", url);
+    document.querySelectorAll('link[rel="alternate"][hreflang]').forEach(link => link.setAttribute("href", url));
 
     let robotsMeta = document.querySelector('meta[name="robots"]');
     if (!robotsMeta) {
@@ -814,12 +820,13 @@ export default function App() {
 
     robotsMeta.setAttribute(
       "content",
-      currentPage === "admin" ? "noindex, nofollow, noarchive" : "index, follow, max-image-preview:large"
+      document.documentElement.dataset.preview === "true" || ["reservation-confirm", "feedback"].includes(currentPage)
+        ? "noindex, nofollow, noarchive" : "index, follow, max-image-preview:large"
     );
 
-    document.title = currentPage === "admin"
-      ? `${branding.name} Admin`
-      : `${branding.name} | ${branding.city}`;
+    const titles = { menu: "Меню", "reservation-map": "Резервация", privacy: "Поверителност",
+      "reservation-confirm": "Потвърждение", feedback: "Обратна връзка" };
+    document.title = [titles[currentPage], branding.name, branding.city].filter(Boolean).join(" | ");
   }, [currentPage, branding]);
 
   React.useEffect(() => {
@@ -875,10 +882,7 @@ export default function App() {
   const openHomeSection = React.useCallback((sectionId) => {
     if (currentPage === "home") {
       window.requestAnimationFrame(() => {
-        document.getElementById(sectionId)?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
+        document.getElementById(sectionId)?.scrollIntoView({ block: "start" });
       });
       return;
     }
@@ -892,7 +896,7 @@ export default function App() {
     if (pendingHomeSectionRef.current) return;
 
     window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     });
   }, [currentPage]);
 
@@ -903,10 +907,7 @@ export default function App() {
     pendingHomeSectionRef.current = "";
 
     window.requestAnimationFrame(() => {
-      document.getElementById(sectionId)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      document.getElementById(sectionId)?.scrollIntoView({ block: "start" });
     });
   }, [currentPage]);
 
@@ -975,53 +976,7 @@ export default function App() {
   ) : null;
 
   if (currentPage === "admin") {
-    if (!adminToken) {
-      return (
-        <AdminLogin
-          onLogin={(token, user) => {
-            setAdminToken(token);
-            setAdminUser(user);
-          }}
-        />
-      );
-    }
-
-    return (
-      <>
-        <React.Suspense
-          fallback={(
-            <main
-              className="flex min-h-screen items-center justify-center bg-[#090705] px-6 text-center text-[#f7ead3]"
-              aria-live="polite"
-              aria-busy="true"
-            >
-              <div>
-                <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-[#c9a56a]/30 border-t-[#c9a56a]" />
-                <p className="text-sm font-semibold uppercase tracking-[0.22em] text-[#c9a56a]">
-                  Зареждане на администрацията
-                </p>
-              </div>
-            </main>
-          )}
-        >
-          <AdminPage
-            adminToken={adminToken}
-            onAdminLogout={() => {
-              window.sessionStorage.removeItem("admin-token");
-              window.sessionStorage.removeItem("admin-user");
-              setAdminToken("");
-              setAdminUser(null);
-            }}
-            adminUser={adminUser}
-            onMenuChanged={loadMenuItems}
-            onEventsChanged={loadEvents}
-            theme={theme}
-            onToggleTheme={toggleTheme}
-          />
-        </React.Suspense>
-        <BackToTopButton />
-      </>
-    );
+    return <a href={adminUrl}>Към администрацията</a>;
   }
 
   if (currentPage === "reservation-map") {

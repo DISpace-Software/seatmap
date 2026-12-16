@@ -388,7 +388,7 @@ class _PreordersScreenState extends State<PreordersScreen>
         ),
         const SizedBox(height: 6),
         Text(
-          '${DateFormat('dd.MM.yyyy').format(booking.date)} · ${booking.time} · ${booking.tableLabel}',
+          '${DateFormat('dd.MM.yyyy').format(booking.date)} · ${booking.time} · ${context.l10n.msgPGuests('${booking.guests}')}',
           style: const TextStyle(color: SeatMapColors.muted),
         ),
         const SizedBox(height: 12),
@@ -437,7 +437,7 @@ class _PreordersScreenState extends State<PreordersScreen>
         ),
         const SizedBox(height: 8),
         Text(
-          '${booking.date.day}.${booking.date.month}.${booking.date.year} · ${booking.time} · ${context.l10n.msgTable} ${booking.tableLabel}',
+          '${booking.date.day}.${booking.date.month}.${booking.date.year} · ${booking.time} · ${context.l10n.msgPGuests('${booking.guests}')}',
           style: const TextStyle(color: SeatMapColors.muted, height: 1.5),
         ),
         const SizedBox(height: 14),

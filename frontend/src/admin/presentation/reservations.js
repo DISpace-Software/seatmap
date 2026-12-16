@@ -75,6 +75,11 @@ export function formatReservationLeadTime(minutes, language = "bg") {
   const hours = Math.floor(value / 60);
   const restMinutes = value % 60;
 
+  if (language === "ru") {
+    const parts = [hours && `${hours} ч`, (restMinutes || !hours) && `${restMinutes} мин`];
+    return `через ${parts.filter(Boolean).join(" ")}`;
+  }
+
   if (language === "bg") {
     if (hours > 0 && restMinutes > 0) {
       return `след ${hours} ${hours === 1 ? "час" : "часа"} и ${restMinutes} ${restMinutes === 1 ? "минута" : "минути"}`;
@@ -95,9 +100,9 @@ export function getReservationTimingLabel(reservation, text, now = new Date()) {
 
   if (minutes === null) return "";
   if (reservation.isArrived) return text.arrivedStatus;
-  if (minutes <= -10) return `${Math.abs(minutes)} min ${text.late}`;
+  if (minutes <= -10) return `${Math.abs(minutes)} ${text.dueIn === "in" ? "min" : "мин"} ${text.late}`;
   if (minutes <= 0) return text.now;
 
-  return formatReservationLeadTime(minutes, text.dueIn === "след" ? "bg" : "en");
+  return formatReservationLeadTime(minutes, text.dueIn === "след" ? "bg" : text.dueIn === "через" ? "ru" : "en");
 }
 

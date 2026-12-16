@@ -246,6 +246,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     });
     if (!response.ok) {
       setError(await readErrorMessage(response, "Inventory item failed."));
+      if (response.status === 409) await loadItemsViaAdminFetch();
       return;
     }
     setItemForm({ name: "", category: "", unit: "g", currentQuantity: "", minimumQuantity: "", unitCost: "", isActive: true });
@@ -639,7 +640,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
                     </div>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => { setEditingItemId(item.id || item.Id); setItemForm({ name: item.name || item.Name || "", category: item.category || item.Category || "", unit: item.unit || item.Unit || "g", currentQuantity: item.currentQuantity ?? item.CurrentQuantity ?? 0, minimumQuantity: item.minimumQuantity ?? item.MinimumQuantity ?? 0, unitCost: item.unitCost ?? item.UnitCost ?? 0, isActive: item.isActive ?? item.IsActive ?? true }); }} className="ghost-button rounded-xl px-3 py-2 text-xs font-semibold">
+                      <button type="button" onClick={() => { setEditingItemId(item.id || item.Id); setItemForm({ name: item.name || item.Name || "", category: item.category || item.Category || "", unit: item.unit || item.Unit || "g", currentQuantity: item.currentQuantity ?? item.CurrentQuantity ?? 0, expectedQuantity: item.currentQuantity ?? item.CurrentQuantity ?? 0, minimumQuantity: item.minimumQuantity ?? item.MinimumQuantity ?? 0, unitCost: item.unitCost ?? item.UnitCost ?? 0, isActive: item.isActive ?? item.IsActive ?? true }); }} className="ghost-button rounded-xl px-3 py-2 text-xs font-semibold">
                         {tr.edit}
                       </button>
                       {item.isActive === false || item.IsActive === false ? (

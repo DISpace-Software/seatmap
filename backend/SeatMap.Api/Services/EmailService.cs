@@ -130,12 +130,11 @@ public class EmailService
 
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadAsStringAsync();
-                _logger.LogError("Failed to send email via Resend. Status: {Status}. Body: {Body}", response.StatusCode, error);
+                _logger.LogError("Mail provider rejected message. Tenant={Tenant}, Status={Status}", _branding.TenantId, response.StatusCode);
                 return false;
             }
 
-            _logger.LogInformation("Email sent via Resend to {Recipient} with subject {Subject}.", to, subject);
+            _logger.LogInformation("Mail provider accepted message. Tenant={Tenant}", _branding.TenantId);
             return true;
         }
         catch (Exception error)

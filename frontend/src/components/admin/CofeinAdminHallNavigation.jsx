@@ -1,11 +1,12 @@
+import { mapQuantity } from '../../i18n/adminText.js';
 import CofeinMapPreview from '../floorplan/CofeinMapPreview';
 import { cofeinViewLabel } from '../../domain/floorPlans/cofeinGeometry';
 import './cofein-admin-halls.css';
 
 const COPY = {
-  bg: { hall: 'Зала', parts: 'Части на залата', tables: 'маси', overview: 'Общ план', mode: 'Изглед на картата', whole: 'Цялата карта', sections: 'По секции', allHalls: 'Всички отворени зали' },
-  en: { hall: 'Hall', parts: 'Hall sections', tables: 'tables', overview: 'Whole plan', mode: 'Map view', whole: 'Whole map', sections: 'By section', allHalls: 'All open halls' },
-  ru: { hall: 'Зал', parts: 'Части зала', tables: 'столов', overview: 'Общий план', mode: 'Вид карты', whole: 'Вся карта', sections: 'По секциям', allHalls: 'Все открытые залы' },
+  bg: { hall: 'Зала', parts: 'Части на залата', overview: 'Общ план', mode: 'Изглед на картата', whole: 'Цялата карта', sections: 'По секции', allHalls: 'Всички отворени зали' },
+  en: { hall: 'Hall', parts: 'Hall sections', overview: 'Whole plan', mode: 'Map view', whole: 'Whole map', sections: 'By section', allHalls: 'All open halls' },
+  ru: { hall: 'Зал', parts: 'Части зала', overview: 'Общий план', mode: 'Вид карты', whole: 'Вся карта', sections: 'По секциям', allHalls: 'Все открытые залы' },
 };
 
 /** Hall is a business choice; the second row changes only the camera. */
@@ -29,11 +30,11 @@ export default function CofeinAdminHallNavigation({ geometry, tables, zones, act
         </div>}
       </div>
       {controls && !onViewModeChange ? <div className="cofein-admin-camera-controls">{controls}</div> : null}
-    </div> : <p className="cofein-admin-map-overview-label">{text.allHalls} · {tables?.length || 0} {text.tables}</p>}
+    </div> : <p className="cofein-admin-map-overview-label">{text.allHalls} · {mapQuantity(language, 'tables', tables?.length || 0)}</p>}
     {sectioned ? <div className="cofein-admin-hall-parts" role="group" aria-label={text.parts}>
       {views.map(view => <button key={view.id} type="button" aria-pressed={activeViewId === view.id} onClick={() => onViewChange(view.id)} data-admin-map-part={view.id}>
         <span className="cofein-admin-part-preview"><CofeinMapPreview geometry={geometry} view={view} tables={tables} language={language} /></span>
-        <span><strong>{cofeinViewLabel(view, language)}</strong><small>{view.tableIds?.length || 0} {text.tables}</small></span>
+        <span><strong>{cofeinViewLabel(view, language)}</strong><small>{mapQuantity(language, 'tables', view.tableIds?.length || 0)}</small></span>
       </button>)}
       {allowOverview ? <button type="button" className="cofein-admin-plan-overview" aria-pressed={activeViewId === 'all'} onClick={() => onViewChange('all')}>{text.overview}</button> : null}
     </div> : null}

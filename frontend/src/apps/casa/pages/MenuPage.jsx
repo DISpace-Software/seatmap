@@ -274,7 +274,6 @@ export default function MenuPage({
 
     container.scrollTo({
       left: Math.max(0, nextScrollLeft),
-      behavior: "smooth",
     });
   }, [activeCategory]);
 
@@ -319,10 +318,7 @@ export default function MenuPage({
       manualCategoryRef.current = "";
     }, 850);
 
-    element.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
+    element.scrollIntoView({ block: "start" });
   };
 
   const handleDepartmentClick = (id) => {
@@ -336,7 +332,7 @@ export default function MenuPage({
     window.setTimeout(() => {
       const element = firstCategoryId ? document.getElementById(firstCategoryId) : null;
       if (element) {
-        element.scrollIntoView({ behavior: "smooth", block: "start" });
+        element.scrollIntoView({ block: "start" });
       }
     }, 80);
   };
@@ -347,7 +343,6 @@ export default function MenuPage({
 
     container.scrollBy({
       left: direction * Math.max(320, container.clientWidth * 0.72),
-      behavior: "smooth",
     });
   };
 
@@ -651,7 +646,7 @@ export default function MenuPage({
 
             <div
               ref={categoryNavRef}
-              className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 scrollbar-none md:mx-12 md:gap-3 md:px-0"
+              className="flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 scrollbar-none motion-safe:scroll-smooth md:mx-12 md:gap-3 md:px-0"
             >
               {visibleCategories.map((category) => {
                 const isActive = activeCategory === category.id;

@@ -95,8 +95,10 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         var admin = AdminAuthService.Current(HttpContext);
         var role = AdminRoleAccess.Normalize(admin?.Role);
 
+        var poll = await AdminListRevision.ReadAsync(_db, HttpContext, admin, orders: false);
+        if (poll?.Unchanged == true) return Ok(poll);
+
         var query = _db.Reservations
-            .Include(x => x.Tables)
             .Where(x =>
                 x.Status != ReservationStatusAwaitingEmailConfirmation &&
                 !(x.Status == ReservationStatusPending && x.EmailConfirmedAtUtc == null));
@@ -111,10 +113,16 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
                     order.AssignedWaiterId.Value != admin.Id));
         }
 
+        // A waitlist acceptance creates a public booking, but the system selected
+        // its tables. Keep this as a single SQL subquery on full snapshots only.
+        var waitlistReservationIds = _db.WaitlistEntries
+            .Where(entry => entry.ReservationId.HasValue)
+            .Select(entry => entry.ReservationId!.Value);
         var reservations = await query
             .OrderBy(x => x.ReservedDate)
             .ThenBy(x => x.ReservedTime)
             .ThenBy(x => x.CreatedAtUtc)
+            .ThenBy(x => x.Id)
             .Select(x => new
             {
                 x.Id,
@@ -133,6 +141,11 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
                 x.CreatedByAdminUserId,
                 x.CreatedByAdminName,
                 x.IsWalkIn,
+                // Both web and Flutter use this workflow. Neither the URL nor
+                // the contact details identify which client submitted it.
+                BookingOrigin = x.CreatedByAdmin || x.IsWalkIn || x.CreatedByAdminUserId.HasValue ||
+                    !string.IsNullOrWhiteSpace(x.CreatedByAdminName)
+                    ? "staff" : waitlistReservationIds.Contains(x.Id) ? "waitlist" : "guest",
                 x.InternalNote,
                 x.IsArrived,
                 x.IsNoShow,
@@ -142,9 +155,9 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
                 x.CreatedAtUtc,
                 TableIds = x.Tables.Select(t => t.TableCode).ToList()
             })
-            .ToListAsync();
+            .ToListAsync(HttpContext.RequestAborted);
 
-        return Ok(reservations);
+        return Ok(poll?.Snapshot(reservations) ?? reservations);
     }
 
     [HttpGet("blocked-slots")]
@@ -519,6 +532,23 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         });
     }
 
+    // Compare the operator's displayed selection inside RestaurantWriteTransaction,
+    // before touching any table, contact, order or audit data. Older clients omit it.
+    private ConflictObjectResult? CheckExpectedTables(Reservation reservation, List<string>? expected)
+    {
+        if (expected == null) return null;
+        var current = reservation.Tables.Select(x => x.TableCode).ToArray();
+        var expectedSet = ReservationConflictService.NormalizeTableIds(expected)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (expectedSet.SetEquals(current)) return null;
+        return Conflict(new
+        {
+            code = "RESERVATION_TABLES_CHANGED",
+            message = "The assigned tables have changed. Reload the reservation before moving it.",
+            tableIds = current
+        });
+    }
+
     [HttpPatch("{id}/tables")]
     [AdminAuthorize]
     public async Task<IActionResult> UpdateTables(int id, [FromBody] UpdateReservationTablesRequest request)
@@ -533,6 +563,9 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation.Status == "Cancelled")
             return BadRequest("Cancelled reservations cannot be moved.");
+
+        if (CheckExpectedTables(reservation, request.ExpectedTableIds) is { } changed)
+            return changed;
 
         var tableIds = ReservationConflictService.NormalizeTableIds(request.TableIds);
 
@@ -634,6 +667,9 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation.Status == ReservationStatusCancelled)
             return BadRequest("Cancelled reservations cannot be edited.");
+
+        if (CheckExpectedTables(reservation, request.ExpectedTableIds) is { } changed)
+            return changed;
 
         var guestName = request.GuestName.Trim();
         var phone = request.Phone.Trim();

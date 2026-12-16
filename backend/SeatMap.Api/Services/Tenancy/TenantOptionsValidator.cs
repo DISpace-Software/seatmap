@@ -39,6 +39,10 @@ public sealed class TenantOptionsValidator : IValidateOptions<TenantResolutionOp
                 errors.Add($"Tenant '{tenant.Id}' has an unsupported reservation confirmation mode.");
             if (!tenant.NotificationsEnabled && tenant.ReservationConfirmationMode != ReservationConfirmationMode.Automatic)
                 errors.Add($"Tenant '{tenant.Id}' must use Automatic reservation confirmation when notifications are disabled.");
+            if (tenant.RunsConfirmationWorker && !tenant.NotificationsEnabled)
+                errors.Add($"Tenant '{tenant.Id}' requires notifications while processing confirmation emails.");
+            if (tenant.QueueConfirmationEmails && tenant.DrainConfirmationEmails)
+                errors.Add($"Tenant '{tenant.Id}' cannot enqueue and drain confirmation emails at once.");
             if (string.IsNullOrWhiteSpace(tenant.Id))
                 errors.Add("Every active tenant requires an Id.");
             if (string.IsNullOrWhiteSpace(tenant.Slug))
