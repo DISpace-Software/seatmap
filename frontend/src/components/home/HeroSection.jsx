@@ -18,6 +18,9 @@ export default function HeroSection({ t, language }) {
     <section className="site-hero relative min-h-[calc(100vh-92px)] overflow-hidden">
       {branding.heroImageUrl && <img
         src={branding.heroImageUrl}
+        srcSet={branding.isCasa ? "/casa/restaurant-terrace-960.webp 960w, /casa/restaurant-terrace-1920.webp 1920w" : undefined}
+        sizes="100vw"
+        fetchPriority="high"
         alt={t.interiorAlt}
         className="absolute inset-0 h-full w-full scale-[1.03] object-cover object-[56%_center] md:object-center"
       />}
@@ -26,7 +29,10 @@ export default function HeroSection({ t, language }) {
       <div className="hero-warmth absolute inset-0 bg-[radial-gradient(circle_at_72%_18%,rgba(201,165,106,0.18),transparent_24rem),radial-gradient(circle_at_16%_82%,rgba(36,115,78,0.2),transparent_24rem)]" />
       <div className="hero-bottom-fade absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#090705] to-transparent" />
       {branding.isCasa && <img
-        src="/hero-chef-plating-cutout.png"
+        src="/casa/hero-chef-plating-cutout-480.webp"
+        srcSet="/casa/hero-chef-plating-cutout-480.webp 480w, /casa/hero-chef-plating-cutout-960.webp 960w"
+        sizes="(max-width: 767px) 66vw, (max-width: 1792px) 48vw, 860px"
+        width="960" height="1440"
         alt=""
         aria-hidden="true"
         className="hero-chef-overlay pointer-events-none absolute bottom-0 right-0 z-[2] h-[52vh] max-h-[760px] w-[66vw] max-w-[860px] object-contain object-right-bottom opacity-95 md:h-[88vh] md:w-[48vw]"

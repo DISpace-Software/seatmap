@@ -1353,7 +1353,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
       setSubmitError("");
       setSubmitSuccess(
         requiresEmailConfirmation
-          ? localText(language, "Изпратихме Ви имейл за потвърждение.", "We sent you a confirmation email.", "Мы отправили вам email для подтверждения.")
+          ? localText(language, "Заявката е записана. Очаква потвърждение.", "Request saved. Confirmation pending.", "Заявка сохранена и ожидает подтверждения.")
           : localText(
               language,
               "Резервацията беше изпратена успешно. Връщаме Ви към началото...",
@@ -1366,6 +1366,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
 
       if (requiresEmailConfirmation) {
         setEmailConfirmationNotice({
+          delivery: result.confirmationDelivery || result.ConfirmationDelivery,
           email: payload.email,
           date: normalizedReservationDate,
           time: selectedTime,
@@ -1424,7 +1425,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
       ? labels.openTerraceSubtitle
       : labels.indoorSubtitle;
   const zoneAccent = selectedArea === "indoor" ? t.mainLabel : t.smokeLabel;
-  const zonePreviewImage = selectedArea === "indoor" ? "/restaurant-interior.webp" : "/restaurant-terrace.jpg";
+  const zonePreviewImage = selectedArea === "indoor" ? "/restaurant-interior.webp" : "/casa/restaurant-terrace-960.webp";
   const partyNotice =
     partyNoticeType === "openTerraceLarge"
       ? {
@@ -1950,22 +1951,28 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
 
       {emailConfirmationNotice && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 backdrop-blur-md" role="dialog" aria-modal="true">
-          <div className="luxury-panel w-full max-w-md rounded-[30px] p-6 text-center text-white shadow-2xl md:p-8">
+          <div className="luxury-panel max-h-[92dvh] overflow-auto wrap-anywhere w-full max-w-md rounded-[30px] p-6 text-center text-white shadow-2xl md:p-8">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border border-[#c9a56a]/30 bg-[#c9a56a]/12 text-3xl text-[#f2d39a]">
               ✓
             </div>
             <p className="section-kicker mt-5">{branding.name}</p>
             <h2 className="mt-3 text-2xl font-semibold text-[#fff4df]">
-              {localText(language, "Потвърдете от имейла", "Confirm from your email", "Подтвердите через email")}
+              {emailConfirmationNotice.delivery === "unconfirmed"
+                ? localText(language, "Очаква потвърждение", "Confirmation pending", "Ожидает подтверждения")
+                : localText(language, "Потвърдете от имейла", "Confirm from your email", "Подтвердите через email")}
             </h2>
             <p className="mt-4 text-sm leading-7 text-stone-300">
-              {localText(
-                language,
-                `Изпратихме писмо на ${emailConfirmationNotice.email}. Отворете го и натиснете бутона за потвърждение, за да запазим резервацията окончателно.`,
-                `We sent an email to ${emailConfirmationNotice.email}. Open it and press the confirmation button to finalize your reservation.`,
-                `Мы отправили письмо на ${emailConfirmationNotice.email}. Откройте его и нажмите кнопку подтверждения, чтобы окончательно сохранить резервацию.`
-              )}
+              {emailConfirmationNotice.delivery === "unconfirmed"
+                ? localText(language,
+                  "Заявката е записана, но не успяхме да потвърдим изпращането на имейла. Обадете ни се, без да правите нова резервация.",
+                  "Request saved. We could not verify email delivery. Please call us instead of booking again.",
+                  "Заявка сохранена. Отправку письма подтвердить не удалось. Позвоните нам, не создавая новую бронь.")
+                : localText(language,
+                  `Проверете ${emailConfirmationNotice.email} и папката „Спам“. Потвърдете от линка в писмото. Ако не го получите, обадете ни се.`,
+                  `Check ${emailConfirmationNotice.email}, including spam. Confirm using the link in the email. Call us if it does not arrive.`,
+                  `Проверьте почту ${emailConfirmationNotice.email} и папку «Спам». Подтвердите бронь по ссылке из письма. Если оно не придёт, позвоните нам.`)}
             </p>
+            {branding.phone && <a className="mt-3 inline-block font-semibold underline" href={`tel:${branding.phone}`}>{branding.phone}</a>}
             <div className="mt-5 rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-stone-300">
               {emailConfirmationNotice.date} · {emailConfirmationNotice.time}
             </div>

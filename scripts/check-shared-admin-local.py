@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Verify shared administration against two new, disposable local PostgreSQL DBs.
+"""Verify shared administration against disposable local PostgreSQL databases.
 
 Never reads existing database configuration or accepts a database URL. Requires
 PostgreSQL CLI tools and .NET 8. --hold keeps the verified local fixture available
 for browser inspection until SIGINT/SIGTERM; its credential state is mode 0600.
 """
 import argparse
+import concurrent.futures
 import copy
 import datetime
 import json
@@ -45,6 +46,7 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--origin', default='http://127.0.0.1:5176')
     parser.add_argument('--api-port', type=int, default=0)
+    parser.add_argument('--extended', action='store_true', help='Also exercise concurrent writes and disaster recovery on disposable databases')
     parser.add_argument('--hold', action='store_true')
     parser.add_argument('--state-file', type=Path, default=Path('/tmp/shared-admin-local.json'))
     args = parser.parse_args()
@@ -136,23 +138,51 @@ def main():
             command('pg_ctl', '-D', str(data_dir), '-l', str(runtime / 'postgres.log'), '-o', f'-p {pg_port} -h 127.0.0.1 -k {runtime}', 'start')
             postgres_started = True
             tenants, connections, databases = [], {}, {}
-            for tenant_id, title, suffix in [(CASA, 'Casa di Fratelli', 'Casa'), (COFEIN, 'Cofein', 'Cofein')]:
+            definitions = [(CASA, 'Casa di Fratelli', 'Casa'), (COFEIN, 'Cofein', 'Cofein')]
+            pilot = 'local-bistro'
+            if args.extended:
+                definitions.append((pilot, 'Local Bistro', 'Pilot'))
+                passwords[pilot] = secrets.token_urlsafe(24)
+            for tenant_id, title, suffix in definitions:
                 database = f'shared_admin_{suffix.lower()}'
                 databases[tenant_id] = database
                 command('createdb', '-h', '127.0.0.1', '-p', str(pg_port), '-U', 'shared_admin_test', database)
                 connections[f'Restaurant{suffix}'] = f'Host=127.0.0.1;Port={pg_port};Database={database};Username=shared_admin_test;Password={env["PGPASSWORD"]}'
                 tenants.append({'Id': tenant_id, 'Name': title, 'Slug': tenant_id, 'Domain': f'{suffix.lower()}.example.test', 'FrontendUrl': f'http://{suffix.lower()}.example.test', 'FrontendOrigins': [f'http://{suffix.lower()}.example.test'], 'IsActive': True, 'IsListed': False, 'SeedDefaultMenu': False, 'DatabaseMode': 'DedicatedDatabase', 'ConnectionStringKey': f'Restaurant{suffix}', 'AdminEmailConfigurationKey': f'{suffix.upper()}_LOCAL_EMAIL', 'AdminPasswordConfigurationKey': f'{suffix.upper()}_LOCAL_PASSWORD', 'ReservationConfirmationMode': 'Automatic', 'NotificationsEnabled': False})
             config = {'ConnectionStrings': connections, 'Tenancy': {'RequireKnownTenant': True, 'MigrateOnStartup': False, 'DefaultTenant': tenants[0], 'Tenants': tenants}, 'Platform': {'Enabled': False, 'FrontendOrigins': [args.origin]}, 'Logging': {'LogLevel': {'Default': 'Warning'}}}
+            if args.extended:
+                # The pilot has no provider or production settings. This exercises the
+                # real durable failure path without making an external mail request.
+                tenants[-1].update(IsListed=True, NotificationsEnabled=True, QueueConfirmationEmails=True,
+                                   ReservationConfirmationMode='EmailForFirstVisit')
+                keys = runtime / 'keys'
+                keys.mkdir(mode=0o700)
+                config['ConfirmationMail'] = {'KeyDirectory': str(keys)}
+                config['Tenancy']['Directory'] = {pilot: {'CityId': 'sofia', 'AddressBg': 'Тестов адрес'}}
             for tenant in tenants:
                 config[tenant['AdminEmailConfigurationKey']] = 'owner@shared-admin.example.test'
                 config[tenant['AdminPasswordConfigurationKey']] = passwords[tenant['Id']]
             private_json(runtime / 'appsettings.json', config)
             dll = str(ROOT / 'backend/SeatMap.Api/bin/Debug/net8.0/SeatMap.Api.dll')
-            command('dotnet', dll, '--contentRoot', directory, '--MigrateRestaurants=true', cwd=directory)
+            # Exercise per-tenant rollout before the all-database idempotency pass.
+            command('dotnet', dll, '--contentRoot', directory, '--MigrateRestaurants=true', '--MigrationTenant=' + CASA, cwd=directory)
 
             def sql(tenant, statement):
                 return command('psql', '-h', '127.0.0.1', '-p', str(pg_port), '-U', 'shared_admin_test', '-d', databases[tenant], '-X', '-w', '-v', 'ON_ERROR_STOP=1', '-Atc', statement).strip()
 
+            check('single-restaurant migration leaves the other database untouched',
+                  sql(CASA, "SELECT count(*) FROM \"ConfirmationMails\"") == '0' and
+                  sql(COFEIN, "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") == '0')
+            command('dotnet', dll, '--contentRoot', directory, '--MigrateRestaurants=true', cwd=directory)
+            if args.extended:
+                for kind, suite in [('inventory', 'SeatMap.InventoryChecks'), ('shift', 'CasaDiFratelli.ReservationChecks')]:
+                    database = f'seatmap_{kind}_checks_disposable'
+                    command('createdb', '-h', '127.0.0.1', '-p', str(pg_port), '-U', 'shared_admin_test', database)
+                    key = f'{kind.upper()}_TEST_POSTGRES'
+                    env[key] = connections['RestaurantCasa'].replace('Database=shared_admin_casa;', f'Database={database};')
+                    command('dotnet', 'run', '--configuration', 'Release', '--project', str(ROOT / 'backend' / suite))
+                    del env[key]
+                    check(f'{kind} PostgreSQL integration checks passed')
             for tenant in (CASA, COFEIN):
                 sql(tenant, 'INSERT INTO "AppSettings" ("Key", "Value", "UpdatedAtUtc") VALUES (\'ProductTier\', \'Pro\', now()) ON CONFLICT ("Key") DO UPDATE SET "Value" = \'Pro\'')
             with log_path.open('w') as log:
@@ -215,6 +245,11 @@ def main():
                         expect(path, tenant=tenant, token=token)
                     check(f'all {len(module_paths)} shared admin module data endpoints work for {tenant}', expect('/api/product-tier', tenant=tenant, token=token)['isPro'])
                 before_menu = expect('/api/menu')
+                if args.extended:
+                    export = runtime / 'menu.json'
+                    private_json(export, before_menu)
+                    command('python3', str(ROOT / 'scripts/check-cofein-menu.py'), '--api-export', str(export))
+                    check('approved site menu matches the disposable Cofein API export')
                 expect('/api/menu/seed', method='POST', token=cf, expected=409)
                 check('Cofein cannot seed Casa menu', expect('/api/menu') == before_menu)
                 payload = dict(casa_menu, nameBg='Временен тест Cofein', category='verification-cofein', price=7.35)
@@ -239,7 +274,36 @@ def main():
                 check('Cofein provisional map restored to 30 tables and 150 seats', len(final_plan['tables']) == 30 and sum(t['seats'] for t in final_plan['tables']) == 150)
                 booking_date = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
                 reservation = {'guestName': 'Локален тестов гост', 'phone': '+359000000001', 'email': 'local-test@example.test', 'guestCount': 4, 'area': 'exterior', 'reservedDate': booking_date, 'reservedTime': '12:00', 'privacyConsent': True, 'tableIds': ['T01']}
-                booking = expect('/api/v1/restaurants/cofein/reservations', method='POST', data=reservation)
+                if args.extended:
+                    public = expect('/api/v1/restaurants', tenant=None)['restaurants']
+                    check('the independent directory publishes only the listed pilot',
+                          len(public) == 1 and public[0]['id'] == pilot and public[0]['cityId'] == 'sofia')
+                    pilot_auth = expect('/api/admin/login', tenant=pilot, method='POST', data={
+                        'email': 'owner@shared-admin.example.test', 'password': passwords[pilot]})
+                    empty = expect('/api/floor-plan', tenant=pilot)
+                    check('pilot starts without another restaurant’s data',
+                          not empty['tables'] and not expect('/api/menu', tenant=pilot))
+                    plan = {'schemaVersion': 1, 'revision': empty['revision'],
+                            'zones': [{'id': 'hall', 'name': 'Hall', 'presentation': 'plain', 'isActive': True}],
+                            'tables': [{'id': 'P1', 'area': 'hall', 'seats': 4, 'x': 50, 'y': 50, 'isActive': True}],
+                            'combinations': []}
+                    expect('/api/floor-plan', tenant=pilot, method='PUT', data=plan, token=pilot_auth['token'])
+                    pending = expect('/api/v1/restaurants/' + pilot + '/reservations', method='POST', tenant=pilot,
+                                     data=dict(reservation, area='hall', tableIds=['P1']))
+                    check('pending confirmation survives missing provider and remains tenant-local',
+                          pending['confirmationDelivery'] == 'queued' and pending['requiresEmailConfirmation']
+                          and sql(pilot, 'SELECT count(*) FROM "ConfirmationMails" WHERE "Attempts" >= 1') == '1'
+                          and sql(COFEIN, 'SELECT count(*) FROM "ConfirmationMails"') == '0')
+                    def compete(index):
+                        return request('/api/v1/restaurants/cofein/reservations', method='POST', data=dict(
+                            reservation, email=f'guest{index}@example.test', phone=f'+35900000001{index}'))[:2]
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                        results = list(pool.map(compete, range(2)))
+                    check('concurrent bookings of one Cofein table yield one winner and one conflict',
+                          sorted(r[0] for r in results) == [200, 409] and sql(COFEIN, 'SELECT count(*) FROM "Reservations"') == '1')
+                    booking = next(body for status, body in results if status == 200)
+                else:
+                    booking = expect('/api/v1/restaurants/cofein/reservations', method='POST', data=reservation)
                 check('public booking is automatically approved', booking['status'] == 'Approved' and booking['requiresEmailConfirmation'] is False)
                 check('full shared administration sees the new Cofein booking', any(x['id'] == booking['id'] for x in expect('/api/reservations', token=cf)))
                 expect('/api/v1/restaurants/cofein/reservations', method='POST', data=reservation, expected=409)
@@ -256,6 +320,18 @@ def main():
                 }
                 check('disabled notifications create no subscriptions, keys or queued confirmation/feedback', not any(notification_counts.values()))
                 check('Cofein writes leave Casa map, menu, branding and reservations unchanged', casa_before == {path: expect(path, tenant=CASA, token=ca) for path in casa_before})
+                if args.extended:
+                    archive = runtime / 'cofein.dump'
+                    pg = ['-h', '127.0.0.1', '-p', str(pg_port), '-U', 'shared_admin_test']
+                    databases['restored'] = 'shared_admin_restored'
+                    command('pg_dump', *pg, '-Fc', '--file', str(archive), databases[COFEIN])
+                    command('createdb', *pg, databases['restored'])
+                    command('pg_restore', *pg, '--exit-on-error', '--single-transaction', '-d', databases['restored'], str(archive))
+                    tables = ['Reservations', 'ReservationTables', 'DiningOrders', 'MenuItems', 'InventoryItems',
+                              'InventoryMovements', 'AppSettings', 'ConfirmationMails', '__EFMigrationsHistory']
+                    for table in tables:
+                        fingerprint = f"""SELECT count(*), md5(coalesce(string_agg(row_to_json(t)::text, ',' ORDER BY row_to_json(t)::text), '')) FROM "{table}" t"""
+                        check(f'isolated pg_restore matches {table}', sql(COFEIN, fingerprint) == sql('restored', fingerprint))
                 report.update({'passed': True, 'finishedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'counts': {'checks': len(checks), 'cofeinMenu': 290, 'cofeinTables': 30, 'cofeinSeats': 150, 'moduleEndpointsPerTenant': len(module_paths)}, 'notifications': notification_counts, 'uncertainMenuItemsSkipped': skipped})
                 args.report.parent.mkdir(parents=True, exist_ok=True)
                 args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

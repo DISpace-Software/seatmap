@@ -11,7 +11,10 @@ export default function ChefHighlight({ data }) {
           <div className="absolute left-1/2 top-8 h-[320px] w-[86%] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(201,165,106,0.2),rgba(164,96,42,0.11)_38%,transparent_68%)] blur-2xl md:h-[520px] md:w-[82%]" />
           <div className="absolute bottom-8 left-1/2 h-20 w-[72%] -translate-x-1/2 rounded-full bg-black/30 blur-2xl md:h-24" />
           <img
-            src="/chef-yurukov-cutout.png"
+            src="/casa/chef-yurukov-cutout-480.webp"
+            srcSet="/casa/chef-yurukov-cutout-480.webp 480w, /casa/chef-yurukov-cutout-960.webp 960w"
+            sizes="(max-width: 580px) 100vw, 580px"
+            decoding="async" loading="lazy"
             alt="Chef Yurukov"
             className="chef-cutout absolute inset-x-0 bottom-0 mx-auto h-[350px] w-full max-w-[580px] object-contain object-bottom drop-shadow-[0_34px_80px_rgba(0,0,0,0.58)] md:h-[500px] lg:h-[650px]"
           />

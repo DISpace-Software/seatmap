@@ -95,8 +95,7 @@ for path in web.rglob('*'):
     graph[path] = dependencies
 
 # Applications own their presentation. Shared modules cannot depend on an app,
-# and restaurant sites cannot import each other's implementation. Casa retains
-# one explicit legacy lazy admin route until that compatibility route is retired.
+# and restaurant sites cannot import each other's implementation.
 apps = web / 'apps'
 for path in graph:
     pattern = r"(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s*)['\"](\.[^'\"]+)['\"]"
@@ -110,8 +109,7 @@ for path in graph:
             continue
         owner = path.relative_to(apps).parts[0]
         target_owner = target.relative_to(apps).parts[0]
-        legacy_admin = path == apps / 'casa/App.jsx' and target == apps / 'admin/AdminPage.jsx'
-        if owner != target_owner and not legacy_admin:
+        if owner != target_owner:
             violation(path, f'application imports another application: {dependency}')
 
 visited, active = set(), []

@@ -7,14 +7,33 @@ const awardsText = {
       {
         title: "Най-добър италиански ресторант",
         text: "Grand Prix признание за кухня с характер, премиални продукти и италиански дух, поднесен с пловдивска топлота.",
-        image: "/award-best-italian-restaurant-2026.png",
+        image: "/casa/award-best-italian-restaurant-2026-768.webp",
         alt: "Grand Prix за най-добър италиански ресторант Casa di Fratelli 2026",
       },
       {
         title: "Готвач на годината",
         text: "Отличие за шеф Сули Юруков и неговия авторски почерк - ястия с техника, баланс и запомнящ се вкус.",
-        image: "/award-chef-of-year-2026.png",
+        image: "/casa/award-chef-of-year-2026-768.webp",
         alt: "Готвач на годината 2026 Сули Юруков",
+      },
+    ],
+  },
+  ru: {
+    kicker: "Награды",
+    title: "Две награды Casa di Fratelli.",
+    text: "В 2026 году Casa di Fratelli получил Гран-при как лучший итальянский ресторан, а Сули Юруков стал шеф-поваром года.",
+    awards: [
+      {
+        title: "Лучший итальянский ресторан",
+        text: "Гран-при за авторскую кухню, итальянские традиции и гостеприимство Пловдива.",
+        image: "/casa/award-best-italian-restaurant-2026-768.webp",
+        alt: "Гран-при Casa di Fratelli 2026",
+      },
+      {
+        title: "Шеф-повар года",
+        text: "Награда Сули Юрукову за мастерство и выразительный авторский стиль.",
+        image: "/casa/award-chef-of-year-2026-768.webp",
+        alt: "Награда Сули Юрукова 2026",
       },
     ],
   },
@@ -26,13 +45,13 @@ const awardsText = {
       {
         title: "Best Italian Restaurant",
         text: "A Grand Prix recognition for cuisine with character, premium products, and Italian spirit served with Plovdiv warmth.",
-        image: "/award-best-italian-restaurant-2026.png",
+        image: "/casa/award-best-italian-restaurant-2026-768.webp",
         alt: "Grand Prix Best Italian Restaurant Casa di Fratelli 2026",
       },
       {
         title: "Chef of the Year",
         text: "An award for Chef Suli Yurukov and his signature style - technique, balance, and memorable flavor.",
-        image: "/award-chef-of-year-2026.png",
+        image: "/casa/award-chef-of-year-2026-768.webp",
         alt: "Chef of the Year 2026 Suli Yurukov",
       },
     ],
@@ -65,6 +84,7 @@ export default function AwardsSection({ language }) {
               <div className="award-trophy-stage rounded-[26px]">
                 <img
                   src={award.image}
+                  loading="lazy" decoding="async" width="768" height="1152"
                   alt={award.alt}
                   className="award-trophy block aspect-[2/3] w-full rounded-[22px] object-cover"
                 />

@@ -1,7 +1,7 @@
 const galleryImages = [
-  "/gallery-fresh-pasta.png",
-  "/gallery-chef-yurukov-plating.png",
-  "/gallery-risotto-osso-buco.png",
+  "/casa/gallery-fresh-pasta",
+  "/casa/gallery-chef-yurukov-plating",
+  "/casa/gallery-risotto-osso-buco",
 ];
 const chefImage = "/chef-yurukov.jpg";
 

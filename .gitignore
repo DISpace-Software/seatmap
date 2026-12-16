@@ -52,3 +52,7 @@ backend/**/DataBackups/
 *.sqlite
 *.sqlite3
 .vercel
+# Local reports and test fixtures
+/output/
+/frontend/.local/
+__pycache__/
