@@ -1,0 +1,93 @@
+// node tests/casa-motion.browser.mjs <built Casa directory>
+import assert from "node:assert/strict";
+import path from "node:path";
+import { chromium } from "playwright";
+import { CASA_BRANDING } from "../src/config/tenantBranding.js";
+
+const root = path.resolve(process.argv[2] || "dist");
+const origin = "http://127.0.0.1:39147";
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+
+try {
+  for (const [width, reducedMotion] of [[375, "reduce"], [1440, "no-preference"]]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 812 }, isMobile: width < 600, hasTouch: width < 600,
+      reducedMotion, serviceWorkers: "block",
+    });
+    page.setDefaultTimeout(7500);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+
+    // Nothing goes over the network, including the test page and the API.
+    await page.route("**/*", route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const file = path.resolve(root, url.pathname === "/" ? "index.html" : "." + url.pathname);
+      if (["GET", "OPTIONS"].includes(request.method()) && url.pathname.startsWith("/api/")) {
+        const json = url.pathname.endsWith("/branding") ? { ...CASA_BRANDING, afternoonOfferEnabled: true }
+          : url.pathname.endsWith("closure") ? { isActive: false } : [];
+        return route.fulfill({ json, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "*" } });
+      }
+      if (request.method() === "GET" && url.origin === origin && file.startsWith(root + path.sep)) {
+        return route.fulfill({ path: file });
+      }
+      errors.push(request.method() + " " + url.pathname);
+      return route.abort();
+    });
+    await page.goto(origin);
+    await page.locator("aside").getByText("Отказвам", { exact: true }).click();
+    const reduced = reducedMotion === "reduce";
+    assert.equal(await page.locator(".site-hero > img").first().getAttribute("fetchpriority"), "high");
+    assert.equal(await page.locator(".casa-sprig path").first().evaluate(el => getComputedStyle(el).animationName),
+      reduced ? "none" : "casa-ink");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior),
+      reduced ? "auto" : "smooth");
+
+    const delivery = page.locator(".site-hero .luxury-button");
+    await delivery.press("Enter");
+    await page.getByRole("dialog").waitFor();
+    assert.ok(await page.getByRole("dialog").evaluate(el => el.contains(document.activeElement)));
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.ok(await delivery.evaluate(el => el === document.activeElement));
+
+    await page.locator("#gallery").evaluate(el => el.scrollIntoView({ behavior: "instant" }));
+    assert.ok(await page.evaluate(() =>
+      document.querySelector("#gallery h2").getBoundingClientRect().top >= document.querySelector("header").getBoundingClientRect().bottom
+    ));
+    await page.locator("#reservation button").press("Enter");
+    await page.locator(".casa-visit-details").waitFor();
+    await page.waitForFunction(() => window.scrollY === 0);
+    await page.getByRole("button", { name: "Утре" }).click();
+    await page.keyboard.press("Escape");
+    const selects = page.locator(".casa-visit-details select");
+    await selects.first().selectOption({ index: 1 });
+    await page.keyboard.press("Escape");
+    await selects.last().selectOption("2");
+
+    const tables = page.locator(".reservation-map-surface button");
+    await tables.first().press("Space");
+    const selected = page.locator(".reservation-map-surface [aria-pressed=true]");
+    await selected.locator(".casa-table-check").waitFor();
+    assert.ok(await selected.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Space");
+    await selected.waitFor({ state: "detached" });
+    await page.keyboard.press("Enter");
+    await selected.waitFor();
+    const openForm = page.getByRole("button", { name: /^Резервирай( избраната маса)?$/ });
+    await openForm.press("Enter");
+    await page.locator(".booking-modal-card").waitFor();
+    assert.ok(await page.getByRole("dialog").evaluate(el => el.contains(document.activeElement)));
+    assert.equal(await page.locator(".booking-modal-card").evaluate(el => getComputedStyle(el).animationName),
+      reduced ? "none" : "casa-settle");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.keyboard.press("Escape");
+    await page.locator(".booking-modal-card").waitFor({ state: "detached" });
+    assert.ok(await openForm.evaluate(el => el === document.activeElement));
+    assert.deepEqual(errors, []);
+    console.log("Casa motion and keyboard", width, reducedMotion, "OK");
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}

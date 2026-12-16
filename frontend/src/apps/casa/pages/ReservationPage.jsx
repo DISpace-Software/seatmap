@@ -3,6 +3,8 @@ import { tenantReservationTimes } from "../../../config/tenantBranding";
 import { useTenantBranding } from "../../../context/TenantBrandingContext";
 import React from "react";
 import ThemeToggleIcon from "../../../components/layout/ThemeToggleIcon";
+import OliveSprig from "../../../components/home/OliveSprig";
+import CasaDialog from "../../../components/home/CasaDialog";
 import { API_BASE_URL } from "../../../config/api";
 import {
   defaultGardenTables,
@@ -460,6 +462,11 @@ function RestaurantTableVisual({ table, selected, reserved }) {
         style={{ width, height }}
       >
         <span className="public-table-highlight" aria-hidden="true" />
+        {selected && (
+          <svg className="casa-table-check" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path pathLength="1" d="M2 9l4.5 4.5L16 4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
       </span>
     </div>
   );
@@ -489,6 +496,7 @@ function GardenTable({ table, selected, reserved, onSelect, area = "garden" }) {
       disabled={reserved}
       onClick={() => onSelect(table, area)}
       data-selected={selected ? "true" : "false"}
+      aria-pressed={selected}
       className={`public-responsive-table-position reservation-map-table-node ${commonClass}`}
       style={positionStyle}
       aria-label={`${table.id}, ${table.seats} seats`}
@@ -548,6 +556,7 @@ function IndoorTable({ table, selected, reserved, onSelect, labels }) {
       disabled={reserved}
       onClick={() => onSelect(table, "indoor")}
       data-selected={selected ? "true" : "false"}
+      aria-pressed={selected}
       className={`public-responsive-table-position reservation-map-table-node absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-300 ${
         reserved
           ? "cursor-not-allowed scale-[0.86] opacity-75 md:scale-100"
@@ -678,7 +687,11 @@ function BookingModal({
   };
 
   return (
-    <div className="booking-modal fixed inset-0 z-[70] bg-black/78 backdrop-blur-md">
+    <CasaDialog
+      label={t.bookingFormTitle}
+      onClose={onClose}
+      className={`booking-modal fixed inset-0 z-[70] bg-black/78 backdrop-blur-md ${branding.isCasa ? "casa-booking" : ""}`}
+    >
       <div className="h-full overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-5 sm:px-4 sm:py-6">
         <div className="booking-modal-card luxury-panel mx-auto w-full max-w-2xl rounded-[28px] p-4 text-stone-100 sm:p-8">
           <div className="mb-6 flex items-start justify-between gap-4">
@@ -919,7 +932,7 @@ function BookingModal({
           <div className="h-10" />
         </div>
       </div>
-    </div>
+    </CasaDialog>
   );
 }
 
@@ -1131,7 +1144,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
   const openSelectionControl = (control) => {
     if (!control) return;
     queueMicrotask(() => {
-      control.scrollIntoView({ behavior: "smooth", block: "center" });
+      control.scrollIntoView({ block: "center" });
       control.focus({ preventScroll: true });
       try {
         control.showPicker?.();
@@ -1207,10 +1220,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     if (!canShowSearchParams || window.innerWidth >= 1024 || showBookingForm) return;
 
     const scrollTimeout = setTimeout(() => {
-      mapSectionRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      mapSectionRef.current?.scrollIntoView({ block: "start" });
     }, 250);
 
     return () => clearTimeout(scrollTimeout);
@@ -1474,7 +1484,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
 
   return (
     <>
-      <div className="reservation-page luxury-shell min-h-screen px-4 pb-0 pt-4 text-white md:p-8">
+      <div className={`reservation-page luxury-shell min-h-screen px-4 pb-0 pt-4 text-white md:p-8 ${branding.isCasa ? "casa-reservation" : ""}`}>
         <div className="mx-auto max-w-7xl space-y-8">
           <div className="luxury-panel rounded-[28px] p-5 md:p-7 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div>
@@ -1483,7 +1493,8 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                 alt={branding.name}
                 className="brand-logo mb-4 h-16 w-[220px] object-left"
               />
-              <div className="section-kicker mb-3">
+              <div className="section-kicker relative mb-3">
+                {branding.isCasa && <OliveSprig />}
                 Luxury reservation map
               </div>
               <h1 className="text-4xl font-semibold leading-tight text-[#fff4df] md:text-6xl">{branding.name}</h1>
@@ -1528,7 +1539,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
           </div>
 
           <div className="grid gap-6 lg:grid-cols-[1.3fr_0.8fr]">
-            <div className="luxury-panel order-first rounded-[28px] p-5 md:p-6 lg:order-last">
+            <div className="casa-visit-details luxury-panel order-first rounded-[28px] p-5 md:p-6 lg:order-last">
               <div className="section-kicker mb-2">
                 {labels.reservationPreview}
               </div>
@@ -1548,6 +1559,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                       <button
                         key={zone.value}
                         type="button"
+                        aria-pressed={selectedArea === zone.value}
                         onClick={() => {
                           setSelectedArea(zone.value);
                           setSelectedTables([]);
@@ -1828,7 +1840,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
           </div>
         </div>
 
-        {canOpenForm && !showBookingForm && (
+        {canOpenForm && (
           <div className="sticky bottom-0 z-[60] -mx-4 mt-5 border-t border-white/10 bg-[#0f0b08]/95 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur-xl lg:hidden">
             <button
               type="button"
@@ -1920,7 +1932,11 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
       )}
 
       {dailyLimitNotice && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 backdrop-blur-md" role="dialog" aria-modal="true">
+        <CasaDialog
+          label="Лимит за резервации"
+          onClose={() => setDailyLimitNotice(false)}
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 backdrop-blur-md"
+        >
           <div className="luxury-panel w-full max-w-md rounded-[28px] p-6 text-center text-white shadow-2xl md:p-8">
             <p className="section-kicker">{branding.name}</p>
             <h2 className="mt-3 text-2xl font-semibold text-[#fff4df]">
@@ -1946,7 +1962,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
               </button>
             </div>
           </div>
-        </div>
+        </CasaDialog>
       )}
 
       {emailConfirmationNotice && (

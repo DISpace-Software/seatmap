@@ -7,6 +7,7 @@ import { galleryImages } from "../../data/restaurantData";
 import HomePage from "./pages/HomePage";
 import { API_BASE_URL } from "../../config/api";
 import BackToTopButton from "../../components/layout/BackToTopButton";
+import "./casaMotion.css";
 
 const ReservationPage = React.lazy(() => import("./pages/ReservationPage"));
 const MenuPage = React.lazy(() => import("./pages/MenuPage"));
@@ -27,7 +28,7 @@ function PageLoader() {
       aria-busy="true"
     >
       <div>
-        <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-[#c9a56a]/30 border-t-[#c9a56a]" />
+        <div className="mx-auto mb-4 h-10 w-10 motion-safe:animate-spin rounded-full border-2 border-[#c9a56a]/30 border-t-[#c9a56a]" />
         <p className="text-sm font-semibold uppercase tracking-[0.22em] text-[#c9a56a]">Зареждане</p>
       </div>
     </main>
@@ -881,10 +882,7 @@ export default function App() {
   const openHomeSection = React.useCallback((sectionId) => {
     if (currentPage === "home") {
       window.requestAnimationFrame(() => {
-        document.getElementById(sectionId)?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
+        document.getElementById(sectionId)?.scrollIntoView({ block: "start" });
       });
       return;
     }
@@ -898,7 +896,7 @@ export default function App() {
     if (pendingHomeSectionRef.current) return;
 
     window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     });
   }, [currentPage]);
 
@@ -909,10 +907,7 @@ export default function App() {
     pendingHomeSectionRef.current = "";
 
     window.requestAnimationFrame(() => {
-      document.getElementById(sectionId)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      document.getElementById(sectionId)?.scrollIntoView({ block: "start" });
     });
   }, [currentPage]);
 

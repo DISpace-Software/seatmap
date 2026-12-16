@@ -1,5 +1,7 @@
 import { useTenantBranding } from "../../context/TenantBrandingContext";
 import React from "react";
+import OliveSprig from "./OliveSprig";
+import CasaDialog from "./CasaDialog";
 
 function localText(language, bg, en, ru = bg) {
   if (language === "en") return en;
@@ -10,6 +12,7 @@ function localText(language, bg, en, ru = bg) {
 export default function HeroSection({ t, language }) {
   const { branding } = useTenantBranding();
   const [deliveryOpen, setDeliveryOpen] = React.useState(false);
+  const deliveryTitle = localText(language, "Casa di Fratelli у дома", "Casa di Fratelli at home", "Casa di Fratelli дома");
   const directPhone = branding.phone;
   const takeawayUrl = "https://www.takeaway.com/bg/menu/jorjio-grill-pizzadzordzio-gril-pica?serviceType=delivery&utm_source=google&utm_medium=organic&utm_campaign=foodorder";
   const glovoUrl = "https://glovoapp.com/en/bg/plovdiv/stores/jorjio-grill-pizza-pdv";
@@ -45,7 +48,8 @@ export default function HeroSection({ t, language }) {
             alt={t.brand}
             className="brand-logo hero-logo mb-8 h-24 w-[270px] object-left md:h-32 md:w-[390px]"
           />
-          <p className="section-kicker mb-5">
+          <p className="section-kicker relative mb-5">
+            {branding.isCasa && <OliveSprig />}
             {t.heroTag}
           </p>
 
@@ -59,7 +63,7 @@ export default function HeroSection({ t, language }) {
               onClick={() => branding.isCasa ? setDeliveryOpen(true) : window.location.assign(`tel:${branding.phone}`)}
               className="luxury-button rounded-full px-7 py-3 font-semibold"
             >
-              {localText(language, "Casa di Fratelli у дома", "Casa di Fratelli at home", "Casa di Fratelli дома")}
+              {deliveryTitle}
             </button>
           </div>
 
@@ -87,15 +91,19 @@ export default function HeroSection({ t, language }) {
       </div>
 
       {deliveryOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 px-5 backdrop-blur-sm" role="dialog" aria-modal="true">
+        <CasaDialog
+          label={deliveryTitle}
+          onClose={() => setDeliveryOpen(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 px-5 backdrop-blur-sm"
+        >
           <div className="luxury-panel w-full max-w-lg rounded-[32px] p-6 shadow-[0_28px_90px_rgba(0,0,0,0.65)]">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-kicker">{localText(language, "Поръчка за вкъщи", "Order at home", "Заказ домой")}</p>
                 <h2 className="mt-3 text-3xl font-semibold text-[#fff4df]">
-                  {localText(language, "Casa di Fratelli у дома", "Casa di Fratelli at home", "Casa di Fratelli дома")}
+                  {deliveryTitle}
                 </h2>
-                <p className="mt-3 text-sm leading-6 text-white/62">
+                <p className="mt-3 text-sm leading-6 text-stone-200">
                   {localText(
                     language,
                     "Изберете най-удобния начин за поръчка. При директна поръчка и взимане от ресторанта получавате 10% отстъпка.",
@@ -104,7 +112,7 @@ export default function HeroSection({ t, language }) {
                   )}
                 </p>
               </div>
-              <button type="button" onClick={() => setDeliveryOpen(false)} className="ghost-button rounded-full px-3 py-2 text-lg" aria-label="Close">
+              <button type="button" onClick={() => setDeliveryOpen(false)} className="ghost-button rounded-full px-3 py-2 text-lg" aria-label={localText(language, "Затвори", "Close", "Закрыть")}>
                 ×
               </button>
             </div>
@@ -121,7 +129,7 @@ export default function HeroSection({ t, language }) {
               </a>
             </div>
           </div>
-        </div>
+        </CasaDialog>
       )}
     </section>
   );

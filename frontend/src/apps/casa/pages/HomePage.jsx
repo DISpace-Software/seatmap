@@ -28,7 +28,7 @@ export default function HomePage({
 }) {
   const { branding } = useTenantBranding();
   return (
-    <div className="luxury-shell min-h-screen overflow-x-hidden text-stone-100">
+    <div className={`luxury-shell min-h-screen overflow-x-hidden text-stone-100 ${branding.isCasa ? "casa-home" : ""}`}>
       <Header
         t={t}
         language={language}
