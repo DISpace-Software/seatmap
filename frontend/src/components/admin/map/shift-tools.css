@@ -296,10 +296,10 @@
   --table-scale: max(1, calc(.58 * var(--map-count-scale)));
   scale: var(--table-scale);
   border-radius: 12px;
-  width: 46px; height: 41px; font-size: 16px; padding-inline:0;
+  width: 46px; height: 45px; font-size: 16px; padding-inline:0;
 }
 [data-compact-tables] .shift-scene .admin-map-table-node .shift-count {
-  transform: translate(-10%, -67%) scale(calc(.71 * var(--map-count-scale) / var(--table-scale)));
+  transform: translate(-10%, -56%) scale(calc(.70 * var(--map-count-scale) / var(--table-scale)));
 }
 @media (max-width: 767px) {
   .shift-scene[data-layout="room"] .admin-map-table-node { width: 36px; height: 36px; font-size:13px; border-radius:11px; }
