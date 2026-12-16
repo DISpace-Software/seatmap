@@ -1284,6 +1284,7 @@ export function ReservationOperationsMap({
                   aria-label={`${text.table} ${table.id}, ${mapQuantity(language, "seats", table.seats)}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}`}
                   aria-pressed={Boolean(isSelectedTable || isMoveSelected)}
                   data-table-code={table.id}
+                  data-area={table.area}
                   data-compact={placement?.compact || undefined}
                   data-booking-count={bookingCount || undefined}
                   style={placement ? { width: placement.width, height: placement.height, position: "relative" } : undefined}
@@ -1343,7 +1344,7 @@ export function ReservationOperationsMap({
                       : "border-[#c9a56a]/35 bg-[linear-gradient(145deg,#5a4332,#2a1f18)] text-white/85"
                   } ${isSelectedTable ? "ring-2 ring-[#f2d39a]/35" : ""}`}
                 >
-                  {cofeinSpatial ? <CofeinTableVisual table={table} placement={placement} status={spatialStatus} selected={isSelectedTable || isMoveSelected} /> : <span className="shift-table-id">{table.id}</span>}
+                  {cofeinSpatial ? <CofeinTableVisual table={table} placement={placement} status={spatialStatus} selected={isSelectedTable || isMoveSelected} /> : <span className="shift-table-id" data-long={String(table.id).length > 3 || undefined}>{table.id}</span>}
                   {bookingCount > 0 && !isMoveMode && (
                     <span className="shift-count" data-multiple={bookingCount > 1} aria-hidden="true">{bookingCount}</span>
                   )}
