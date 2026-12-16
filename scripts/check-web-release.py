@@ -57,6 +57,10 @@ if args.target == 'admin' or not args.production:
     assert 'Disallow: /' in robots and any('noindex' in value for value in tags)
     if args.target == 'cofein':
         assert any('noindex' in value for value in page.robots) and not page.canonical
+    elif args.target == 'admin':
+        for module in ('InventoryModule', 'MarketingModule', 'MaintenanceModule'):
+            assert list(static.glob(f'assets/{module}-*.js')), f'{module} should load on demand'
+        assert any('/admin' in r.get('src', '') and r.get('dest') == '/index.html' for r in routes)
     elif args.target == 'casa':
         for name in ('index', 'menu', 'reservation', 'privacy'):
             path = static / (name + '.html')

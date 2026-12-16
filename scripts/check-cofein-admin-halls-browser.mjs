@@ -17,6 +17,10 @@ const plans=Object.fromEntries(await Promise.all(['cofein','casa-di-fratelli'].m
 const browser=await chromium.launch({headless:true,executablePath:chromiumPath});
 async function page(size={width:1440,height:1000},tenant='cofein',setup){
 const p=await browser.newPage({viewport:size,locale:'bg-BG',timezoneId:'Europe/Sofia',reducedMotion:'reduce'});p.setDefaultTimeout(8000);p.on('pageerror',e=>report.errors.push(e.message));p.on('request',r=>{if(r.method()!=='GET'&&/floor-plan|reservations(?:[/?]|$)/.test(r.url()))report.writes.push({method:r.method(),url:r.url()})});
+await p.route('**/*', route => {
+  const origin = new URL(route.request().url()).origin;
+  return [state.origin, state.apiUrl].includes(origin) ? route.continue() : route.abort();
+});
 if (setup) await setup(p);
 await p.goto(state.origin+'/r/'+tenant+'/admin');await p.locator('input[type=email]').fill(state.tenants[tenant].email);await p.locator('input[type=password]').fill(state.tenants[tenant].password);await p.locator('button[type=submit]').click();await p.getByText('Restaurant CRM',{exact:true}).waitFor();return p;}
 const screenshot=async(p,name)=>{await p.screenshot({path:dir+'/'+name+'.png',animations:'disabled'});report.screenshots.push(name+'.png')};
@@ -83,8 +87,11 @@ const groupPage = await page({ width: 1440, height: 1000 }, 'cofein', async p =>
  });
  await p.route('**/api/reservations', async route => {
    assert.equal(route.request().method(), 'GET');
-   const response = await route.fetch(); const rows = await response.json();
-   await route.fulfill({ response, json: [...rows, group] });
+   const response = await route.fetch(); const body = await response.json();
+   if (body.unchanged) return route.fulfill({ response });
+   const rows = Array.isArray(body) ? body : body.items;
+   const items = [...rows, group];
+   await route.fulfill({ response, json: Array.isArray(body) ? items : { ...body, items } });
  });
 });
 await groupPage.getByRole('button', { name: /^Карта на резервациите/ }).first().click();

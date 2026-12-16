@@ -1,3 +1,4 @@
+import AdminSection from '../../components/admin/AdminSection.jsx';
 import TodayGuestSummary from '../../components/admin/TodayGuestSummary.jsx';
 import { isCasaTenant } from '../../admin/tenant.js';
 import { adminText, adminLocalText } from '../../i18n/adminText.js';
@@ -17,9 +18,6 @@ import { isClosedDiningOrder, hasUnseenGuestItems, hasReadyDiningItems, hasWaite
 import { ReservationOperationsMap } from '../../components/admin/map/ReservationOperationsMap.jsx';
 import { TableChipSelector } from '../../components/admin/TableChipSelector.jsx';
 import { TableLayoutEditor } from '../../components/admin/map/TableLayoutEditor.jsx';
-import { InventoryModule } from '../../components/admin/InventoryModule.jsx';
-import { MaintenanceModule } from '../../components/admin/MaintenanceModule.jsx';
-import { MarketingModule } from '../../components/admin/MarketingModule.jsx';
 import WaitlistPanel from '../../components/admin/WaitlistPanel';
 import SommelierSettings from '../../components/admin/SommelierSettings';
 import { restaurantAssetUrl } from '../../domain/adminMap/restaurantAssets';
@@ -50,6 +48,10 @@ import { shouldUseNativeMapFullscreen } from '../../domain/adminMap/mapInteracti
 import { formatBirthdayEmailSentAt, daysUntilBirthday, getCustomerBirthDate, searchCustomers, sortCustomers } from '../../domain/customers/customerDirectory';
 import { getActiveLayoutTables } from '../../domain/reservations/adminPlanRules';
 import { resolveAdminMapViewMode } from '../../domain/adminMap/mapViewMode';
+
+const InventoryModule = React.lazy(() => import('../../components/admin/InventoryModule.jsx').then(m => ({ default: m.InventoryModule })));
+const MaintenanceModule = React.lazy(() => import('../../components/admin/MaintenanceModule.jsx').then(m => ({ default: m.MaintenanceModule })));
+const MarketingModule = React.lazy(() => import('../../components/admin/MarketingModule.jsx').then(m => ({ default: m.MarketingModule })));
 
 const adminMapViewStorageKey = () => tenantStorageKey(tenantContext.tenantId === "cofein" ? "cofein-admin-map-view-mode-v1" : "casa-admin-map-view-mode");
 
@@ -6407,23 +6409,27 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             )}
 
             {activeTab === "inventory" && isProVersion && !isWaiterRole && !isProductionRole && (
-              <InventoryModule
-                adminLanguage={adminLanguage}
-                adminFetch={adminFetch}
-                menuItems={menuItems}
-                loadMenuItems={loadMenuItems}
-              />
+              <AdminSection language={adminLanguage}>
+                <InventoryModule
+                  adminLanguage={adminLanguage}
+                  adminFetch={adminFetch}
+                  menuItems={menuItems}
+                  loadMenuItems={loadMenuItems}
+                />
+              </AdminSection>
             )}
 
             {canUseMaintenance && (activeTab === "maintenance" || (activeTab === "dev" && isDeveloperRole && developerSection === "maintenance")) && (
               <>
-                <MaintenanceModule
-                  adminLanguage={adminLanguage}
-                  adminFetch={adminFetch}
-                  loadReservations={loadReservations}
-                  loadDiningOrders={loadDiningOrders}
-                  isProVersion={isProVersion}
-                />
+                <AdminSection language={adminLanguage}>
+                  <MaintenanceModule
+                    adminLanguage={adminLanguage}
+                    adminFetch={adminFetch}
+                    loadReservations={loadReservations}
+                    loadDiningOrders={loadDiningOrders}
+                    isProVersion={isProVersion}
+                  />
+                </AdminSection>
                 {activeTab === "dev" && isDeveloperRole && (
                   <DeveloperDataTools language={adminLanguage} onClearData={clearReservationsAndOrders} />
                 )}
@@ -6618,10 +6624,12 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             )}
 
             {activeTab === "marketing" && canManageMarketing && (
-              <MarketingModule
-                adminLanguage={adminLanguage}
-                adminFetch={adminFetch}
-              />
+              <AdminSection language={adminLanguage}>
+                <MarketingModule
+                  adminLanguage={adminLanguage}
+                  adminFetch={adminFetch}
+                />
+              </AdminSection>
             )}
 
             {activeTab === "customers" && (
