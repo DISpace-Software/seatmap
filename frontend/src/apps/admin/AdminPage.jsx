@@ -22,6 +22,7 @@ import { ReservationOperationsMap } from '../../components/admin/map/Reservation
 import { TableChipSelector } from '../../components/admin/TableChipSelector.jsx';
 import { TableLayoutEditor } from '../../components/admin/map/TableLayoutEditor.jsx';
 import WaitlistPanel from '../../components/admin/WaitlistPanel';
+import { validWineVolume } from '../../domain/sommelier.js';
 import SommelierSettings from '../../components/admin/SommelierSettings';
 import { restaurantAssetUrl } from '../../domain/adminMap/restaurantAssets';
 import { getZoneName } from '../../domain/reservations/floorPlanNames';
@@ -57,6 +58,8 @@ const MaintenanceModule = React.lazy(() => import('../../components/admin/Mainte
 const MarketingModule = React.lazy(() => import('../../components/admin/MarketingModule.jsx').then(m => ({ default: m.MarketingModule })));
 
 const adminMapViewStorageKey = () => tenantStorageKey(tenantContext.tenantId === "cofein" ? "cofein-admin-map-view-mode-v1" : "casa-admin-map-view-mode");
+
+const wineCategory = tenantContext.tenantId === "cofein" ? "wine-sangria" : "wine";
 
 const emptyMenuItem = {
   nameBg: "",
@@ -227,6 +230,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const birthdayEmailPendingRef = React.useRef(new Set());
   const [showManualCustomerForm, setShowManualCustomerForm] = React.useState(false);
   const [showCreateReservation, setShowCreateReservation] = React.useState(false);
+  const menuNameInput = React.useRef(null);
+  const [wineDraft, setWineDraft] = React.useState(false);
   const [menuForm, setMenuForm] = React.useState(emptyMenuItem);
   const [editingMenuId, setEditingMenuId] = React.useState(null);
   const [eventForm, setEventForm] = React.useState(emptyEventItem);
@@ -1695,8 +1700,25 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     });
   }
 
+  function beginAddWine() {
+    setWineDraft(true);
+    setEditingMenuId(null);
+    setSelectedMenuDepartment("Bar");
+    setSelectedMenuCategory(wineCategory);
+    setMenuForm({ ...emptyMenuItem, department: "Bar", category: wineCategory, isActive: false });
+    setMenuMode("form");
+    requestAnimationFrame(() => {
+      menuNameInput.current?.focus({ preventScroll: true });
+      menuNameInput.current?.scrollIntoView({ block: "center" });
+    });
+  }
+
   async function saveMenuItem(event) {
     event.preventDefault();
+    if (newWine && !validWineVolume(menuForm.weight)) {
+      event.currentTarget.elements.namedItem("menuItem.weight")?.focus();
+      return;
+    }
     setAdminNotice("");
     setAdminError("");
 
@@ -2958,7 +2980,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     },
     ...reservationAreaOptions,
   ];
-  const categoryOptions = menuCategories.length
+  const existingOptions = menuCategories.length
     ? menuCategories
     : (isCasaTenant ? Object.keys(categoryDisplayNames[adminLanguage]) : tenantCategoryOptions(tenantContext.tenantId, selectedMenuDepartment)).map((category) => ({
         id: category,
@@ -2967,6 +2989,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         activeCount: 0,
         items: [],
       }));
+
+  const categoryOptions = selectedMenuDepartment === "Bar" && !existingOptions.some(({ id }) => id === wineCategory)
+    ? [...existingOptions, { id: wineCategory, label: getCategoryLabel(wineCategory, adminLanguage), count: 0, activeCount: 0, items: [] }]
+    : existingOptions;
+  const newWine = wineDraft && !editingMenuId && menuForm.department === "Bar" && menuForm.category === wineCategory;
 
   const tabs = React.useMemo(
     () => isProductionRole && isProVersion
@@ -5383,6 +5410,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                           type="button"
                           onClick={() => {
                             if (key === "form" && menuMode !== "form") {
+                              setWineDraft(false);
                               setEditingMenuId(null);
                               setMenuForm({ ...emptyMenuItem, department: selectedMenuDepartment });
                             }
@@ -5399,25 +5427,36 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   </div>
                 }
               >
-                <SommelierSettings adminFetch={adminFetch} language={adminLanguage} />
+                <SommelierSettings
+                  adminFetch={adminFetch}
+                  language={adminLanguage}
+                  menuItems={menuItems}
+                  onAddWine={menuMode === "form" ? undefined : beginAddWine}
+                />
                 {menuMode === "form" ? (
                   <form onSubmit={saveMenuItem} className="space-y-5">
                     <div className="rounded-[26px] border border-white/10 bg-black/20 p-5 md:p-6">
                       <div className="mb-5">
                         <div className="section-kicker">
-                          {editingMenuId
+                          {newWine ? getCategoryLabel(wineCategory, adminLanguage) : editingMenuId
                             ? adminLanguage === "bg" ? "Редакция" : "Edit"
                             : adminLanguage === "bg" ? "Ново ястие" : "New dish"}
                         </div>
                         <h3 className="mt-2 text-2xl font-semibold text-[#fff4df]">
-                          {editingMenuId ? a.menu.editTitle : a.menu.addTitle}
+                          {newWine ? adminLocalText(adminLanguage, "Добави вино", "Add wine", "Добавить вино") : editingMenuId ? a.menu.editTitle : a.menu.addTitle}
                         </h3>
+                        {newWine && <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-300">
+                          {adminLocalText(adminLanguage,
+                            "Въведете името от етикета, обема и цената. Добавете чашата и бутилката поотделно. Запазете позицията неактивна, свържете я с профил в Сомелиер и я активирайте след проверка.",
+                            "Enter the label, volume and price. List glasses and bottles separately. Save as inactive, link the wine in Sommelier and activate it after checking the details.",
+                            "Укажите название с этикетки, объём и цену. Для бокала и бутылки создайте отдельные позиции. Сохраните вино неактивным, привяжите его к профилю в разделе «Сомелье» и включите после проверки.")}
+                        </p>}
                       </div>
 
                       <div className="grid gap-4 md:grid-cols-3">
                         <div>
                           <label className="mb-2 block text-sm text-stone-400">{a.menu.nameBg}</label>
-                          <input name="menuItem.nameBg"
+                          <input ref={menuNameInput} name="menuItem.nameBg" aria-label={a.menu.nameBg}
                             value={menuForm.nameBg}
                             onChange={(e) => setMenuForm((prev) => ({ ...prev, nameBg: e.target.value }))}
                             required
@@ -5444,13 +5483,21 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         </div>
 
                         <div>
-                          <label className="mb-2 block text-sm text-stone-400">{a.menu.weight}</label>
-                          <input name="menuItem.weight"
+                          <label htmlFor="menu-item-size" className="mb-2 block text-sm text-stone-400">
+                            {newWine ? adminLocalText(adminLanguage, "Обем", "Volume", "Объём") : a.menu.weight}
+                          </label>
+                          <input id="menu-item-size" name="menuItem.weight"
                             value={menuForm.weight}
                             onChange={(e) => setMenuForm((prev) => ({ ...prev, weight: e.target.value }))}
-                            placeholder={adminLanguage === "bg" ? "напр. 350 гр" : "e.g. 350 g"}
+                            required={newWine}
+                            aria-invalid={newWine && Boolean(menuForm.weight) && !validWineVolume(menuForm.weight)}
+                            aria-describedby={newWine ? "menu-wine-size" : undefined}
+                            placeholder={newWine ? "150 ml" : adminLanguage === "bg" ? "напр. 350 гр" : "e.g. 350 g"}
                             className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
                           />
+                          {newWine && <p id="menu-wine-size" className={menuForm.weight && !validWineVolume(menuForm.weight) ? "mt-2 text-sm text-rose-300" : "mt-2 text-xs text-stone-400"}>
+                            {adminLocalText(adminLanguage, "Един обем, например 150 мл или 0,75 л.", "Enter one volume, such as 150 ml or 0.75 l.", "Один объём, например 150 мл или 0,75 л.")}
+                          </p>}
                         </div>
 
                         <div>
@@ -5459,10 +5506,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#f2d39a]">
                               €
                             </span>
-                            <input name="menuItem.price"
+                            <input name="menuItem.price" aria-label={a.menu.price}
                               type="number"
                               step="0.01"
-                              min="0"
+                              min={newWine ? "0.01" : "0"}
+                              max={newWine ? "10000" : undefined}
                               value={menuForm.price}
                               onChange={(e) => setMenuForm((prev) => ({ ...prev, price: e.target.value }))}
                               required
@@ -5538,6 +5586,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             return (
                               <button
                                 key={department.value}
+                                aria-pressed={selected}
                                 type="button"
                                 onClick={() => {
                                   setSelectedMenuDepartment(department.value);
@@ -5587,6 +5636,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                           return (
                             <button
                               key={category.id}
+                              aria-pressed={selected}
                               type="button"
                               onClick={() => setMenuForm((prev) => ({ ...prev, category: category.id }))}
                               className={`rounded-2xl border p-4 text-left transition ${
@@ -5674,8 +5724,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     </div>
 
                     <div className="flex flex-col gap-3 md:flex-row">
-                      <button className="luxury-button rounded-2xl px-6 py-4 font-semibold">
-                        {editingMenuId ? a.menu.saveEdit : a.menu.saveAdd}
+                      <button type="submit" className="luxury-button rounded-2xl px-6 py-4 font-semibold">
+                        {newWine ? adminLocalText(adminLanguage, "Запази виното", "Save wine", "Сохранить вино") : editingMenuId ? a.menu.saveEdit : a.menu.saveAdd}
                       </button>
                       <button
                         type="button"

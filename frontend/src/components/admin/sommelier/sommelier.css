@@ -1,0 +1,181 @@
+.smr {
+  --line: #e6cca32e;
+  --surface: #211b17;
+  --soft: #d3b58a0e;
+  --ink: #fff3e1;
+  --dim: #c9bfb2;
+  --accent: #f2cf90;
+  --good: #97e4bb;
+  --warn: #ffb9a2;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+  line-height: 1.45;
+}
+
+html[data-theme="light"] .smr {
+  --line: #633d183b;
+  --surface: #f8eddd;
+  --soft: #8c510a0a;
+  --ink: #322014;
+  --dim: #684e3b;
+  --accent: #78450f;
+  --good: #12613c;
+  --warn: #972e1c;
+}
+
+section.smr {
+  margin-top: 12px;
+  container-type: inline-size;
+}
+
+.smr :where(button, select, input, textarea) {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.smr :where(select, input:not([type="checkbox"], [type="radio"]), textarea) {
+  display: block;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+  width: 100%;
+  margin-top: 5px;
+}
+
+.smr :where(button, select, label) { cursor: pointer; }
+.smr button:disabled { opacity: .58; cursor: default; }
+.smr button:not(:disabled):hover { background-color: var(--soft); }
+.smr :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.smr button.smr-action {
+  color: #281805;
+  font-weight: 650;
+  background: linear-gradient(120deg, #f8dcab, #d5ab64);
+}
+
+.smr-line, .smr-actions, .smr-row, .smr-add, .smr-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.smr .smr-link { color: var(--accent); border: none; padding: 6px; font-size: .82rem; }
+.smr progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 5px;
+  accent-color: var(--good);
+  margin: 0 0 12px;
+}
+.smr progress::-webkit-progress-bar { background: var(--line); border-radius: 10px; }
+.smr progress::-webkit-progress-value { background: var(--good); border-radius: 10px; }
+.smr progress::-moz-progress-bar { background: var(--good); border-radius: 10px; }
+.smr-help summary { color: var(--accent); cursor: pointer; font-size: .82rem; padding: 6px 0; }
+.smr small { display: block; color: var(--dim); font-size: .8rem; }
+.smr .smr-success { color: var(--good); }
+.smr .smr-alert { color: var(--warn); }
+.smr-note { color: var(--dim); margin: 8px 0; }
+.smr-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 16px 0 10px;
+}
+.smr-tabs button { font-size: .84rem; padding: 8px; }
+.smr-tabs span { font-size: .78rem; opacity: .85; }
+.smr-tabs [aria-pressed=true] {
+  border-color: var(--accent);
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.smr-actions, .smr-add { flex-wrap: wrap; }
+.smr-add { margin: 12px 0; }
+.smr-add small, .smr-actions input[type=search] { margin: 0; flex: 1 1 180px; }
+.smr-actions button { flex: auto; }
+.smr-list { margin-top: 12px; }
+.smr-row { border-top: 1px solid var(--line); padding-block: 4px; }
+.smr .smr-item { flex: 1; text-align: left; min-width: 0; padding: 9px 5px; border: 0; }
+.smr-row > .smr-link { flex: 0 0 auto; max-width: 35%; }
+.smr-row [role=switch] { padding: 8px 2px; border: none; }
+.smr-row [role=switch] span {
+  display: block;
+  width: 42px;
+  border-radius: 24px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+.smr-row [role=switch] span::after {
+  content: "";
+  display: block;
+  width: 19px;
+  height: 19px;
+  background: var(--dim);
+  border-radius: 50%;
+}
+.smr-row [role=switch][aria-checked=true] span { background: var(--good); }
+.smr-row [role=switch][aria-checked=true] span::after { margin-left: auto; background: var(--surface); }
+@container (min-width: 550px) {
+  .smr-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .smr-item { display: grid; align-items: center; grid-template-columns: 2fr 1.4fr 1fr; gap: 12px; }
+}
+
+.smr-dialog {
+  box-sizing: border-box;
+  width: min(94vw, 630px);
+  max-width: none;
+  max-height: 94vh;
+  max-height: 94dvh;
+  margin: auto;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overscroll-behavior: contain;
+  box-shadow: 0 24px 72px #0006;
+}
+.smr-dialog[open], .smr-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.smr-dialog::backdrop { background: #070604b8; }
+.smr-dialog header, .smr-dialog footer {
+  flex-shrink: 0;
+  background: var(--soft);
+  padding: 12px 16px;
+}
+.smr-dialog header { border-bottom: 1px solid var(--line); }
+.smr-dialog header h3 { font-size: 1.1rem; font-weight: 650; }
+.smr-dialog header button { font-size: 1.3rem; padding: 0; width: 42px; flex-shrink: 0; }
+.smr-dialog footer { border-top: 1px solid var(--line); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.smr-dialog footer .smr-alert { margin-bottom: 8px; }
+.smr-dialog .smr-content {
+  min-height: 0;
+  min-width: 0;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.smr-dialog .smr-controls { display: grid; gap: 14px; min-width: 0; }
+.smr-content :is(label, fieldset) { min-width: 0; }
+.smr-content .smr-note { margin: 0; }
+.smr-levels { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; }
+.smr-levels legend { margin-bottom: 5px; }
+.smr-rating { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.smr-rating label { position: relative; }
+.smr-rating input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.smr-rating span { display: grid; place-items: center; height: 42px; border-radius: 10px; border: 1px solid var(--line); }
+.smr-rating input:checked + span { background: var(--accent); color: var(--surface); font-weight: 700; }
+.smr-rating input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.smr-check { display: flex; align-items: center; gap: 10px; min-height: 38px; }
+.smr-check input[type=checkbox] { width: 21px; height: 21px; min-height: 0; padding: 0; flex-shrink: 0; accent-color: var(--accent); }
+.smr-check:has(input:disabled) { color: var(--dim); }
+.smr-tasting { display: grid; gap: 6px; border-top: 1px solid var(--line); margin-top: 12px; padding: 14px 0; }
+.smr-tasting strong { color: var(--accent); }

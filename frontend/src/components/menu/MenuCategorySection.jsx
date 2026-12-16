@@ -1,3 +1,4 @@
+import { translations } from "../sommelier/copy.js";
 const menuCategoryText = {
   bg: {
     selection: "Подбор Casa",
@@ -25,7 +26,7 @@ const menuCategoryText = {
   },
 };
 
-export default function MenuCategorySection({ category, language, orderEnabled = false, onAddToOrder }) {
+export default function MenuCategorySection({ category, language, orderEnabled = false, onAddToOrder, sommelier }) {
   const featuredCount = category.items.filter((item) => item.featured).length;
   const text = menuCategoryText[language] || menuCategoryText.bg;
 
@@ -108,6 +109,15 @@ export default function MenuCategorySection({ category, language, orderEnabled =
                 </div>
               </div>
 
+              {item.department === "Kitchen" && sommelier?.dishes.has(item.id) && (
+                <button type="button" className="sm-pair" aria-haspopup="dialog"
+                  onClick={() => sommelier.select(item.id)}>
+                  <svg width="16" height="20" viewBox="0 0 16 22" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                    <path d="M4 2h8l2 6a6 6 0 1 1-12 0l2-6ZM8 14v6m-5 0h10M2 8q2-2 6 0t6 0" />
+                  </svg>
+                  {(translations[language] || translations.bg).action}
+                </button>
+              )}
               {orderEnabled && (
                 <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
                   <button

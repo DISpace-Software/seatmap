@@ -41,8 +41,10 @@ jobs:
             python3 scripts/check-web-release.py "$target" --production
             if [[ "$target" != admin ]]; then
               node frontend/tests/public-sites.browser.mjs "$target" .vercel/output/static
+              node frontend/tests/sommelier.browser.mjs "$target" .vercel/output/static
             else
               node frontend/tests/shift-map.browser.mjs .vercel/output/static
+              node frontend/tests/sommelier-admin.browser.mjs .vercel/output/static
             fi
             if [[ "$target" == casa ]]; then
               node frontend/tests/casa-motion.browser.mjs .vercel/output/static

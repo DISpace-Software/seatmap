@@ -1,3 +1,5 @@
+import Sommelier from "../../../components/sommelier/Sommelier";
+import { useSommelier } from "../../../components/sommelier/useSommelier";
 import { useTenantBranding } from "../../../context/TenantBrandingContext";
 import React from "react";
 import Header from "../../../components/layout/Header";
@@ -189,6 +191,7 @@ export default function MenuPage({
   onToggleTheme,
 }) {
   const { branding } = useTenantBranding();
+  const sommelier = useSommelier(API_BASE_URL, "casa-di-fratelli", language);
   const data = React.useMemo(
     () => buildMenuDataFromCms(cmsMenuItems, language, getMenuPageCopy(language)),
     [cmsMenuItems, language]
@@ -712,6 +715,7 @@ export default function MenuPage({
                   </h2>
                 </div>
               )}
+              <Sommelier sommelier={sommelier} />
               {department.categories.map((category) => (
                 <MenuCategorySection
                   key={category.id}
@@ -719,6 +723,7 @@ export default function MenuPage({
                   language={language}
                   orderEnabled={orderEnabled}
                   onAddToOrder={addToOrder}
+                  sommelier={sommelier}
                 />
               ))}
             </section>
