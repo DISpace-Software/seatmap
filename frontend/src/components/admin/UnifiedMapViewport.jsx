@@ -126,6 +126,8 @@ export default function UnifiedMapViewport({
       const badgeScale = Math.min(3.2, Math.max(0.74, 0.94 / camera.scale)).toFixed(2);
       if (worldRef.current.style.getPropertyValue("--map-count-scale") !== badgeScale)
         worldRef.current.style.setProperty("--map-count-scale", badgeScale);
+      const zoom = camera.scale.toFixed(2);
+      if (worldRef.current.dataset.labelZoom !== zoom) worldRef.current.dataset.labelZoom = zoom;
       worldRef.current.toggleAttribute("data-compact-tables", !hallNavigation && camera.scale < 0.72);
       worldRef.current.style.transform = `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.scale})`;
     }
@@ -228,7 +230,7 @@ export default function UnifiedMapViewport({
       if (!initializedRef.current) {
         initializedRef.current = true;
         if (!hallNavigation && readSavedCamera(storageKey)) applyCamera(cameraRef.current, { persist: false });
-        else if (!hallNavigation && autoExpand && next.width < 700) fitToBounds(getZone(activeZone), false);
+        else if (!hallNavigation && autoExpand && next.width <= 1366) fitToBounds(getZone(activeZone), false);
         else fitToCurrentView(false);
       } else if (hallNavigation) {
         fitToCurrentView(false);
@@ -430,10 +432,10 @@ export default function UnifiedMapViewport({
   };
 
   const labels = language === "bg"
-    ? { in: "Увеличи", out: "Намали", fit: "Покажи цялата карта", reset: "Начален изглед", zone: "Премини към зона", fullscreen: "Отвори картата на цял екран", exitFullscreen: "Затвори цял екран" }
+    ? { in: "Увеличи", out: "Намали", fit: "Покажи цялата карта", reset: "Към избраната зала", zone: "Премини към зона", fullscreen: "Отвори картата на цял екран", exitFullscreen: "Затвори цял екран" }
     : language === "ru"
-    ? { in: "Увеличить", out: "Уменьшить", fit: "Показать всю карту", reset: "Начальный вид", zone: "Перейти в зону", fullscreen: "Открыть карту на весь экран", exitFullscreen: "Выйти из полноэкранного режима" }
-    : { in: "Zoom in", out: "Zoom out", fit: "Fit to map", reset: "Reset view", zone: "Jump to zone", fullscreen: "Open map fullscreen", exitFullscreen: "Exit fullscreen" };
+    ? { in: "Увеличить", out: "Уменьшить", fit: "Показать всю карту", reset: "К выбранному залу", zone: "Перейти в зону", fullscreen: "Открыть карту на весь экран", exitFullscreen: "Выйти из полноэкранного режима" }
+    : { in: "Zoom in", out: "Zoom out", fit: "Fit to map", reset: "Focus selected area", zone: "Jump to zone", fullscreen: "Open map fullscreen", exitFullscreen: "Exit fullscreen" };
 
   const toggleFullscreen = async () => {
     if (isExpanded) {
@@ -466,8 +468,8 @@ export default function UnifiedMapViewport({
           <button type="button" onClick={() => zoomAtCenter(-1)} aria-label={labels.out} title={labels.out} className="ghost-button h-11 w-11 rounded-xl text-xl">−</button>
           <span className="hidden min-w-[58px] text-center text-xs font-semibold text-white/50 sm:block">{Math.round(scaleLabel * 100)}%</span>
           <button type="button" onClick={() => zoomAtCenter(1)} aria-label={labels.in} title={labels.in} className="ghost-button h-11 w-11 rounded-xl text-xl">+</button>
-          <button type="button" onClick={() => fitToCurrentView(true)} aria-label={hallNavigation && viewMode === "section" ? (language === "bg" ? "Покажи избраната част" : language === "ru" ? "Показать выбранную часть" : "Fit selected section") : labels.fit} title={labels.fit} className="ghost-button min-h-[44px] rounded-xl px-3 text-xs font-semibold">{language === "bg" ? "Побери" : language === "ru" ? "Целиком" : "Fit"}</button>
-          {!hallNavigation && <button type="button" onClick={() => { window.localStorage.removeItem(storageKey); fitToCurrentView(true); }} aria-label={labels.reset} title={labels.reset} className="ghost-button hidden min-h-[44px] rounded-xl px-3 text-xs font-semibold sm:block">{language === "bg" ? "Начало" : language === "ru" ? "Сброс" : "Reset"}</button>}
+          <button type="button" onClick={() => fitToCurrentView(true)} aria-label={hallNavigation && viewMode === "section" ? (language === "bg" ? "Покажи избраната част" : language === "ru" ? "Показать выбранную часть" : "Fit selected section") : labels.fit} title={labels.fit} className="ghost-button min-h-[44px] rounded-xl px-3 text-xs font-semibold">{hallNavigation ? (language === "bg" ? "Побери" : language === "ru" ? "Целиком" : "Fit") : (language === "bg" ? "Цял план" : language === "ru" ? "Весь план" : "Full plan")}</button>
+          {!hallNavigation && <button type="button" onClick={() => { window.localStorage.removeItem(storageKey); fitToBounds(getZone(activeZone), true); }} aria-label={labels.reset} title={labels.reset} className="ghost-button hidden min-h-[44px] rounded-xl px-3 text-xs font-semibold sm:block">{language === "bg" ? "Към залата" : language === "ru" ? "К залу" : "Focus area"}</button>}
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -582,7 +584,7 @@ export default function UnifiedMapViewport({
             width: world.width,
             height: world.height,
             transformOrigin: "0 0",
-            clipPath: hallNavigation && activeDetailView ? `inset(${activeDetailView.y}px ${Math.max(0, world.width - activeDetailView.x - activeDetailView.width)}px ${Math.max(0, world.height - activeDetailView.y - activeDetailView.height)}px ${activeDetailView.x}px)` : undefined,
+            "--hall-clip": hallNavigation && activeDetailView ? `inset(${activeDetailView.y}px ${Math.max(0, world.width - activeDetailView.x - activeDetailView.width)}px ${Math.max(0, world.height - activeDetailView.y - activeDetailView.height)}px ${activeDetailView.x}px)` : undefined,
           }}
         >
           {children}

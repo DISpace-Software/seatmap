@@ -25,7 +25,7 @@ export default function MapOverlay({ children, title, onClose, modal = true, wid
     const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panelRef.current?.focus({ preventScroll: true });
+    (panelRef.current?.querySelector("[data-initial-focus]") || panelRef.current)?.focus({ preventScroll: true });
     return () => {
       document.body.style.overflow = previousOverflow;
       if (previousFocus?.isConnected) previousFocus.focus?.({ preventScroll: true });

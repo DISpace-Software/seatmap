@@ -3,6 +3,7 @@
  * Geometry and availability helpers produce UI affordances; server writes remain authoritative.
  * Selection is deliberately owned here so map camera changes do not reset dashboard filters.
  */
+import { useGuestLabels } from './useGuestLabels.js';
 import { ShiftTools, VisitList } from './ShiftTools.jsx';
 import { buildShiftSchedule, restaurantWallClock, sameTables } from '../../../domain/adminMap/shiftSchedule.js';
 import { useFloorPlan } from '../../../context/FloorPlanContext';
@@ -192,7 +193,6 @@ export function ReservationOperationsMap({
         top: ((minY + maxY) / 2) - height / 2,
         width,
         height,
-        labelTop: cofeinSpatial ? Math.max(12 / geometry.world.height * 100, minY - 44 / geometry.world.height * 100) : Math.max(4, minY - 7),
       };
     },
     [getReservationTables, cofeinSpatial, geometry]
@@ -840,6 +840,10 @@ export function ReservationOperationsMap({
     );
   }
 
+  const sceneRef = React.useRef(null);
+  useGuestLabels(sceneRef, markerReservations, areaTables, cofeinSpatial ? cofeinView : null,
+    mapViewMode, selectedArea, moveReservationId, zonesLoaded && areas.length > 0, newOrderReservationIds);
+
   if (!zonesLoaded || areas.length === 0) return <Panel title={text.title}><p role="status" className="p-6 text-white/70">{!zonesLoaded ? adminLocalText(language, "Зареждане на зоните…", "Loading areas…", "Загрузка зон…") : adminLocalText(language, "Всички зони са затворени за сезона. Отворете зона от „Блокирай зала“.", "All areas are seasonally closed. Reopen an area under Block hall.", "Все зоны закрыты на сезон. Откройте зону в разделе блокировки зала.")}</p></Panel>;
 
   const MapViewport = legacySection ? SectionMapViewport : UnifiedMapViewport;
@@ -852,7 +856,7 @@ export function ReservationOperationsMap({
 
   return (
     <Panel title={text.title} subtitle={text.subtitle} bare={!ordersOnly}>
-      {toolbar(false)}
+      {legacySection && toolbar(false)}
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,0.75fr)]">
         <div className="relative min-w-0">
         <MapViewport
@@ -882,7 +886,7 @@ export function ReservationOperationsMap({
           expandedControls={toolbar(true)}
           hud={isMapToday && (
             <div
-              className="flex overflow-hidden rounded-2xl border border-[#f2d39a]/30 bg-[#100d09]/88 shadow-[0_16px_45px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+              className="shift-metrics"
               aria-label={adminLocalText(language, "Текуща заетост", "Current occupancy", "Текущая занятость")}
             >
               {leadingStatistic && <>{leadingStatistic}<div className="w-px bg-white/10" /></>}
@@ -922,7 +926,12 @@ export function ReservationOperationsMap({
           onViewModeChange={cofeinSpatial ? handleMapViewModeChange : undefined}
           text={text}
         >
-          {cofeinSpatial && <CofeinFloorPlanDecor geometry={cofeinDecorGeometry} language={language} />}
+          <div className="shift-scene" ref={sceneRef} data-layout={legacySection ? "room" : cofeinSpatial ? "spatial" : "plan"}>
+          {cofeinSpatial && (
+            <div className="absolute inset-0 pointer-events-none" style={{ clipPath: "var(--hall-clip)" }}>
+              <CofeinFloorPlanDecor geometry={cofeinDecorGeometry} language={language} />
+            </div>
+          )}
           {!cofeinSpatial && mapZones.filter((zone) => !closedAreas.includes(zone.id) && (!legacySection || zone.id === selectedArea)).map((zone) => {
             const label = areas.find(([area]) => area === zone.id)?.[1] || zone.id;
             return (
@@ -942,7 +951,7 @@ export function ReservationOperationsMap({
               >
                 <div className="admin-reservation-map-grid absolute inset-5 rounded-[22px] border border-[#c9a56a]/14 bg-[linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[length:42px_42px]" />
                 {!legacySection && (
-                  <div className="pointer-events-none absolute left-8 top-7 z-[6] rounded-full border border-[#f2d39a]/25 bg-black/55 px-5 py-2 text-sm font-bold uppercase tracking-[0.16em] text-[#fff4df] backdrop-blur">
+                  <div data-label-obstacle="" className="pointer-events-none absolute left-8 top-7 z-[6] rounded-full border border-[#f2d39a]/25 bg-black/55 px-5 py-2 text-sm font-bold uppercase tracking-[0.16em] text-[#fff4df] backdrop-blur">
                     {label}
                   </div>
                 )}
@@ -984,7 +993,7 @@ export function ReservationOperationsMap({
               >
                 {bounds.tables.length > 1 && (
                   <div
-                    className={`pointer-events-none absolute z-[8] rounded-[28px] border shadow-[0_0_38px_rgba(201,165,106,0.16)] ${
+                    className={`shift-group pointer-events-none absolute z-[8] rounded-[28px] border ${
                       reservation.isArrived
                         ? "border-emerald-300/35 bg-emerald-400/10"
                         : isLate
@@ -1003,27 +1012,28 @@ export function ReservationOperationsMap({
                 )}
 
                 <div
-                    className={`absolute -translate-x-1/2 ${moveReservationId ? "pointer-events-none" : "pointer-events-auto"} ${isSelected ? "z-[230]" : "z-40"}`}
-                  style={{ left: `${bounds.centerX}%`, top: `${bounds.labelTop}%`, transform: "translateY(-100%)" }}
+                  className="shift-label"
+                  data-guest-label={reservation.id}
+                  data-tables={JSON.stringify(bounds.tables.map(table => table.id))}
+                  data-alert={hasNewOrderItems}
+                  data-moving={Boolean(moveReservationId)}
                 >
                   <button
                     type="button"
                     disabled={Boolean(moveReservationId)}
                     data-visit-state={reservation.isArrived ? "arrived" : isLate ? "late" : "expected"}
                     onClick={() => toggleReservationSelection(reservation.id)}
-                    className={`relative z-40 min-w-[96px] rounded-full border px-2.5 py-1 text-[9px] font-semibold shadow-2xl backdrop-blur transition hover:scale-[1.03] sm:min-w-[112px] sm:px-3 sm:py-1.5 sm:text-[10px] lg:min-w-[128px] lg:text-[11px] ${
-	                      hasNewOrderItems
-	                        ? "admin-reservation-guest-marker waiter-new-alert border-amber-300/55 bg-amber-400/22 text-amber-50"
-	                      : reservation.isArrived
-	                        ? "admin-reservation-guest-marker border-emerald-300/40 bg-emerald-400/20 text-emerald-100"
-                        : isLate
-                        ? "admin-reservation-guest-marker border-red-300/50 bg-red-500/25 text-red-100"
-                        : "admin-reservation-guest-marker border-[#f2d39a]/45 bg-[#2f241b]/90 text-[#fff4df]"
-                    }`}
+                    className={`admin-reservation-guest-marker${hasNewOrderItems ? " waiter-new-alert" : ""}`}
+                    aria-label={`${reservation.guestName}, ${text.table} ${reservation.tableIds.join(" + ")}, ${reservation.reservedTime}, ${mapQuantity(language, "guests", reservation.guestCount)}`}
+                    title={`${reservation.guestName} · ${text.table} ${reservation.tableIds.join(" + ")} · ${reservation.reservedTime} · ${isMapToday ? getReservationTimingLabel(reservation, text, now) : mapDate}`}
                   >
-                    <span className="block truncate">{reservation.guestName}</span>
-                    <span className="block text-[7px] font-medium uppercase tracking-[0.12em] opacity-70 sm:text-[8px] lg:text-[9px]">
-                      {isMapToday ? getReservationTimingLabel(reservation, text, now) : reservation.reservedTime}
+                    <strong>{reservation.guestName}</strong>
+                    <span className="shift-label-meta">
+                      {reservation.isArrived ? <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg>
+                        : <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4v4l3 2"/></svg>}
+                      <time>{reservation.reservedTime}</time>
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5" r="2.75"/><path d="M3 14v-1a5 4 0 0 1 10 0v1"/></svg>
+                      {reservation.guestCount}
                     </span>
                   </button>
 
@@ -1274,6 +1284,7 @@ export function ReservationOperationsMap({
                   aria-label={`${text.table} ${table.id}, ${mapQuantity(language, "seats", table.seats)}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}`}
                   aria-pressed={Boolean(isSelectedTable || isMoveSelected)}
                   data-table-code={table.id}
+                  data-compact={placement?.compact || undefined}
                   data-booking-count={bookingCount || undefined}
                   style={placement ? { width: placement.width, height: placement.height, position: "relative" } : undefined}
                   data-admin-blocked={isAdminBlocked ? "true" : "false"}
@@ -1332,7 +1343,7 @@ export function ReservationOperationsMap({
                       : "border-[#c9a56a]/35 bg-[linear-gradient(145deg,#5a4332,#2a1f18)] text-white/85"
                   } ${isSelectedTable ? "ring-2 ring-[#f2d39a]/35" : ""}`}
                 >
-                  {cofeinSpatial ? <CofeinTableVisual table={table} placement={placement} status={spatialStatus} selected={isSelectedTable || isMoveSelected} /> : table.id}
+                  {cofeinSpatial ? <CofeinTableVisual table={table} placement={placement} status={spatialStatus} selected={isSelectedTable || isMoveSelected} /> : <span className="shift-table-id">{table.id}</span>}
                   {bookingCount > 0 && !isMoveMode && (
                     <span className="shift-count" data-multiple={bookingCount > 1} aria-hidden="true">{bookingCount}</span>
                   )}
@@ -1403,6 +1414,7 @@ export function ReservationOperationsMap({
             );
           })}
 
+          </div>
         </MapViewport>
         </div>
 
@@ -1807,11 +1819,12 @@ export function SectionMapViewport({
   const presentation = geometry?.zones.find(zone => zone.id === activeZone)?.presentation;
   return (
     <>
-      <div className="mb-5 grid gap-2 sm:grid-cols-3">
+      <div className="shift-room-tabs mb-3 grid grid-cols-3 gap-2">
         {zones.map((zone) => (
           <button
             key={zone.id}
             type="button"
+            aria-pressed={activeZone === zone.id}
             onClick={() => onZoneChange?.(zone.id)}
             className={`rounded-2xl border px-4 py-3 text-left transition ${
               activeZone === zone.id
@@ -1826,6 +1839,7 @@ export function SectionMapViewport({
           </button>
         ))}
       </div>
+      {hud && <div className="shift-map-stats">{hud}</div>}
       <div
         data-admin-swipe-lock="true"
         className={`admin-reservation-map-surface relative min-w-0 min-h-[600px] overflow-hidden rounded-[26px] border border-white/10 ${
@@ -1841,11 +1855,6 @@ export function SectionMapViewport({
         }}
       >
         {children}
-        {hud ? (
-          <div className="pointer-events-none absolute right-1 top-1 z-[230] origin-top-right scale-[0.7]">
-            {hud}
-          </div>
-        ) : null}
       </div>
       {overlay}
     </>
