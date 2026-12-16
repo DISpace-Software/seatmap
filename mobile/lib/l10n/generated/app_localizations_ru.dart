@@ -1624,7 +1624,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sommelierSubtitle =>
-      'Выберите блюдо — мы сразу подберём вино из меню ресторана.';
+      'Выберите блюдо, чтобы подобрать вино из карты ресторана.';
 
   @override
   String get sommelierDish => 'Блюдо';
@@ -1660,12 +1660,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sommelierDessert => 'Десертное';
 
   @override
-  String get sommelierBudget =>
-      'Максимум за бокал / бутылку, € (необязательно)';
+  String get sommelierBudget => 'До (€)';
 
   @override
   String get sommelierBudgetInvalid =>
-      'Укажите сумму больше 0 и не больше 100 000 €.';
+      'От 0,01 до 100 000 €, не более двух знаков после запятой.';
 
   @override
   String get sommelierFind => 'Подобрать вино';
@@ -1676,7 +1675,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sommelierNoMatch =>
-      'По выбранным условиям подходящих вин не найдено. Попробуйте изменить предпочтения или спросите официанта.';
+      'В карте нет подтверждённого сочетания для вашего выбора. Измените условия или спросите официанта.';
 
   @override
   String get sommelierUnconfigured =>
@@ -1700,14 +1699,99 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sommelierNoWines =>
-      'В меню этого ресторана пока нет вин. Уточните у официанта, есть ли отдельная винная карта.';
+      'Для подбора с точной ценой нужна подтверждённая винная карта. Уточните у персонала, какие вина есть сегодня.';
 
   @override
   String get sommelierConsultation =>
-      'В меню есть эти винные позиции, но их сорт и характеристики не уточнены. Это не персональный подбор: спросите официанта, какой вариант подойдёт к выбранному блюду.';
+      'Эти вина есть в меню. Для рекомендации к блюду пока не хватает сведений.';
 
   @override
-  String get sommelierFilters => 'Уточнить подбор (необязательно)';
+  String get sommelierFilters => 'Фильтры';
+
+  @override
+  String get sommelierChooseDish => 'Что вы заказали?';
+
+  @override
+  String get sommelierChangeDish => 'Сменить блюдо';
+
+  @override
+  String get sommelierSearch => 'Блюдо или ингредиент';
+
+  @override
+  String get sommelierNoDishes =>
+      'В меню пока нет блюд, к которым можно подобрать вино.';
+
+  @override
+  String get sommelierTaste => 'Какой вкус вам ближе?';
+
+  @override
+  String get sommelierAuto => 'Авто';
+
+  @override
+  String get sommelierFresh => 'Свежее';
+
+  @override
+  String get sommelierSoft => 'Мягкое';
+
+  @override
+  String get sommelierBold => 'Насыщенное';
+
+  @override
+  String get sommelierReset => 'Сбросить';
+
+  @override
+  String get sommelierBudgetHint => 'За бокал или бутылку';
+
+  @override
+  String get sommelierVerified => 'Из винной карты';
+
+  @override
+  String get sommelierEstimate => 'По ингредиентам';
+
+  @override
+  String get sommelierEstimateNote =>
+      'Вино есть в карте. Уточните у официанта, подойдёт ли оно с учётом приготовления.';
+
+  @override
+  String get sommelierWhy => 'Почему подходит';
+
+  @override
+  String get sommelierShow => 'Показать официанту';
+
+  @override
+  String get sommelierCopy => 'Скопировать вопрос';
+
+  @override
+  String get sommelierCopied => 'Вопрос скопирован';
+
+  @override
+  String get sommelierCopyFailed => 'Выделите текст, чтобы скопировать.';
+
+  @override
+  String sommelierQuestion(Object dish) {
+    return 'Какое вино из вашей карты вы посоветуете к блюду «$dish»?';
+  }
+
+  @override
+  String sommelierAskWine(Object dish, Object wine) {
+    return 'Подойдёт ли «$wine» к блюду «$dish»?';
+  }
+
+  @override
+  String get sommelierNoWinesTitle => 'Пока нет подтверждённых вин';
+
+  @override
+  String get sommelierConsultTitle => 'Уточните у официанта';
+
+  @override
+  String get sommelierNoMatchTitle => 'Нет подходящих вин';
+
+  @override
+  String get sommelierLoading => 'Подбираем вино…';
+
+  @override
+  String get sommelierAskList =>
+      'Покажите, пожалуйста, винную карту с ценами за бокал и бутылку.';
 
   @override
   String get waitlistTitle => 'Лист ожидания';

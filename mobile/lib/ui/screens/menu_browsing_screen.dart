@@ -12,6 +12,7 @@ import '../../state/app_controller.dart';
 import '../components.dart';
 import '../theme.dart';
 import '../widgets/dish_photo.dart';
+import '../widgets/wine_glass.dart';
 import 'preorder_cart_screen.dart';
 import 'sommelier_screen.dart';
 
@@ -284,6 +285,7 @@ class _MenuScreenState extends State<MenuScreen> {
     ),
   );
   Future<void> _sommelier([MenuDish? dish]) async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
     final id = await Navigator.push<int>(
       context,
       MaterialPageRoute(
@@ -292,13 +294,19 @@ class _MenuScreenState extends State<MenuScreen> {
           restaurant: widget.restaurant,
           dishes: dishes,
           dish: dish,
-          canOrder: canOrder,
+          canOrder: canOrder && !pendingSave,
         ),
       ),
     );
     if (!mounted || id == null) return;
     final wine = dishes.where((d) => d.id == id).firstOrNull;
-    if (wine != null && canOrder) _quantity(wine, 1);
+    if (wine != null &&
+        wine.drink &&
+        wine.priceMinor > 0 &&
+        canOrder &&
+        !pendingSave) {
+      _quantity(wine, 1);
+    }
   }
 
   Future<void> _cart() async {
@@ -403,11 +411,7 @@ class _MenuScreenState extends State<MenuScreen> {
                       horizontal: 22,
                       vertical: 8,
                     ),
-                    child: OutlinedButton.icon(
-                      onPressed: () => _sommelier(),
-                      icon: const Icon(Icons.wine_bar_outlined),
-                      label: Text(context.l10n.sommelierTitle),
-                    ),
+                    child: SommelierEntry(onTap: _sommelier),
                   ),
                 ),
                 SliverToBoxAdapter(

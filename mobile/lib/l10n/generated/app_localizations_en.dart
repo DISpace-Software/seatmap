@@ -1620,7 +1620,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sommelierSubtitle =>
-      'Choose a dish to instantly find a wine from this restaurant’s menu.';
+      'Choose a dish to explore pairings from this restaurant’s wine list.';
 
   @override
   String get sommelierDish => 'Dish';
@@ -1656,11 +1656,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sommelierDessert => 'Dessert';
 
   @override
-  String get sommelierBudget => 'Maximum per glass / bottle, € (optional)';
+  String get sommelierBudget => 'Up to (€)';
 
   @override
   String get sommelierBudgetInvalid =>
-      'Enter an amount greater than 0 and up to €100,000.';
+      'Enter €0.01 to €100,000, with up to two decimal places.';
 
   @override
   String get sommelierFind => 'Find a wine';
@@ -1670,7 +1670,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sommelierNoMatch =>
-      'No suitable wines match these preferences. Adjust your filters or ask your waiter.';
+      'No confirmed pairing fits this dish and your selection. Try another option or ask your waiter.';
 
   @override
   String get sommelierUnconfigured =>
@@ -1694,14 +1694,99 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sommelierNoWines =>
-      'There are no wines in this restaurant’s menu yet. Ask your waiter about a separate wine list.';
+      'We need a confirmed wine list to suggest a pairing with a price. Ask the team what’s available today.';
 
   @override
   String get sommelierConsultation =>
-      'These wine options are on the menu, but their profiles are not confirmed. This is not a pairing recommendation: ask your waiter which option suits your dish.';
+      'These wines are on the menu. We don’t have enough details to recommend a pairing.';
 
   @override
-  String get sommelierFilters => 'Refine pairing (optional)';
+  String get sommelierFilters => 'Filters';
+
+  @override
+  String get sommelierChooseDish => 'What are you having?';
+
+  @override
+  String get sommelierChangeDish => 'Change dish';
+
+  @override
+  String get sommelierSearch => 'Dish or ingredient';
+
+  @override
+  String get sommelierNoDishes =>
+      'There are no dishes to pair with wine on this menu yet.';
+
+  @override
+  String get sommelierTaste => 'What do you like?';
+
+  @override
+  String get sommelierAuto => 'Auto';
+
+  @override
+  String get sommelierFresh => 'Fresh';
+
+  @override
+  String get sommelierSoft => 'Soft';
+
+  @override
+  String get sommelierBold => 'Bold';
+
+  @override
+  String get sommelierReset => 'Reset';
+
+  @override
+  String get sommelierBudgetHint => 'Per glass or bottle';
+
+  @override
+  String get sommelierVerified => 'From the wine list';
+
+  @override
+  String get sommelierEstimate => 'Based on ingredients';
+
+  @override
+  String get sommelierEstimateNote =>
+      'The wine is on the menu. Ask your waiter how it pairs with the preparation.';
+
+  @override
+  String get sommelierWhy => 'Why it works';
+
+  @override
+  String get sommelierShow => 'Show waiter';
+
+  @override
+  String get sommelierCopy => 'Copy question';
+
+  @override
+  String get sommelierCopied => 'Question copied';
+
+  @override
+  String get sommelierCopyFailed => 'Select the text to copy it.';
+
+  @override
+  String sommelierQuestion(Object dish) {
+    return 'Which wine from your list would you recommend with $dish?';
+  }
+
+  @override
+  String sommelierAskWine(Object dish, Object wine) {
+    return 'Would you recommend $wine with $dish?';
+  }
+
+  @override
+  String get sommelierNoWinesTitle => 'No confirmed wines yet';
+
+  @override
+  String get sommelierConsultTitle => 'Ask your waiter';
+
+  @override
+  String get sommelierNoMatchTitle => 'No matching wines';
+
+  @override
+  String get sommelierLoading => 'Looking for pairings…';
+
+  @override
+  String get sommelierAskList =>
+      'Could I see the wine list with prices by the glass and by the bottle?';
 
   @override
   String get waitlistTitle => 'Waitlist';

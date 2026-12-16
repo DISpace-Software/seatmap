@@ -2939,7 +2939,7 @@ abstract class AppLocalizations {
   /// No description provided for @sommelierSubtitle.
   ///
   /// In ru, this message translates to:
-  /// **'Выберите блюдо — мы сразу подберём вино из меню ресторана.'**
+  /// **'Выберите блюдо, чтобы подобрать вино из карты ресторана.'**
   String get sommelierSubtitle;
 
   /// No description provided for @sommelierDish.
@@ -3011,13 +3011,13 @@ abstract class AppLocalizations {
   /// No description provided for @sommelierBudget.
   ///
   /// In ru, this message translates to:
-  /// **'Максимум за бокал / бутылку, € (необязательно)'**
+  /// **'До (€)'**
   String get sommelierBudget;
 
   /// No description provided for @sommelierBudgetInvalid.
   ///
   /// In ru, this message translates to:
-  /// **'Укажите сумму больше 0 и не больше 100 000 €.'**
+  /// **'От 0,01 до 100 000 €, не более двух знаков после запятой.'**
   String get sommelierBudgetInvalid;
 
   /// No description provided for @sommelierFind.
@@ -3035,7 +3035,7 @@ abstract class AppLocalizations {
   /// No description provided for @sommelierNoMatch.
   ///
   /// In ru, this message translates to:
-  /// **'По выбранным условиям подходящих вин не найдено. Попробуйте изменить предпочтения или спросите официанта.'**
+  /// **'В карте нет подтверждённого сочетания для вашего выбора. Измените условия или спросите официанта.'**
   String get sommelierNoMatch;
 
   /// No description provided for @sommelierUnconfigured.
@@ -3071,20 +3071,176 @@ abstract class AppLocalizations {
   /// No description provided for @sommelierNoWines.
   ///
   /// In ru, this message translates to:
-  /// **'В меню этого ресторана пока нет вин. Уточните у официанта, есть ли отдельная винная карта.'**
+  /// **'Для подбора с точной ценой нужна подтверждённая винная карта. Уточните у персонала, какие вина есть сегодня.'**
   String get sommelierNoWines;
 
   /// No description provided for @sommelierConsultation.
   ///
   /// In ru, this message translates to:
-  /// **'В меню есть эти винные позиции, но их сорт и характеристики не уточнены. Это не персональный подбор: спросите официанта, какой вариант подойдёт к выбранному блюду.'**
+  /// **'Эти вина есть в меню. Для рекомендации к блюду пока не хватает сведений.'**
   String get sommelierConsultation;
 
   /// No description provided for @sommelierFilters.
   ///
   /// In ru, this message translates to:
-  /// **'Уточнить подбор (необязательно)'**
+  /// **'Фильтры'**
   String get sommelierFilters;
+
+  /// No description provided for @sommelierChooseDish.
+  ///
+  /// In ru, this message translates to:
+  /// **'Что вы заказали?'**
+  String get sommelierChooseDish;
+
+  /// No description provided for @sommelierChangeDish.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сменить блюдо'**
+  String get sommelierChangeDish;
+
+  /// No description provided for @sommelierSearch.
+  ///
+  /// In ru, this message translates to:
+  /// **'Блюдо или ингредиент'**
+  String get sommelierSearch;
+
+  /// No description provided for @sommelierNoDishes.
+  ///
+  /// In ru, this message translates to:
+  /// **'В меню пока нет блюд, к которым можно подобрать вино.'**
+  String get sommelierNoDishes;
+
+  /// No description provided for @sommelierTaste.
+  ///
+  /// In ru, this message translates to:
+  /// **'Какой вкус вам ближе?'**
+  String get sommelierTaste;
+
+  /// No description provided for @sommelierAuto.
+  ///
+  /// In ru, this message translates to:
+  /// **'Авто'**
+  String get sommelierAuto;
+
+  /// No description provided for @sommelierFresh.
+  ///
+  /// In ru, this message translates to:
+  /// **'Свежее'**
+  String get sommelierFresh;
+
+  /// No description provided for @sommelierSoft.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мягкое'**
+  String get sommelierSoft;
+
+  /// No description provided for @sommelierBold.
+  ///
+  /// In ru, this message translates to:
+  /// **'Насыщенное'**
+  String get sommelierBold;
+
+  /// No description provided for @sommelierReset.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить'**
+  String get sommelierReset;
+
+  /// No description provided for @sommelierBudgetHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'За бокал или бутылку'**
+  String get sommelierBudgetHint;
+
+  /// No description provided for @sommelierVerified.
+  ///
+  /// In ru, this message translates to:
+  /// **'Из винной карты'**
+  String get sommelierVerified;
+
+  /// No description provided for @sommelierEstimate.
+  ///
+  /// In ru, this message translates to:
+  /// **'По ингредиентам'**
+  String get sommelierEstimate;
+
+  /// No description provided for @sommelierEstimateNote.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вино есть в карте. Уточните у официанта, подойдёт ли оно с учётом приготовления.'**
+  String get sommelierEstimateNote;
+
+  /// No description provided for @sommelierWhy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Почему подходит'**
+  String get sommelierWhy;
+
+  /// No description provided for @sommelierShow.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать официанту'**
+  String get sommelierShow;
+
+  /// No description provided for @sommelierCopy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скопировать вопрос'**
+  String get sommelierCopy;
+
+  /// No description provided for @sommelierCopied.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вопрос скопирован'**
+  String get sommelierCopied;
+
+  /// No description provided for @sommelierCopyFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выделите текст, чтобы скопировать.'**
+  String get sommelierCopyFailed;
+
+  /// No description provided for @sommelierQuestion.
+  ///
+  /// In ru, this message translates to:
+  /// **'Какое вино из вашей карты вы посоветуете к блюду «{dish}»?'**
+  String sommelierQuestion(Object dish);
+
+  /// No description provided for @sommelierAskWine.
+  ///
+  /// In ru, this message translates to:
+  /// **'Подойдёт ли «{wine}» к блюду «{dish}»?'**
+  String sommelierAskWine(Object dish, Object wine);
+
+  /// No description provided for @sommelierNoWinesTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пока нет подтверждённых вин'**
+  String get sommelierNoWinesTitle;
+
+  /// No description provided for @sommelierConsultTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уточните у официанта'**
+  String get sommelierConsultTitle;
+
+  /// No description provided for @sommelierNoMatchTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет подходящих вин'**
+  String get sommelierNoMatchTitle;
+
+  /// No description provided for @sommelierLoading.
+  ///
+  /// In ru, this message translates to:
+  /// **'Подбираем вино…'**
+  String get sommelierLoading;
+
+  /// No description provided for @sommelierAskList.
+  ///
+  /// In ru, this message translates to:
+  /// **'Покажите, пожалуйста, винную карту с ценами за бокал и бутылку.'**
+  String get sommelierAskList;
 
   /// No description provided for @waitlistTitle.
   ///
