@@ -1,6 +1,6 @@
 # Подключение нового ресторана к SeatMap
 
-Версия инструкции: 6 сентября 2026 года
+Обновлено 16 декабря 2026 года
 
 ## 1. Что создаётся для нового ресторана
 
@@ -9,14 +9,14 @@
 - тот же GitHub-репозиторий и общий backend на Render;
 - новый tenant в `backend/SeatMap.Api/appsettings.json`;
 - отдельная PostgreSQL-база данных;
-- отдельный Vercel Project из папки `frontend`;
+- отдельный проект Vercel из корня репозитория, если ресторану нужен свой сайт;
 - отдельный домен ресторана;
 - отдельные владелец, отправители Resend и настройки бренда.
 
-Копировать frontend в новую папку или создавать отдельную ветку не нужно. Один
-frontend получает название, логотип, контакты и правила резервирования через
-`GET /api/branding`. Отдельный frontend-проект нужен для собственного домена и
-публичного контента ресторана.
+Общая админка доступна по пути `/r/<id>/admin`. Сайт подключается отдельно.
+`GET /api/branding` возвращает контакты, бренд и правила брони. У Casa и
+Cofein собственные страницы и статические материалы. Добавление ресторана
+в API само по себе не создаёт новую витрину.
 
 ## 2. Собрать данные до начала работ
 
@@ -61,8 +61,10 @@ ConnectionStrings__RestaurantBella=<Internal Database URL новой базы>
 
 ## 4. Добавить tenant в backend
 
-В `backend/SeatMap.Api/appsettings.json` добавьте объект в массив
-`Tenancy:Tenants`, не удаляя Casa:
+Проверьте итоговый массив `Tenancy:Tenants` с учётом переменных среды.
+Конфигурация среды переопределяет значения по индексу. Не занимайте индекс
+действующего ресторана, даже если его нет в файле `appsettings.json`.
+Добавьте новый объект, сохранив существующие записи.
 
 ```json
 {
@@ -90,7 +92,10 @@ Origin указывается как схема + host, без пути и за�
 slug, connection key и ключи администратора должны быть уникальными.
 
 `IsListed=false` оставляет ресторан вне общего каталога SeatMap на время настройки.
-После проверки сайта и схемы посадки установите `IsListed=true` для публикации.
+Для карточки добавьте `Tenancy:Directory:restaurant-bella` с полями `CityId`,
+`Phone`, `AddressBg`, `AddressEn`, `AddressRu`, `TimeZoneId`. Сверьте их с
+настройками ресторана. При изменении адреса обновите оба источника. После
+проверки каталога в тестовой среде, сайта и схемы посадки можно включить `IsListed`.
 Это настройка каталога, а не ограничение доступа к публичному сайту ресторана.
 
 В Render добавьте секреты первого владельца:
@@ -135,49 +140,39 @@ dotnet build backend/SeatMap.Api/SeatMap.Api.csproj
 dotnet run --project backend/CasaDiFratelli.TenancyChecks/CasaDiFratelli.TenancyChecks.csproj
 ```
 
-Сделайте commit и push в `main`. Render проверит tenant-конфигурацию, подключится
-к базам, применит migrations и создаст владельца. Меню Casa не копируется,
-поскольку `SeedDefaultMenu=false`.
+Запустите локальную проверку с временными базами и тремя ресторанами.
 
-Если HTTP-сервис использует `Tenancy__MigrateOnStartup=false`, сначала выполните
-отдельную migration job с `--MigrateRestaurants=true`: обычный запуск API в этом
-режиме не создаёт схему и владельца. См. [порядок развёртывания](seatmap-platform.md).
-
-В Render logs должны появиться:
-
-```text
-Tenant database initialized. TenantId=casa-di-fratelli
-Tenant database initialized. TenantId=restaurant-bella
+```sh
+python3 scripts/check-shared-admin-local.py --fixtures-root . --extended --report /tmp/seatmap-integration.json
 ```
 
-При ошибке не удаляйте миграции и не направляйте tenant на старую базу — сначала
-исправьте первую ошибку в логах.
+Проверка использует собственные примеры конфигурации. Отдельно сверьте
+реальные ID и имена подключений перед выпуском по [регламенту](release-operations.md).
+После ревью выполните инициализацию нужной базы из согласованной сборки.
 
-## 7. Создать frontend на Vercel
-
-Vercel → Add New → Project → импортировать тот же репозиторий
-`DISpace-Software/casa-di-fratelli`.
-
-```text
-Project Name: restaurant-bella
-Root Directory: frontend
-Framework Preset: Vite
-Build Command: npm run build
-Output Directory: dist
-Node.js Version: 22.x
+```sh
+dotnet SeatMap.Api.dll --MigrateRestaurants=true --MigrationTenant=restaurant-bella
 ```
 
-Для Production, Preview и Development добавьте:
+Проверьте код выхода, историю миграций и запись
+`Tenant database initialized. TenantId=restaurant-bella`. Обычный HTTP-процесс
+с `Tenancy__MigrateOnStartup=false` не создаёт таблицы и первого владельца.
+`SeedDefaultMenu=false` оставляет меню пустым. При ошибке остановите выпуск,
+сохраните диагностику и проверьте настройки новой базы.
 
-```text
-VITE_API_BASE_URL=https://<домен общего backend на Render>
-```
+## 7. Подготовить публичный сайт
 
-Не добавляйте базу, Resend или admin password в Vercel: `VITE_*` публичны.
+Если нужна отдельная витрина, согласуйте её контент и маршруты. В репозитории
+`DISpace-Software/seatmap` скрипт `scripts/build-web-release.py` сейчас знает
+только `casa`, `cofein` и `admin`. Для новой витрины добавьте точку входа,
+цель сборки и проверку изоляции бренда. Для проекта Vercel задайте корень
+репозитория, Node 22, установку `npm --prefix frontend ci` и сборку этой цели.
+Общий адрес API задаётся через `SEATMAP_PUBLIC_API_URL`. Значения `VITE_*`
+видны посетителям. Учётные данные оставьте только на сервере.
 
-После первого deployment скопируйте точный `*.vercel.app`. Если он отличается
-от `FrontendOrigins`, обновите tenant и сначала передеплойте backend, иначе CORS
-правильно заблокирует frontend.
+Внесите точные разрешённые адреса в `FrontendOrigins`. Проверьте переход
+из письма на страницу подтверждения и вход в общую админку. Сверьте заголовки
+индексации, канонические URL, картинки и карту сайта для обоих вариантов сборки.
 
 ## 8. Подключить собственный домен
 
@@ -193,7 +188,7 @@ Vercel → Project → Settings → Domains:
 
 ## 9. Заполнить ресторан через админку
 
-Откройте `/admin`, войдите через первичные credentials и заполните:
+Откройте `https://admin.seatmap.bg/r/restaurant-bella/admin`, войдите под первым владельцем и заполните профиль.
 
 - название, телефон, email, logo URL;
 - адрес и рабочее время на BG/EN/RU;
@@ -214,7 +209,7 @@ Runtime branding общий, но перед запуском проверьте
 - ссылки доставки;
 - privacy/legal тексты;
 - `robots.txt`, `sitemap.xml`, web manifests;
-- SEO meta и JSON-LD в `frontend/index.html`.
+- SEO meta и JSON-LD в готовой HTML-странице ресторана.
 
 В будущем этот контент лучше вынести в CMS/tenant content API. Не создавайте
 долгоживущую копию всего frontend: она перестанет получать общие исправления.
@@ -252,9 +247,9 @@ Runtime branding общий, но перед запуском проверьте
 → отдельная PostgreSQL
 → tenant + secrets в Render
 → Resend
-→ backend deploy/migrations
-→ новый Vercel Project из того же repo/frontend
-→ VITE_API_BASE_URL
+→ локальные проверки, ревью и миграция выбранной базы
+→ выпуск API и отдельной витрины при необходимости
+→ SEATMAP_PUBLIC_API_URL
 → домен/DNS
 → branding/menu/tables/users
 → smoke test нового ресторана и Casa
