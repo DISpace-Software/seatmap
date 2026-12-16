@@ -249,16 +249,21 @@ async function check(tenant, width, role) {
       assert.equal(writes.length,4);
       page.once('dialog',popup=>popup.accept());
       await page.keyboard.press('Escape');
+      // Closing after a conflict intentionally reloads the updated profile.
+      await dialog.waitFor({state:'detached'});
+      const search = await app.getByRole('searchbox').inputValue();
+      assert.equal(search, 'wine sauce');
+      const beforeSwitch = { menuCalls, configCalls };
       for (const [locale, title, dishes] of [
         [/: RU$/, 'Онлайн-сомелье', /^Блюда/], [/: EN$/, 'Online sommelier', /^Dishes/],
       ]) {
         await button(page,locale).click();
         const summary = page.locator('summary').filter({hasText:title});
         await summary.waitFor();
-        // The dashboard refreshes its lists on locale changes and can remount the menu.
-        await page.waitForLoadState('networkidle');
-        if (!await summary.evaluate(el => el.parentElement.open)) await summary.click();
         await button(app,dishes).waitFor();
+        assert.ok(await summary.evaluate(el => el.parentElement.open));
+        assert.equal(await app.getByRole('searchbox').inputValue(), search);
+        assert.deepEqual({ menuCalls, configCalls }, beforeSwitch);
       }
     }
     assert.deepEqual(errors,[]);

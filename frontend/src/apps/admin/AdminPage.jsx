@@ -626,15 +626,19 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     }
   }, [withAdminToken]);
 
+  // Localising a load failure must not restart the dashboard bootstrap and
+  // unmount an open menu editor when staff switch languages.
+  const customerErrorLanguage = React.useRef(adminLanguage);
+  React.useEffect(() => { customerErrorLanguage.current = adminLanguage; }, [adminLanguage]);
   const loadCustomerProfiles = React.useCallback(async () => {
     try {
       const data = await fetchJsonOrEmpty(`${API_BASE_URL}/api/customers`, [], withAdminToken());
       setCustomerProfiles(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error("Failed to load customer profiles", error);
-      setAdminError(error?.message || adminLocalText(adminLanguage, "Неуспешно зареждане на клиенти.", "Failed to load customer profiles.", "Не удалось загрузить клиентов."));
+      setAdminError(error?.message || adminLocalText(customerErrorLanguage.current, "Неуспешно зареждане на клиенти.", "Failed to load customer profiles.", "Не удалось загрузить клиентов."));
     }
-  }, [adminLanguage, withAdminToken]);
+  }, [withAdminToken]);
 
   const loadTableLayout = React.useCallback(async () => {
     try {
