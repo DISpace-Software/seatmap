@@ -87,6 +87,7 @@ class SeatMapRepository {
     Map<String, dynamic>? body,
     Map<String, String> headers = const {},
     bool guestManagement = false,
+    bool allowMissingRoute = false,
   }) async {
     http.Response response;
     try {
@@ -116,6 +117,10 @@ class SeatMapRepository {
             : appStrings.msgNoResponseReceivedYourBookingMayHaveBeen,
         uncertain: body != null,
       );
+    }
+    if (allowMissingRoute &&
+        (response.statusCode == 404 || response.statusCode == 405)) {
+      return null;
     }
     dynamic decoded;
     try {
@@ -168,7 +173,7 @@ class SeatMapRepository {
                   (response.statusCode).toString(),
                 ),
       };
-      throw SeatMapException(message);
+      throw SeatMapException(message, code: code);
     }
     return decoded;
   }
@@ -656,20 +661,64 @@ class SeatMapRepository {
           _object(await _request('${_path(restaurant)}/preorders/settings')),
         );
 
+  /// Older servers have no compact menu endpoint. A catch-all OPTIONS route
+  /// can turn that 404 into a 405. Network and server failures still surface.
+  Future<List<MenuDish>?> sommelierMenu(Restaurant restaurant) async {
+    if (demoMode) return null;
+    final response = await _request(
+      '${_path(restaurant)}/sommelier/menu?language=$languageCode',
+      allowMissingRoute: true,
+    );
+    if (response == null) return null;
+    final data = _object(response);
+    final items = <MenuDish>[];
+    final ids = <int>{};
+    for (final section in ['wines', 'dishes']) {
+      final wine = section == 'wines';
+      for (final row in _list(data[section]).map(_object)) {
+        final id = row['menuItemId'];
+        final price = wine ? row['priceMinor'] : 0;
+        final name = _string(row['name']).trim();
+        if (id is! int ||
+            id <= 0 ||
+            !ids.add(id) ||
+            name.isEmpty ||
+            price is! int ||
+            (wine && (price <= 0 || row['currency'] != 'EUR'))) {
+          throw SeatMapException(appStrings.msgInvalidRestaurantData);
+        }
+        items.add(
+          MenuDish(
+            id: id,
+            name: name,
+            description: _string(row['description']),
+            category: _string(row['category']),
+            drink: wine,
+            weight: _string(row[wine ? 'volume' : 'weight']),
+            priceMinor: price,
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
   Future<Map<String, dynamic>> sommelier(
     Restaurant restaurant,
     int dishId, {
     String? serving,
     String? style,
+    String? preference,
     int? maxPriceMinor,
   }) async {
     if (demoMode) return {'status': 'not_configured', 'recommendations': []};
     final query = Uri(
       queryParameters: {
         'dishId': '$dishId',
-        'language': AppLanguage.code,
+        'language': languageCode,
         'serving': ?serving,
         'style': ?style,
+        'preference': ?preference,
         if (maxPriceMinor != null) 'maxPriceMinor': '$maxPriceMinor',
       },
     ).query;

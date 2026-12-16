@@ -42,7 +42,7 @@ var actualWine = new SommelierWine { Name = "Test wine", Source = "Test fixture"
 platform.SommelierWines.Add(actualWine);
 platform.SommelierRules.AddRange(SommelierScoring.Defaults.Select(x => new SommelierRule { Code = x.Key, Weight = x.Value }));
 await platform.SaveChangesAsync();
-db.MenuItems.AddRange(new SeatMap.Api.Models.MenuItem { Id = 1, NameBg = "Dish", Price = 10 }, new SeatMap.Api.Models.MenuItem { Id = 2, NameBg = "Wine", NameEn = "Wine", Category = "wine", Price = 8 });
+db.MenuItems.AddRange(new SeatMap.Api.Models.MenuItem { Id = 1, NameBg = "Dish", Price = 10 }, new SeatMap.Api.Models.MenuItem { Id = 2, NameBg = "Wine", NameEn = "Wine", Department = "Bar", Category = "wine", Weight = "150 ml", Price = 8 });
 db.SommelierProfiles.AddRange(new SommelierProfile { MenuItemId = 1, Kind = "dish", Verified = true, Body = 2, Fat = 4 }, new SommelierProfile { MenuItemId = 2, Kind = "wine", Verified = true, Available = true, WineId = actualWine.Id, Serving = "glass" });
 await db.SaveChangesAsync();
 async Task<System.Text.Json.JsonElement> Query(SommelierRequest request) {
@@ -84,4 +84,8 @@ otherDb.MenuItems.Add(new SeatMap.Api.Models.MenuItem { Id = 1, NameBg = "Other 
 var otherController = new SeatMap.Api.Controllers.SommelierController(otherDb, services, new SeatMap.Api.Services.AuditService(otherDb)) { ControllerContext = controller.ControllerContext };
 var otherResult = (Microsoft.AspNetCore.Mvc.OkObjectResult)await otherController.Recommend(new() { DishId = 1 });
 Check(System.Text.Json.JsonSerializer.SerializeToElement(otherResult.Value).GetProperty("status").GetString() == "no_wines", "Other restaurant cannot recommend first restaurant wine");
+await MenuAdviceChecks.Run(db, platform, controller, otherController, Check, args);
+var menuIndex = Array.IndexOf(args, "--public-menus");
+if (menuIndex >= 0)
+    await MenuSnapshotChecks.Verify(args[menuIndex + 1], services, Check, args.Contains("--print-samples"));
 Console.WriteLine($"Sommelier: {checks} checks passed including database/controller isolation");

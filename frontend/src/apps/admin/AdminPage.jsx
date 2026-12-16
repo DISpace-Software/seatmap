@@ -1,3 +1,4 @@
+import './admin-tablet.css';
 import GuestMoveDialog from '../../components/admin/map/GuestMoveDialog.jsx';
 import { useMoveConfirmation } from '../../admin/useMoveConfirmation.js';
 import { sameTables } from '../../domain/adminMap/shiftSchedule.js';
@@ -22,6 +23,7 @@ import { ReservationOperationsMap } from '../../components/admin/map/Reservation
 import { TableChipSelector } from '../../components/admin/TableChipSelector.jsx';
 import { TableLayoutEditor } from '../../components/admin/map/TableLayoutEditor.jsx';
 import WaitlistPanel from '../../components/admin/WaitlistPanel';
+import { validWineVolume } from '../../domain/sommelier.js';
 import SommelierSettings from '../../components/admin/SommelierSettings';
 import { restaurantAssetUrl } from '../../domain/adminMap/restaurantAssets';
 import { getZoneName } from '../../domain/reservations/floorPlanNames';
@@ -57,6 +59,8 @@ const MaintenanceModule = React.lazy(() => import('../../components/admin/Mainte
 const MarketingModule = React.lazy(() => import('../../components/admin/MarketingModule.jsx').then(m => ({ default: m.MarketingModule })));
 
 const adminMapViewStorageKey = () => tenantStorageKey(tenantContext.tenantId === "cofein" ? "cofein-admin-map-view-mode-v1" : "casa-admin-map-view-mode");
+
+const wineCategory = tenantContext.tenantId === "cofein" ? "wine-sangria" : "wine";
 
 const emptyMenuItem = {
   nameBg: "",
@@ -227,6 +231,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const birthdayEmailPendingRef = React.useRef(new Set());
   const [showManualCustomerForm, setShowManualCustomerForm] = React.useState(false);
   const [showCreateReservation, setShowCreateReservation] = React.useState(false);
+  const menuNameInput = React.useRef(null);
+  const [wineDraft, setWineDraft] = React.useState(false);
   const [menuForm, setMenuForm] = React.useState(emptyMenuItem);
   const [editingMenuId, setEditingMenuId] = React.useState(null);
   const [eventForm, setEventForm] = React.useState(emptyEventItem);
@@ -621,15 +627,19 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     }
   }, [withAdminToken]);
 
+  // Localising a load failure must not restart the dashboard bootstrap and
+  // unmount an open menu editor when staff switch languages.
+  const customerErrorLanguage = React.useRef(adminLanguage);
+  React.useEffect(() => { customerErrorLanguage.current = adminLanguage; }, [adminLanguage]);
   const loadCustomerProfiles = React.useCallback(async () => {
     try {
       const data = await fetchJsonOrEmpty(`${API_BASE_URL}/api/customers`, [], withAdminToken());
       setCustomerProfiles(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error("Failed to load customer profiles", error);
-      setAdminError(error?.message || adminLocalText(adminLanguage, "Неуспешно зареждане на клиенти.", "Failed to load customer profiles.", "Не удалось загрузить клиентов."));
+      setAdminError(error?.message || adminLocalText(customerErrorLanguage.current, "Неуспешно зареждане на клиенти.", "Failed to load customer profiles.", "Не удалось загрузить клиентов."));
     }
-  }, [adminLanguage, withAdminToken]);
+  }, [withAdminToken]);
 
   const loadTableLayout = React.useCallback(async () => {
     try {
@@ -1695,8 +1705,25 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     });
   }
 
+  function beginAddWine() {
+    setWineDraft(true);
+    setEditingMenuId(null);
+    setSelectedMenuDepartment("Bar");
+    setSelectedMenuCategory(wineCategory);
+    setMenuForm({ ...emptyMenuItem, department: "Bar", category: wineCategory, isActive: false });
+    setMenuMode("form");
+    requestAnimationFrame(() => {
+      menuNameInput.current?.focus({ preventScroll: true });
+      menuNameInput.current?.scrollIntoView({ block: "center" });
+    });
+  }
+
   async function saveMenuItem(event) {
     event.preventDefault();
+    if (newWine && !validWineVolume(menuForm.weight)) {
+      event.currentTarget.elements.namedItem("menuItem.weight")?.focus();
+      return;
+    }
     setAdminNotice("");
     setAdminError("");
 
@@ -2958,7 +2985,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     },
     ...reservationAreaOptions,
   ];
-  const categoryOptions = menuCategories.length
+  const existingOptions = menuCategories.length
     ? menuCategories
     : (isCasaTenant ? Object.keys(categoryDisplayNames[adminLanguage]) : tenantCategoryOptions(tenantContext.tenantId, selectedMenuDepartment)).map((category) => ({
         id: category,
@@ -2967,6 +2994,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         activeCount: 0,
         items: [],
       }));
+
+  const categoryOptions = selectedMenuDepartment === "Bar" && !existingOptions.some(({ id }) => id === wineCategory)
+    ? [...existingOptions, { id: wineCategory, label: getCategoryLabel(wineCategory, adminLanguage), count: 0, activeCount: 0, items: [] }]
+    : existingOptions;
+  const newWine = wineDraft && !editingMenuId && menuForm.department === "Bar" && menuForm.category === wineCategory;
 
   const tabs = React.useMemo(
     () => isProductionRole && isProVersion
@@ -3332,7 +3364,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     const emptyText = adminLocalText(adminLanguage, "Няма отменени или изтрити резервации.", "No cancelled or deleted reservations.", "Нет отменённых или удалённых броней.");
 
     return (
-      <div ref={reservationTrashRef} className="fixed bottom-4 right-4 z-[10020] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6">
+      <div ref={reservationTrashRef} className="admin-reservation-trash fixed bottom-4 right-4 z-[10020] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6">
         {reservationTrashOpen && (
           <div className="w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-[22px] border border-[#f2d39a]/24 bg-[#15110e]/96 text-left shadow-[0_28px_90px_rgba(0,0,0,0.72)] backdrop-blur-xl">
             <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
@@ -3456,10 +3488,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const showTodayGuestSummary = !isProductionRole;
 
   return (
-    <div className="admin-page luxury-shell min-h-screen text-white">
+    <div className="admin-page luxury-shell min-h-screen text-white" data-admin-view={activeTab}>
       {moveConfirmation.request && <GuestMoveDialog request={moveConfirmation.request}
         zones={plan.zones} language={adminLanguage} onAnswer={moveConfirmation.finish} />}
-      <div className="mx-auto max-w-[1500px] px-5 py-8 md:px-8">
+      <div className="admin-workspace mx-auto max-w-[1500px] px-5 py-8 md:px-8">
         <div className={`admin-hero-panel luxury-panel relative mb-8 rounded-[28px] flex flex-col ${
           isDashboard
             ? "min-h-[236px] p-6 pr-24 pb-24 md:min-h-[232px] md:p-8 md:pr-32 md:pb-8"
@@ -3545,7 +3577,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         </div>
         {isDashboard ? (
           <>
-            <div className="mb-4 flex flex-wrap gap-2">
+            <div className="admin-period mb-4 flex flex-wrap gap-2">
               {[
                 ["today", a.stats.today],
                 ["week", a.stats.week],
@@ -3564,7 +3596,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               ))}
             </div>
 
-            <div className={`mb-8 grid gap-4 ${isOperationalRole ? "md:grid-cols-2" : isProVersion ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+            <div className={`admin-metrics mb-8 grid gap-4 ${isOperationalRole ? "md:grid-cols-2" : isProVersion ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
               {!isOperationalRole && <StatCard label={a.stats.allReservations} value={statsReservations.length} />}
               {!isOperationalRole && (
                 <StatCard
@@ -3581,14 +3613,15 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               {isProVersion && <StatCard label={a.stats.orders} value={diningOrders.length} />}
             </div>
 
-            <div className="mb-8 grid gap-4 xl:grid-cols-2">
+            <div className="admin-launch mb-8 grid gap-4 xl:grid-cols-2">
               {dashboardNavigationGroups.map((group) => (
                 <section
                   key={group.key}
+                  data-admin-group={group.key}
                   className="relative overflow-hidden rounded-[28px] border border-white/10 bg-black/20 p-4 shadow-2xl shadow-black/15"
                 >
                   <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full border border-[#c9a56a]/10 bg-[#c9a56a]/5" />
-                  <div className="relative mb-4 flex items-start gap-3">
+                  <div className="admin-group-heading relative mb-4 flex items-start gap-3">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#f2d39a]/18 bg-[#c9a56a]/10 text-[#f2d39a]">
                       <AdminNavIcon type={group.icon} />
                     </div>
@@ -3600,11 +3633,12 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     </div>
                   </div>
 
-                  <div className="relative grid gap-2 sm:grid-cols-2">
+                  <div className="admin-group-links relative grid gap-2 sm:grid-cols-2">
                     {group.tabs.map(([key, label]) => (
                       <button
                         key={key}
                         type="button"
+                        data-admin-link={key}
 	                        onClick={() => openAdminTab(key)}
 	                        className={`group flex min-h-[82px] items-center gap-3 rounded-[20px] border border-white/10 bg-white/[0.035] p-3 text-left transition hover:border-[#c9a56a]/45 hover:bg-[#c9a56a]/10 ${
 	                          key === "liveMap" && newWaiterItemsCount > 0
@@ -3634,7 +3668,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               ))}
             </div>
 
-            <div className={`mb-8 grid gap-5 ${isOperationalRole ? "" : "xl:grid-cols-2"}`}>
+            <div className={`admin-previews mb-8 grid gap-5 ${isOperationalRole ? "" : "xl:grid-cols-2"}`}>
               {!isOperationalRole && (
               <details className="group/reservation-list self-start rounded-[26px] border border-white/10 bg-black/20 p-4 md:p-5">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f2d39a] [&::-webkit-details-marker]:hidden">
@@ -3786,7 +3820,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             </div>
           </>
         ) : (
-          <div className="mb-8 flex flex-col gap-3 rounded-[22px] border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="admin-backbar mb-8 flex flex-col gap-3 rounded-[22px] border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
               onClick={() => setActiveTab("home")}
@@ -4029,7 +4063,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                 title={a.reservations.title}
                 subtitle={a.reservations.subtitle}
                 right={
-                  <div className="flex flex-col gap-3 md:flex-row">
+                  <div className="admin-rsv-toolbar flex flex-col gap-3 md:flex-row">
                     <button
                       type="button"
                       onClick={() => setShowCreateReservation((isOpen) => !isOpen)}
@@ -4263,7 +4297,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   </div>
                 )}
 
-                <div className="grid gap-3 xl:hidden">
+                <div className="admin-rsv-cards grid gap-3 xl:hidden">
                   {filteredReservations.map((r) => {
                     const expanded = expandedId === r.id;
                     const tableEdit = getTableEdit(r);
@@ -4271,7 +4305,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     return (
                       <article
                         key={r.id}
-                        className={`rounded-[24px] border p-4 transition ${
+                        data-expanded={expanded}
+                        className={`admin-rsv-row rounded-[24px] border p-4 transition ${
                           r.isBlacklisted
                             ? "border-yellow-400/25 bg-yellow-500/10"
                             : r.isRegularCustomer
@@ -4294,7 +4329,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <StatusBadge status={r.status} />
                           </div>
 
-                          <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+                          <div className="admin-rsv-facts mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
                             <div className="rounded-2xl bg-black/20 p-3">
                               <div className="text-xs text-stone-500">{a.reservations.date}</div>
                               <div className="mt-1 text-white">{r.reservedDate}</div>
@@ -4319,7 +4354,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         </button>
 
                         {expanded && (
-                          <div className="mt-4 border-t border-white/10 pt-4">
+                          <div className="admin-rsv-detail mt-4 border-t border-white/10 pt-4">
                             <div className="grid gap-3 md:grid-cols-3">
                               <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
                                 <div className="text-xs uppercase tracking-[0.22em] text-amber-300">
@@ -4390,7 +4425,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                 {a.reservations.changeTables}
                               </div>
                               <p className="mt-2 text-sm text-stone-400">{a.reservations.changeTablesHint}</p>
-                              <div className="mt-4 grid gap-2 lg:grid-cols-[1fr_1fr_0.9fr_1fr_auto]">
+                              <div className="admin-rsv-fields mt-4 grid gap-2 lg:grid-cols-[1fr_1fr_0.9fr_1fr_auto]">
                                 <label className="min-w-[140px]">
                                   <span className="mb-1 block text-xs text-stone-500">
                                     {a.reservations.date}
@@ -4474,7 +4509,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   })}
                 </div>
 
-                <div className="hidden overflow-x-auto xl:block">
+                <div className="admin-rsv-table hidden overflow-x-auto xl:block">
                   <table className="w-full min-w-[950px] text-left text-sm">
                     <thead className="text-stone-400">
                       <tr className="border-b border-white/10">
@@ -5383,6 +5418,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                           type="button"
                           onClick={() => {
                             if (key === "form" && menuMode !== "form") {
+                              setWineDraft(false);
                               setEditingMenuId(null);
                               setMenuForm({ ...emptyMenuItem, department: selectedMenuDepartment });
                             }
@@ -5399,25 +5435,36 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   </div>
                 }
               >
-                <SommelierSettings adminFetch={adminFetch} language={adminLanguage} />
+                <SommelierSettings
+                  adminFetch={adminFetch}
+                  language={adminLanguage}
+                  menuItems={menuItems}
+                  onAddWine={menuMode === "form" ? undefined : beginAddWine}
+                />
                 {menuMode === "form" ? (
                   <form onSubmit={saveMenuItem} className="space-y-5">
                     <div className="rounded-[26px] border border-white/10 bg-black/20 p-5 md:p-6">
                       <div className="mb-5">
                         <div className="section-kicker">
-                          {editingMenuId
+                          {newWine ? getCategoryLabel(wineCategory, adminLanguage) : editingMenuId
                             ? adminLanguage === "bg" ? "Редакция" : "Edit"
                             : adminLanguage === "bg" ? "Ново ястие" : "New dish"}
                         </div>
                         <h3 className="mt-2 text-2xl font-semibold text-[#fff4df]">
-                          {editingMenuId ? a.menu.editTitle : a.menu.addTitle}
+                          {newWine ? adminLocalText(adminLanguage, "Добави вино", "Add wine", "Добавить вино") : editingMenuId ? a.menu.editTitle : a.menu.addTitle}
                         </h3>
+                        {newWine && <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-300">
+                          {adminLocalText(adminLanguage,
+                            "Въведете името от етикета, обема и цената. Добавете чашата и бутилката поотделно. Запазете позицията неактивна, свържете я с профил в Сомелиер и я активирайте след проверка.",
+                            "Enter the label, volume and price. List glasses and bottles separately. Save as inactive, link the wine in Sommelier and activate it after checking the details.",
+                            "Укажите название с этикетки, объём и цену. Для бокала и бутылки создайте отдельные позиции. Сохраните вино неактивным, привяжите его к профилю в разделе «Сомелье» и включите после проверки.")}
+                        </p>}
                       </div>
 
                       <div className="grid gap-4 md:grid-cols-3">
                         <div>
                           <label className="mb-2 block text-sm text-stone-400">{a.menu.nameBg}</label>
-                          <input name="menuItem.nameBg"
+                          <input ref={menuNameInput} name="menuItem.nameBg" aria-label={a.menu.nameBg}
                             value={menuForm.nameBg}
                             onChange={(e) => setMenuForm((prev) => ({ ...prev, nameBg: e.target.value }))}
                             required
@@ -5444,13 +5491,21 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         </div>
 
                         <div>
-                          <label className="mb-2 block text-sm text-stone-400">{a.menu.weight}</label>
-                          <input name="menuItem.weight"
+                          <label htmlFor="menu-item-size" className="mb-2 block text-sm text-stone-400">
+                            {newWine ? adminLocalText(adminLanguage, "Обем", "Volume", "Объём") : a.menu.weight}
+                          </label>
+                          <input id="menu-item-size" name="menuItem.weight"
                             value={menuForm.weight}
                             onChange={(e) => setMenuForm((prev) => ({ ...prev, weight: e.target.value }))}
-                            placeholder={adminLanguage === "bg" ? "напр. 350 гр" : "e.g. 350 g"}
+                            required={newWine}
+                            aria-invalid={newWine && Boolean(menuForm.weight) && !validWineVolume(menuForm.weight)}
+                            aria-describedby={newWine ? "menu-wine-size" : undefined}
+                            placeholder={newWine ? "150 ml" : adminLanguage === "bg" ? "напр. 350 гр" : "e.g. 350 g"}
                             className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
                           />
+                          {newWine && <p id="menu-wine-size" className={menuForm.weight && !validWineVolume(menuForm.weight) ? "mt-2 text-sm text-rose-300" : "mt-2 text-xs text-stone-400"}>
+                            {adminLocalText(adminLanguage, "Един обем, например 150 мл или 0,75 л.", "Enter one volume, such as 150 ml or 0.75 l.", "Один объём, например 150 мл или 0,75 л.")}
+                          </p>}
                         </div>
 
                         <div>
@@ -5459,10 +5514,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#f2d39a]">
                               €
                             </span>
-                            <input name="menuItem.price"
+                            <input name="menuItem.price" aria-label={a.menu.price}
                               type="number"
                               step="0.01"
-                              min="0"
+                              min={newWine ? "0.01" : "0"}
+                              max={newWine ? "10000" : undefined}
                               value={menuForm.price}
                               onChange={(e) => setMenuForm((prev) => ({ ...prev, price: e.target.value }))}
                               required
@@ -5538,6 +5594,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             return (
                               <button
                                 key={department.value}
+                                aria-pressed={selected}
                                 type="button"
                                 onClick={() => {
                                   setSelectedMenuDepartment(department.value);
@@ -5587,6 +5644,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                           return (
                             <button
                               key={category.id}
+                              aria-pressed={selected}
                               type="button"
                               onClick={() => setMenuForm((prev) => ({ ...prev, category: category.id }))}
                               className={`rounded-2xl border p-4 text-left transition ${
@@ -5674,8 +5732,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     </div>
 
                     <div className="flex flex-col gap-3 md:flex-row">
-                      <button className="luxury-button rounded-2xl px-6 py-4 font-semibold">
-                        {editingMenuId ? a.menu.saveEdit : a.menu.saveAdd}
+                      <button type="submit" className="luxury-button rounded-2xl px-6 py-4 font-semibold">
+                        {newWine ? adminLocalText(adminLanguage, "Запази виното", "Save wine", "Сохранить вино") : editingMenuId ? a.menu.saveEdit : a.menu.saveAdd}
                       </button>
                       <button
                         type="button"
@@ -7376,7 +7434,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           </>
         ) : null}
       </div>
-      {renderReservationTrash()}
+      {activeTab !== "liveMap" && renderReservationTrash()}
     </div>
   );
 }

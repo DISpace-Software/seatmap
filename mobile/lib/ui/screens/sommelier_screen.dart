@@ -1,335 +1,570 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/seatmap_exception.dart';
 import '../../domain/menu.dart';
 import '../../domain/models.dart';
-import '../../state/app_controller.dart';
+import '../../domain/sommelier.dart';
 import '../../l10n/language.dart';
+import '../../l10n/menu_categories.dart';
+import '../../state/app_controller.dart';
 import '../theme.dart';
-import '../restaurant_contact.dart';
+import '../widgets/wine_filters.dart';
+import '../widgets/wine_glass.dart';
+import '../widgets/wine_pairing.dart';
 
 class SommelierScreen extends StatefulWidget {
   const SommelierScreen({
     super.key,
     required this.controller,
     required this.restaurant,
-    required this.dishes,
+    this.dishes,
     this.dish,
     this.canOrder = false,
   });
   final AppController controller;
   final Restaurant restaurant;
-  final List<MenuDish> dishes;
+
+  /// Snapshot used by the existing cart. Direct entry from a restaurant
+  /// doesn't need a full menu download or a booking.
+  final List<MenuDish>? dishes;
   final MenuDish? dish;
   final bool canOrder;
+
   @override
   State<SommelierScreen> createState() => _SommelierScreenState();
 }
 
 class _SommelierScreenState extends State<SommelierScreen> {
-  int? dishId;
-  String? serving, style;
-  final budget = TextEditingController();
+  List<MenuDish>? menu;
+  MenuDish? dish;
+  WineResult? result;
+  WineFilters filters = noWineFilters;
+  String? preference;
   bool loading = false;
   bool failed = false;
-  String? status;
-  List<Map<String, dynamic>> results = [];
+  bool menuChanged = false;
+  bool closing = false;
   int generation = 0;
+
   @override
   void initState() {
     super.initState();
-    dishId = widget.dish?.id;
-    if (dishId != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) search();
+    loadMenu(widget.dish?.id, widget.dishes);
+  }
+
+  Future<void> loadMenu([
+    int? initialDishId,
+    List<MenuDish>? initialMenu,
+  ]) async {
+    final request = ++generation;
+    setState(() {
+      menu = null;
+      dish = null;
+      result = null;
+      failed = menuChanged = false;
+    });
+    try {
+      final repository = widget.controller.repository;
+      final compact = await repository.sommelierMenu(widget.restaurant);
+      if (!mounted || request != generation) return;
+      final items =
+          compact ??
+          (initialMenu ?? await repository.loadMenu(widget.restaurant))
+              .where(legacySommelierItem)
+              .toList();
+      if (!mounted || request != generation) return;
+      setState(() {
+        menu = items;
+        dish = items
+            .where((item) => item.id == initialDishId && !item.drink)
+            .firstOrNull;
       });
+      if (dish != null && items.any((item) => item.drink)) await findPairing();
+    } catch (_) {
+      if (mounted && request == generation) setState(() => failed = true);
     }
   }
 
-  @override
-  void dispose() {
-    budget.dispose();
-    super.dispose();
-  }
-
-  void reset() {
-    generation++;
-    loading = false;
-    results = [];
-    status = null;
-    failed = false;
-  }
-
-  Future<void> search() async {
-    if (dishId == null) return;
-    final text = budget.text.trim().replaceAll(',', '.');
-    final amount = text.isEmpty ? null : double.tryParse(text);
-    if (text.isNotEmpty &&
-        (amount == null ||
-            !amount.isFinite ||
-            amount <= 0 ||
-            amount > 100000)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.sommelierBudgetInvalid)),
-      );
-      return;
-    }
+  Future<void> findPairing() async {
+    final current = dish;
+    if (current == null || closing) return;
     final request = ++generation;
     setState(() {
       loading = true;
-      failed = false;
-      results = [];
-      status = null;
+      failed = menuChanged = false;
+      result = null;
     });
     try {
       final response = await widget.controller.repository.sommelier(
         widget.restaurant,
-        dishId!,
-        serving: serving,
-        style: style,
-        maxPriceMinor: amount == null ? null : (amount * 100).round(),
+        current.id,
+        serving: filters.serving,
+        style: filters.style,
+        preference: preference,
+        maxPriceMinor: filters.maxPriceMinor,
       );
       if (!mounted || request != generation) return;
+      final pairing = WineResult.fromJson(response, filters, menu!);
+      setState(() => result = pairing);
+    } catch (error) {
+      if (!mounted || request != generation) return;
       setState(() {
-        status = response['status'] as String?;
-        results =
-            ((response['status'] == 'consultation'
-                            ? response['menuOptions']
-                            : response['recommendations'])
-                        as List? ??
-                    [])
-                .map((x) => Map<String, dynamic>.from(x))
-                .toList();
+        failed = true;
+        menuChanged =
+            error is WineMenuChanged ||
+            error is SeatMapException && error.code == 'DISH_NOT_FOUND';
       });
-    } catch (_) {
-      if (mounted && request == generation) setState(() => failed = true);
     } finally {
       if (mounted && request == generation) setState(() => loading = false);
     }
   }
 
-  String reason(String code) => switch (code) {
-    'freshness' => context.l10n.sommelierFreshness,
-    'sweetness' => context.l10n.sommelierSweetness,
-    'spice' => context.l10n.sommelierSpice,
-    _ => context.l10n.sommelierBalance,
-  };
+  void chooseDish(MenuDish? selected) {
+    if (closing || dish == selected) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      generation++;
+      dish = selected;
+      result = null;
+      loading = failed = menuChanged = false;
+    });
+    if (selected != null) findPairing();
+  }
+
+  Future<void> editFilters() async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final next = await showModalBottomSheet<WineFilters>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => WineFiltersSheet(initial: filters),
+    );
+    if (!mounted || next == null || next == filters) return;
+    filters = next;
+    findPairing();
+  }
+
+  void addWine(WineOffer offer) {
+    if (closing ||
+        !widget.canOrder ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        result?.matches.contains(offer) != true) {
+      return;
+    }
+    final item = offer.orderItem(widget.dishes ?? const []);
+    if (item == null) return;
+    closing = true;
+    Navigator.pop(context, item.id);
+  }
+
+  Widget retry() {
+    final t = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 22),
+      child: Column(
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              menuChanged ? t.preorderMenuChanged : t.sommelierFailed,
+              textAlign: TextAlign.center,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              if (menu == null || menuChanged) {
+                loadMenu(dish?.id ?? widget.dish?.id);
+              } else if (!loading) {
+                findPairing();
+              }
+            },
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(t.msgTryAgain246),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final food = widget.dishes.where((x) => !x.drink).toList();
+    final t = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.sommelierTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(22),
-        children: [
-          const Icon(
-            Icons.wine_bar_outlined,
-            size: 52,
-            color: SeatMapColors.lavender,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            widget.restaurant.name,
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            context.l10n.sommelierSubtitle,
-            style: const TextStyle(color: SeatMapColors.muted, height: 1.5),
-          ),
-          const SizedBox(height: 24),
-          DropdownButtonFormField<int>(
-            initialValue: dishId,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: context.l10n.sommelierDish),
-            items: food
-                .map(
-                  (d) => DropdownMenuItem(
-                    value: d.id,
-                    child: Text(d.name, overflow: TextOverflow.ellipsis),
-                  ),
-                )
-                .toList(),
-            onChanged: (id) {
-              setState(() {
-                dishId = id;
-                reset();
-              });
-              search();
-            },
-          ),
-          const SizedBox(height: 18),
-          ExpansionTile(
-            // The outlined field's floating label paints above its border.
-            // Keep it inside the expansion's animated clipping boundary.
-            childrenPadding: const EdgeInsets.only(top: 16, bottom: 8),
-            title: Text(context.l10n.sommelierFilters),
-            children: [
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: 'any',
-                decoration: InputDecoration(
-                  labelText: context.l10n.sommelierServing,
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'any',
-                    child: Text(
-                      context.l10n.sommelierAny,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'glass',
-                    child: Text(
-                      context.l10n.sommelierGlass,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'bottle',
-                    child: Text(
-                      context.l10n.sommelierBottle,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: (value) => setState(() {
-                  serving = value == 'any' ? null : value;
-                  reset();
-                }),
-              ),
-              const SizedBox(height: 18),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: 'any',
-                decoration: InputDecoration(
-                  labelText: context.l10n.sommelierStyle,
-                ),
-                items: [
-                  for (final pair in [
-                    ('any', context.l10n.sommelierAny),
-                    ('white', context.l10n.sommelierWhite),
-                    ('red', context.l10n.sommelierRed),
-                    ('rose', context.l10n.sommelierRose),
-                    ('sparkling', context.l10n.sommelierSparkling),
-                    ('dessert', context.l10n.sommelierDessert),
-                  ])
-                    DropdownMenuItem(
-                      value: pair.$1,
-                      child: Text(pair.$2, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (value) => setState(() {
-                  style = value == 'any' ? null : value;
-                  reset();
-                }),
-              ),
-              const SizedBox(height: 18),
-              TextField(
-                controller: budget,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: context.l10n.sommelierBudget,
-                ),
-                onChanged: (_) => setState(reset),
-              ),
-              const SizedBox(height: 22),
-              FilledButton.icon(
-                onPressed: loading || dishId == null ? null : search,
-                icon: const Icon(Icons.wine_bar_outlined),
-                label: Text(context.l10n.sommelierFind),
-              ),
-            ],
-          ),
-          if (loading)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          if (failed) ...[
-            const SizedBox(height: 20),
-            Text(context.l10n.sommelierFailed),
-            TextButton(
-              onPressed: search,
-              child: Text(context.l10n.msgTryAgain246),
-            ),
-          ],
-          if (status != null &&
-              (results.isEmpty || status == 'consultation')) ...[
-            const SizedBox(height: 24),
-            Text(
-              status == 'no_wines'
-                  ? context.l10n.sommelierNoWines
-                  : status == 'consultation'
-                  ? context.l10n.sommelierConsultation
-                  : status == 'no_match'
-                  ? context.l10n.sommelierNoMatch
-                  : context.l10n.sommelierUnconfigured,
-              style: const TextStyle(height: 1.5),
-            ),
-            TextButton.icon(
-              onPressed: () => showRestaurantContact(
-                context,
-                restaurantName: widget.restaurant.name,
-                phone: widget.restaurant.phone,
-              ),
-              icon: const Icon(Icons.chat_bubble_outline),
-              label: Text(context.l10n.preorderContactRestaurant),
-            ),
-          ],
-          for (final result in results)
-            Container(
-              margin: const EdgeInsets.only(top: 20),
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: SeatMapColors.surface,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: SeatMapColors.lavender.withValues(alpha: .25),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    result['name']?.toString().isNotEmpty == true
-                        ? result['name']
-                        : result['wineName'] ?? '',
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${result['volume']} · ${((result['priceMinor'] as num) / 100).toStringAsFixed(2)} €',
-                    style: const TextStyle(
-                      color: SeatMapColors.lavender,
-                      fontSize: 18,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final code in result['reasons'] as List? ?? [])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        reason(code.toString()),
-                        style: const TextStyle(height: 1.5),
-                      ),
-                    ),
-                  if (widget.canOrder && status == 'ok')
-                    FilledButton(
-                      onPressed: () =>
-                          Navigator.pop(context, result['menuItemId'] as int),
-                      child: Text(context.l10n.addToPreorder),
-                    ),
-                ],
-              ),
+      appBar: AppBar(
+        title: Text(
+          t.sommelierTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          if (menu != null)
+            IconButton(
+              tooltip: t.msgRefreshAvailability,
+              onPressed: loading ? null : () => loadMenu(dish?.id),
+              icon: const Icon(Icons.refresh_rounded),
             ),
         ],
       ),
+      body: SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 14),
+                    child: Text(
+                      widget.restaurant.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: SeatMapColors.peach,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: body()),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget body() {
+    final t = context.l10n;
+    final items = menu;
+    if (items == null) {
+      return failed
+          ? SingleChildScrollView(child: retry())
+          : const Center(child: CircularProgressIndicator());
+    }
+    final dishes = items.where((d) => !d.drink).toList();
+    final hasWines = items.any((d) => d.drink);
+    if (!hasWines || dishes.isEmpty || result?.status == WineStatus.noWines) {
+      final empty = !hasWines || result?.status == WineStatus.noWines;
+      return SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 22),
+        child: WineNotice(
+          restaurant: widget.restaurant,
+          title: empty ? t.sommelierNoWinesTitle : t.sommelierTitle,
+          description: empty ? t.sommelierNoWines : t.sommelierNoDishes,
+          question: empty ? t.sommelierAskList : null,
+          large: true,
+        ),
+      );
+    }
+    final current = dish;
+    if (current == null) {
+      return _DishPicker(dishes: dishes, onSelect: chooseDish);
+    }
+
+    final summary = [
+      if (filters.serving != null) servingLabel(t, filters.serving!),
+      if (filters.style != null) wineStyleLabel(t, filters.style!),
+      if (filters.maxPriceMinor != null)
+        '≤ ${winePrice(filters.maxPriceMinor!)} €',
+    ].join(' · ');
+    return SingleChildScrollView(
+      key: ValueKey(current.id),
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: SeatMapColors.surface,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => chooseDish(null),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 13, 14, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.sommelierDish,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: SeatMapColors.muted,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            current.name,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.edit_outlined,
+                      semanticLabel: t.sommelierChangeDish,
+                      color: SeatMapColors.lavender,
+                      size: 20,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t.sommelierTaste,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: editFilters,
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                label: Text(t.sommelierFilters),
+              ),
+            ],
+          ),
+          WineChoices(
+            options: {
+              null: t.sommelierAuto,
+              'fresh': t.sommelierFresh,
+              'soft': t.sommelierSoft,
+              'bold': t.sommelierBold,
+            },
+            selected: preference,
+            onChanged: (value) {
+              if (preference == value) return;
+              preference = value;
+              findPairing();
+            },
+          ),
+          if (summary.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(onPressed: editFilters, child: Text(summary)),
+            ),
+          const SizedBox(height: 16),
+          if (loading) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 12),
+            Semantics(liveRegion: true, child: Text(t.sommelierLoading)),
+          ],
+          if (failed) retry(),
+          if (result case final data?) ...[
+            for (final wine in data.matches) ...[
+              WinePairing(
+                dish: current,
+                wine: wine,
+                canOrder: widget.canOrder,
+                onAdd: wine.orderItem(widget.dishes ?? const []) != null
+                    ? () => addWine(wine)
+                    : null,
+              ),
+              const SizedBox(height: 14),
+            ],
+            if (data.options.isNotEmpty || data.matches.isEmpty)
+              WineNotice(
+                restaurant: widget.restaurant,
+                title: data.status == WineStatus.noMatch
+                    ? t.sommelierNoMatchTitle
+                    : t.sommelierConsultTitle,
+                description: switch (data.status) {
+                  WineStatus.noMatch => t.sommelierNoMatch,
+                  WineStatus.consultation when data.options.isNotEmpty =>
+                    t.sommelierConsultation,
+                  _ => t.sommelierUnconfigured,
+                },
+                options: data.options,
+                question: t.sommelierQuestion(current.name),
+                resetFilters:
+                    data.status == WineStatus.noMatch &&
+                        filters != noWineFilters
+                    ? () {
+                        filters = noWineFilters;
+                        findPairing();
+                      }
+                    : null,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DishPicker extends StatefulWidget {
+  const _DishPicker({required this.dishes, required this.onSelect});
+  final List<MenuDish> dishes;
+  final ValueChanged<MenuDish> onSelect;
+  @override
+  State<_DishPicker> createState() => _DishPickerState();
+}
+
+class _DishPickerState extends State<_DishPicker> {
+  final search = TextEditingController();
+  final scroll = ScrollController();
+  String query = '';
+
+  @override
+  void dispose() {
+    search.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void update(String value) {
+    if (scroll.hasClients) scroll.jumpTo(0);
+    setState(() => query = value);
+  }
+
+  String normalize(String value) =>
+      value.toLowerCase().replaceAll('ё', 'е').trim();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.l10n;
+    final terms = normalize(query).split(RegExp(r'\s+'));
+    final visible = widget.dishes.where((d) {
+      final text = normalize(
+        '${d.name} ${d.description} ${menuCategoryLabel(d.category)}',
+      );
+      return terms.every(text.contains);
+    }).toList();
+    return CustomScrollView(
+      controller: scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        if (query.isEmpty && MediaQuery.viewInsetsOf(context).bottom == 0)
+          SliverToBoxAdapter(
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.fromLTRB(18, 19, 12, 19),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                gradient: sommelierGradient,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t.sommelierChooseDish,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          t.sommelierSubtitle,
+                          style: const TextStyle(
+                            height: 1.45,
+                            color: Color(0xFFD8CCDA),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (MediaQuery.textScalerOf(context).scale(14) < 21)
+                    const WineGlass(),
+                ],
+              ),
+            ),
+          ),
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: SeatMapColors.background,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: TextField(
+                controller: search,
+                onChanged: update,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: t.sommelierSearch,
+                  suffixIcon: query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: t.clearMenuSearch,
+                          onPressed: () {
+                            search.clear();
+                            update('');
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (visible.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(t.menuNoResults, textAlign: TextAlign.center),
+            ),
+          ),
+        SliverList.separated(
+          itemCount: visible.length,
+          separatorBuilder: (_, _) =>
+              const Divider(height: 1, color: SeatMapColors.line),
+          itemBuilder: (_, index) {
+            final item = visible[index];
+            final detail = [
+              if (item.weight.isNotEmpty) item.weight,
+              if (item.description.isNotEmpty)
+                item.description
+              else if (item.category.isNotEmpty)
+                menuCategoryLabel(item.category),
+            ].join(' · ');
+            return ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                vertical: 6,
+                horizontal: 3,
+              ),
+              title: Text(
+                item.name,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: detail.isEmpty
+                  ? null
+                  : Text(
+                      detail,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: SeatMapColors.muted,
+                      ),
+                    ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: SeatMapColors.peach,
+              ),
+              onTap: () => widget.onSelect(item),
+            );
+          },
+        ),
+      ],
     );
   }
 }

@@ -45,6 +45,7 @@ public sealed class SommelierRequest
     [Range(1, 10000000)] public int? MaxPriceMinor { get; set; }
     [RegularExpression("^(glass|bottle)$")] public string? Serving { get; set; }
     [RegularExpression("^(white|red|rose|sparkling|dessert)$")] public string? Style { get; set; }
+    [RegularExpression("^(fresh|soft|bold)$")] public string? Preference { get; set; }
     [RegularExpression("^(bg|en|ru)$")] public string Language { get; set; } = "bg";
 }
 public static class SommelierScoring

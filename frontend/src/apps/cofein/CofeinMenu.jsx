@@ -1,3 +1,5 @@
+import Sommelier from "../../components/sommelier/Sommelier";
+import { useSommelier } from "../../components/sommelier/useSommelier";
 import { useMemo, useRef, useState } from 'react';
 import food from './data/menu-food.json';
 import drinks from './data/menu-drinks.json';
@@ -12,6 +14,7 @@ const allergenLabels = new Map(allergens.map(allergen => [allergen.id, allergen.
 const describeAllergens = ids => ids.map(id => allergenLabels.has(id) ? `${id} – ${allergenLabels.get(id)}` : String(id)).join('; ');
 
 export default function CofeinMenu({ initialDepartment = 'food' }) {
+  const sommelier = useSommelier(import.meta.env.VITE_COFEIN_API_BASE_URL, "cofein", "bg");
   const startingDepartment = initialDepartment === 'drinks' ? 'drinks' : 'food';
   const [department, setDepartment] = useState(startingDepartment);
   const [categoryId, setCategoryId] = useState(sections[startingDepartment][0].id);
@@ -50,6 +53,7 @@ export default function CofeinMenu({ initialDepartment = 'food' }) {
       <p className="eyebrow menu-brand-label"><CofeinBrand compact /><span>МЕНЮ</span></p>
       <h2 id="dialog-title">Вкусът на <span>твоя ден.</span></h2>
       <p id="dialog-description">От първото кафе до вечерята с приятели.</p>
+      <Sommelier sommelier={sommelier} />
       <div className="menu-tools">
         <div className="menu-departments" role="group" aria-label="Раздел на менюто">
           <button type="button" aria-pressed={department === 'food'} onClick={() => changeDepartment('food')}>Кухня</button>

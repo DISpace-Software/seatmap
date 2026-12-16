@@ -1,60 +1,41 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:seatmap_mobile/state/app_controller.dart';
-import 'package:seatmap_mobile/ui/screens/sommelier_screen.dart';
-import 'package:seatmap_mobile/ui/theme.dart';
+import 'package:seatmap_mobile/l10n/language.dart';
 
-import 'menu_preorder_test.dart' as fixture;
 import 'sommelier_test.dart' as wine;
 
 void main() {
-  for (final textScale in [1.0, 1.6]) {
+  for (final language in ['en', 'bg', 'ru']) {
     testWidgets(
-      'serving label stays inside expanded filters at text scale $textScale',
+      '$language accessible text and keyboard keep filters and waiter visible',
       (tester) async {
-        fixture.phone(tester);
-        SharedPreferences.setMockInitialValues({});
-        final controller = AppController(
-          initialLanguage: 'en',
-          repository: wine.WineRepository(),
+        final strings = lookupAppLocalizations(Locale(language));
+        await wine.openWine(
+          tester,
+          wine.WineRepository(),
+          selected: wine.menu.first,
+          language: language,
+          scale: 1.6,
         );
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: seatMapTheme(),
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(textScale)),
-              child: child!,
-            ),
-            home: SommelierScreen(
-              controller: controller,
-              restaurant: fixture.restaurant,
-              dishes: fixture.dishes,
-              dish: fixture.dishes.first,
-              canOrder: true,
-            ),
-          ),
-        );
+        tester.view.physicalSize = const Size(320, 640);
+        addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();
-        final expansion = find.byType(ExpansionTile);
-        await tester.ensureVisible(expansion);
-        await tester.tap(find.text('Refine pairing (optional)'));
+        await wine.tapText(tester, strings.sommelierFilters);
+        await tester.ensureVisible(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), '12,50');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 260);
         await tester.pumpAndSettle();
-        final label = find.text('Serving');
-        await tester.ensureVisible(label);
+        final field = find.byType(TextField);
+        await tester.ensureVisible(field);
         await tester.pumpAndSettle();
-        // Check geometry, not a padding constant: a visible label can still be
-        // partially cut off by ExpansionTile's animated ClipRect.
-        final clips = find.ancestor(of: label, matching: find.byType(ClipRect));
-        expect(clips, findsWidgets);
-        expect(
-          tester.getTopLeft(label).dy,
-          greaterThanOrEqualTo(tester.getTopLeft(clips.first).dy),
-        );
+        expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(380));
+        tester.view.resetViewInsets();
+        await wine.tapText(tester, strings.sommelierFind);
+        await wine.tapText(tester, strings.sommelierShow);
+        await tester.ensureVisible(find.text(strings.sommelierCopy));
+        await tester.pumpAndSettle();
+        expect(find.text(strings.sommelierCopy).hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-        controller.dispose();
       },
     );
   }

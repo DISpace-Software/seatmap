@@ -4,6 +4,7 @@ import '../motion.dart';
 import '../widgets/restaurant_cover.dart';
 import '../widgets/selection_motion.dart';
 import '../widgets/visit_times.dart';
+import '../widgets/wine_glass.dart';
 import '../restaurant_contact.dart';
 import '../../l10n/language.dart';
 
@@ -15,6 +16,7 @@ import '../components.dart';
 import '../theme.dart';
 import 'seat_map_screen.dart';
 import 'menu_screen.dart';
+import 'sommelier_screen.dart';
 import 'support_screens.dart';
 
 String shortDate(DateTime date, {bool withToday = true}) {
@@ -1513,6 +1515,21 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                         ],
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  SommelierEntry(
+                    onTap: () {
+                      if (ModalRoute.of(context)?.isCurrent != true) return;
+                      Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SommelierScreen(
+                            controller: widget.controller,
+                            restaurant: restaurant,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   if (error != null)
                     Padding(

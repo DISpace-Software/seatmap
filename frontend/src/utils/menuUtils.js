@@ -15,6 +15,7 @@ const categoryLabels = {
   "cold-drinks": { bg: "Студени напитки", en: "Cold drinks", ru: "Холодные напитки" },
   "fresh-juice": { bg: "Фреш", en: "Fresh juice", ru: "Фреш" },
   "draft-beer": { bg: "Наливна бира", en: "Draft beer", ru: "Разливное пиво" },
+  wine: { bg: "Винена листа", en: "Wine list", ru: "Винная карта" },
   "bottled-beer-cider": { bg: "Бутилирана бира и сайдер", en: "Bottled beer & cider", ru: "Бутылочное пиво и сидр" },
   "scotch-whisky": { bg: "Шотландско уиски", en: "Scotch whisky", ru: "Шотландский виски" },
   "irish-whisky": { bg: "Ирландско уиски", en: "Irish whisky", ru: "Ирландский виски" },
