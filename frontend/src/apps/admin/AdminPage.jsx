@@ -1,3 +1,4 @@
+import './admin-tablet.css';
 import GuestMoveDialog from '../../components/admin/map/GuestMoveDialog.jsx';
 import { useMoveConfirmation } from '../../admin/useMoveConfirmation.js';
 import { sameTables } from '../../domain/adminMap/shiftSchedule.js';
@@ -3363,7 +3364,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     const emptyText = adminLocalText(adminLanguage, "Няма отменени или изтрити резервации.", "No cancelled or deleted reservations.", "Нет отменённых или удалённых броней.");
 
     return (
-      <div ref={reservationTrashRef} className="fixed bottom-4 right-4 z-[10020] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6">
+      <div ref={reservationTrashRef} className="admin-reservation-trash fixed bottom-4 right-4 z-[10020] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-3 sm:bottom-6 sm:right-6">
         {reservationTrashOpen && (
           <div className="w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-[22px] border border-[#f2d39a]/24 bg-[#15110e]/96 text-left shadow-[0_28px_90px_rgba(0,0,0,0.72)] backdrop-blur-xl">
             <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
@@ -3487,10 +3488,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const showTodayGuestSummary = !isProductionRole;
 
   return (
-    <div className="admin-page luxury-shell min-h-screen text-white">
+    <div className="admin-page luxury-shell min-h-screen text-white" data-admin-view={activeTab}>
       {moveConfirmation.request && <GuestMoveDialog request={moveConfirmation.request}
         zones={plan.zones} language={adminLanguage} onAnswer={moveConfirmation.finish} />}
-      <div className="mx-auto max-w-[1500px] px-5 py-8 md:px-8">
+      <div className="admin-workspace mx-auto max-w-[1500px] px-5 py-8 md:px-8">
         <div className={`admin-hero-panel luxury-panel relative mb-8 rounded-[28px] flex flex-col ${
           isDashboard
             ? "min-h-[236px] p-6 pr-24 pb-24 md:min-h-[232px] md:p-8 md:pr-32 md:pb-8"
@@ -3576,7 +3577,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         </div>
         {isDashboard ? (
           <>
-            <div className="mb-4 flex flex-wrap gap-2">
+            <div className="admin-period mb-4 flex flex-wrap gap-2">
               {[
                 ["today", a.stats.today],
                 ["week", a.stats.week],
@@ -3595,7 +3596,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               ))}
             </div>
 
-            <div className={`mb-8 grid gap-4 ${isOperationalRole ? "md:grid-cols-2" : isProVersion ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+            <div className={`admin-metrics mb-8 grid gap-4 ${isOperationalRole ? "md:grid-cols-2" : isProVersion ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
               {!isOperationalRole && <StatCard label={a.stats.allReservations} value={statsReservations.length} />}
               {!isOperationalRole && (
                 <StatCard
@@ -3612,14 +3613,15 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               {isProVersion && <StatCard label={a.stats.orders} value={diningOrders.length} />}
             </div>
 
-            <div className="mb-8 grid gap-4 xl:grid-cols-2">
+            <div className="admin-launch mb-8 grid gap-4 xl:grid-cols-2">
               {dashboardNavigationGroups.map((group) => (
                 <section
                   key={group.key}
+                  data-admin-group={group.key}
                   className="relative overflow-hidden rounded-[28px] border border-white/10 bg-black/20 p-4 shadow-2xl shadow-black/15"
                 >
                   <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full border border-[#c9a56a]/10 bg-[#c9a56a]/5" />
-                  <div className="relative mb-4 flex items-start gap-3">
+                  <div className="admin-group-heading relative mb-4 flex items-start gap-3">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#f2d39a]/18 bg-[#c9a56a]/10 text-[#f2d39a]">
                       <AdminNavIcon type={group.icon} />
                     </div>
@@ -3631,11 +3633,12 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     </div>
                   </div>
 
-                  <div className="relative grid gap-2 sm:grid-cols-2">
+                  <div className="admin-group-links relative grid gap-2 sm:grid-cols-2">
                     {group.tabs.map(([key, label]) => (
                       <button
                         key={key}
                         type="button"
+                        data-admin-link={key}
 	                        onClick={() => openAdminTab(key)}
 	                        className={`group flex min-h-[82px] items-center gap-3 rounded-[20px] border border-white/10 bg-white/[0.035] p-3 text-left transition hover:border-[#c9a56a]/45 hover:bg-[#c9a56a]/10 ${
 	                          key === "liveMap" && newWaiterItemsCount > 0
@@ -3665,7 +3668,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               ))}
             </div>
 
-            <div className={`mb-8 grid gap-5 ${isOperationalRole ? "" : "xl:grid-cols-2"}`}>
+            <div className={`admin-previews mb-8 grid gap-5 ${isOperationalRole ? "" : "xl:grid-cols-2"}`}>
               {!isOperationalRole && (
               <details className="group/reservation-list self-start rounded-[26px] border border-white/10 bg-black/20 p-4 md:p-5">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f2d39a] [&::-webkit-details-marker]:hidden">
@@ -3817,7 +3820,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             </div>
           </>
         ) : (
-          <div className="mb-8 flex flex-col gap-3 rounded-[22px] border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="admin-backbar mb-8 flex flex-col gap-3 rounded-[22px] border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
               onClick={() => setActiveTab("home")}
@@ -4060,7 +4063,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                 title={a.reservations.title}
                 subtitle={a.reservations.subtitle}
                 right={
-                  <div className="flex flex-col gap-3 md:flex-row">
+                  <div className="admin-rsv-toolbar flex flex-col gap-3 md:flex-row">
                     <button
                       type="button"
                       onClick={() => setShowCreateReservation((isOpen) => !isOpen)}
@@ -4294,7 +4297,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   </div>
                 )}
 
-                <div className="grid gap-3 xl:hidden">
+                <div className="admin-rsv-cards grid gap-3 xl:hidden">
                   {filteredReservations.map((r) => {
                     const expanded = expandedId === r.id;
                     const tableEdit = getTableEdit(r);
@@ -4302,7 +4305,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     return (
                       <article
                         key={r.id}
-                        className={`rounded-[24px] border p-4 transition ${
+                        data-expanded={expanded}
+                        className={`admin-rsv-row rounded-[24px] border p-4 transition ${
                           r.isBlacklisted
                             ? "border-yellow-400/25 bg-yellow-500/10"
                             : r.isRegularCustomer
@@ -4325,7 +4329,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <StatusBadge status={r.status} />
                           </div>
 
-                          <div className="mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+                          <div className="admin-rsv-facts mt-4 grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
                             <div className="rounded-2xl bg-black/20 p-3">
                               <div className="text-xs text-stone-500">{a.reservations.date}</div>
                               <div className="mt-1 text-white">{r.reservedDate}</div>
@@ -4350,7 +4354,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         </button>
 
                         {expanded && (
-                          <div className="mt-4 border-t border-white/10 pt-4">
+                          <div className="admin-rsv-detail mt-4 border-t border-white/10 pt-4">
                             <div className="grid gap-3 md:grid-cols-3">
                               <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
                                 <div className="text-xs uppercase tracking-[0.22em] text-amber-300">
@@ -4421,7 +4425,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                 {a.reservations.changeTables}
                               </div>
                               <p className="mt-2 text-sm text-stone-400">{a.reservations.changeTablesHint}</p>
-                              <div className="mt-4 grid gap-2 lg:grid-cols-[1fr_1fr_0.9fr_1fr_auto]">
+                              <div className="admin-rsv-fields mt-4 grid gap-2 lg:grid-cols-[1fr_1fr_0.9fr_1fr_auto]">
                                 <label className="min-w-[140px]">
                                   <span className="mb-1 block text-xs text-stone-500">
                                     {a.reservations.date}
@@ -4505,7 +4509,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   })}
                 </div>
 
-                <div className="hidden overflow-x-auto xl:block">
+                <div className="admin-rsv-table hidden overflow-x-auto xl:block">
                   <table className="w-full min-w-[950px] text-left text-sm">
                     <thead className="text-stone-400">
                       <tr className="border-b border-white/10">
@@ -7430,7 +7434,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           </>
         ) : null}
       </div>
-      {renderReservationTrash()}
+      {activeTab !== "liveMap" && renderReservationTrash()}
     </div>
   );
 }

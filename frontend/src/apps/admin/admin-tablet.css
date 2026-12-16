@@ -1,0 +1,253 @@
+/* Only the shift dashboard and the booking list share this tablet layout.
+   The full-screen floor plan and the desktop action table keep their own controls. */
+@media (min-width: 768px) and (max-width: 1366px) {
+  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"]) .admin-workspace {
+    padding: 16px clamp(16px, 2.2vw, 30px) 90px;
+  }
+
+  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"]) .admin-hero-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px;
+    min-height: 0;
+    margin-bottom: 14px;
+    padding: 14px 18px;
+    border-radius: 22px;
+    .admin-profile-anchor, .admin-header-controls {
+      position: static;
+      translate: none;
+    }
+    .admin-profile-anchor {
+      order: 1;
+      height: 56px;
+      border-radius: 18px;
+    }
+    .admin-header-controls, .admin-header-controls > div { gap: 8px; }
+    .admin-header-controls > div:first-child { gap: 0; padding: 2px; }
+    .admin-header-controls button { min-width: 44px; min-height: 44px; padding: 8px 12px; }
+    .tenant-brand-logo { width: clamp(110px, 13vw, 166px); height: 52px; margin: 0; }
+  }
+
+  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"]) .admin-reservation-trash {
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    > button { width: 44px; height: 44px; }
+  }
+
+  [data-admin-view="home"] .admin-hero-panel > div:first-of-type {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: clamp(12px, 2vw, 28px);
+    align-items: center;
+    .tenant-brand-logo { grid-row: span 2; }
+    .section-kicker { font-size: 10px; letter-spacing: .14em; overflow-wrap: anywhere; }
+    .admin-hero-title { margin-top: 2px; font-size: clamp(24px, 3vw, 34px); line-height: 1.15; }
+  }
+
+  .admin-period {
+    margin-bottom: 12px;
+    button { min-height: 44px; min-width: 92px; }
+  }
+
+  .admin-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+    > div {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: 18px;
+    }
+    > div > div:first-child { line-height: 1.3; }
+    > div > div:nth-child(2) { margin-top: 0; font-size: 28px; font-variant-numeric: tabular-nums; }
+  }
+
+  .admin-launch {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+    > section { padding: 14px; border-radius: 22px; }
+    [data-admin-group="operations"] { border-color: rgb(201 165 106 / 33%); }
+  }
+  .admin-group-heading {
+    align-items: center;
+    margin-bottom: 12px;
+    > div:first-child { width: 40px; height: 40px; border-radius: 13px; }
+    p { margin-top: 2px; color: rgb(245 236 220 / 67%); }
+    .section-kicker { font-size: 12px; letter-spacing: .16em; }
+  }
+
+  .admin-group-links {
+    grid-template-columns: repeat(auto-fit, minmax(max(180px, 18%), 1fr));
+    button {
+      min-width: 0;
+      min-height: 62px;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 16px;
+      touch-action: manipulation;
+    }
+    button > span:first-child { width: 38px; height: 38px; border-radius: 12px; }
+    button > span:last-child > .truncate {
+      overflow: visible;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.25;
+      font-size: 15px;
+    }
+    /* The group title already supplies this label for every link. */
+    button > span:last-child > span + span { display: none; }
+    [data-admin-link="liveMap"] {
+      background-color: rgb(201 165 106 / 15%);
+      border-color: rgb(201 165 106 / 46%);
+    }
+    [data-admin-link="liveMap"] > span:first-child {
+      background-color: #e2bc7c;
+      color: #30200c;
+    }
+  }
+
+  [data-admin-group="operations"] .admin-group-links {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    button { min-height: 72px; }
+  }
+
+  /* These three links have no drawing in the shared icon component. */
+  [data-admin-link="inventory"] { --admin-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' fill='none' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5'/%3E%3C/svg%3E"); }
+  [data-admin-link="feedback"] { --admin-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' fill='none' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2V6q0-2 2-2zM7 9h10M7 13h7'/%3E%3C/svg%3E"); }
+  [data-admin-link="maintenance"] { --admin-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' fill='none' stroke-width='1.6' stroke-linejoin='round'%3E%3Cpath d='M21 7a6 6 0 0 1-7 7l-7 7a3 3 0 0 1-4-4l7-7a6 6 0 0 1 7-7l-4 4 4 4z'/%3E%3C/svg%3E"); }
+  .admin-group-links button:is([data-admin-link="inventory"], [data-admin-link="feedback"], [data-admin-link="maintenance"]) > span:first-child {
+    svg { display: none; }
+    &::before { content: ""; width: 21px; height: 21px; background: currentColor; mask: var(--admin-symbol) center / contain no-repeat; }
+  }
+
+  .admin-previews {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    > * { flex: 1 1 320px; min-width: 0; padding: 16px; }
+    h2 { font-size: 20px; margin-top: 4px; }
+    .truncate { white-space: normal; overflow-wrap: anywhere; }
+  }
+
+  [data-admin-view="reservations"] .admin-backbar {
+    padding: 6px 16px 6px 6px;
+    margin-bottom: 14px;
+    border-radius: 18px;
+  }
+
+  [data-admin-view="reservations"] .admin-workspace > .luxury-panel:not(.admin-hero-panel) {
+    padding: 16px;
+    border-radius: 22px;
+    > div:first-child {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(645px, 68%);
+      align-items: center;
+      margin-bottom: 14px;
+      /* The subtitle is an instruction about the phone layout. */
+      > div:first-child > p { display: none; }
+    }
+    > details {
+      padding: 0 14px;
+      margin-bottom: 12px;
+      border-radius: 14px;
+      > summary { font-size: 15px; line-height: 24px; padding-block: 11px; }
+    }
+    :is(input, select, textarea) { min-width: 0; font-size: 16px; }
+    button { min-height: 44px; }
+  }
+
+  .admin-rsv-toolbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 10px;
+    > * { min-height: 46px; padding: 10px 14px; border-radius: 14px; }
+  }
+  .admin-rsv-cards { gap: 9px; }
+  .admin-rsv-row {
+    border-radius: 16px;
+    padding: 0;
+    min-width: 0;
+    &[data-expanded="true"] { border-color: rgb(221 179 110 / 66%); }
+    > button {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(330px, 49%) auto;
+      column-gap: 14px;
+      row-gap: 5px;
+      align-items: center;
+      padding: 12px 24px 12px 14px;
+      border-radius: inherit;
+      touch-action: manipulation;
+      > div:first-child { display: contents; }
+      > div:first-child > div { grid-column: 1; grid-row: 1 / span 2; }
+      > div:first-child > span { grid-column: 3; grid-row: 1; justify-self: end; }
+      > div:last-child { grid-column: 3; grid-row: 2; margin: 0; font-size: 11px; letter-spacing: .12em; }
+      .truncate { font-size: 16px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+    }
+    .text-stone-500 { color: #b6afa5; }
+  }
+  .admin-rsv-facts {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    grid-template-columns: 1.5fr 1fr .9fr 1fr;
+    gap: 4px;
+    margin-top: 0;
+    font-variant-numeric: tabular-nums;
+    > div { border-radius: 10px; min-width: 0; padding: 6px 8px; }
+    > div > div + div { margin: 2px 0 0; font-weight: 600; }
+    > div:nth-child(2) > div + div { font-size: 16px; color: #f2d39a; }
+  }
+  .admin-rsv-detail {
+    margin-top: 0;
+    padding: 14px;
+    overflow-wrap: anywhere;
+    > div:first-child > div { min-width: 0; padding: 12px; }
+    button { min-width: 44px; }
+  }
+  .admin-rsv-fields {
+    align-items: end;
+    grid-template-columns: 1.35fr 1fr .8fr 1.15fr auto;
+    label { min-width: 0; }
+    :is(input, select, button) { height: 48px; padding: 8px; }
+  }
+  .admin-rsv-table {
+    :is(th, td) { padding: 10px 12px; }
+    td:first-child { overflow-wrap: anywhere; }
+  }
+}
+
+@media (min-width: 768px) and (max-width: 980px) {
+  [data-admin-group="operations"] .admin-group-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    &:has(> button:only-child) { grid-template-columns: 1fr; }
+  }
+  [data-admin-view="reservations"] .admin-workspace > .luxury-panel:not(.admin-hero-panel) > div:first-child {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .admin-rsv-fields {
+    grid-template-columns: 1.35fr 1fr .8fr 1.1fr;
+    button { grid-column: 1 / -1; }
+  }
+}
+
+/* Gold and mint text from the dark badges needs deeper ink on the light surfaces. */
+@media (min-width: 768px) and (max-width: 1366px) {
+  html[data-theme="light"] .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"]) {
+    .admin-hero-panel .section-kicker, .admin-backbar > div,
+    .admin-rsv-detail .text-amber-300, .admin-rsv-table .text-amber-300,
+    .admin-rsv-row .text-yellow-200, .admin-rsv-table .text-yellow-200 { color: #80420b !important; }
+    :is(.admin-rsv-row, .admin-rsv-table, .admin-previews) {
+      .text-emerald-300 { color: #065442; }
+      .text-sky-200 { color: #13536b !important; }
+      .text-red-300 { color: #932323; }
+      .bg-red-500 { color: #fff !important; background-color: #b9212e; }
+    }
+    .admin-reservation-trash > button { background-color: #fff6e8; border-color: #b48752; }
+    .admin-group-links [data-admin-link="liveMap"] > span:first-child { background-color: #f2d39a !important; }
+  }
+}
