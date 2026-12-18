@@ -50,6 +50,8 @@ builder.Services.AddScoped<SeatMap.Api.Application.Waitlist.AdministerWaitlist>(
 builder.Services.AddScoped<SeatMap.Api.Application.Waitlist.GetGuestWaitlistInbox>();
 builder.Services.AddScoped<SeatMap.Api.Application.Pickup.PickupCatalogService>();
 builder.Services.AddScoped<SeatMap.Api.Application.Pickup.PickupOrderService>();
+builder.Services.AddScoped<SeatMap.Api.Application.Pickup.PickupConfirmationOutbox>();
+builder.Services.AddHostedService<SeatMap.Api.Application.Pickup.PickupConfirmationWorker>();
 builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddScoped<ICurrentTenant>(provider => provider.GetRequiredService<CurrentTenant>());
 builder.Services.AddScoped<TenantDatabaseConnectionResolver>();

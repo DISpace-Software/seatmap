@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -14,13 +15,13 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
 {
     // One versioned document per order in the tenant's existing key/value store.
     // Moving the key and writing the receipt is atomic. Point reads use the unique
-    // Key index, and pending counts don't fetch the documents (or lunch photos).
+    // Key index, and pending summaries don't fetch the documents (or lunch photos).
     private const string Pending = "pickup:order:v1:pending:";
     private const string Active = "pickup:order:v1:active:";
     private const string Closed = "pickup:order:v1:closed:";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private static string Key(Guid id, string status) => (status switch
+    internal static string Key(Guid id, string status) => (status switch
     {
         "pending" => Pending, "accepted" or "ready" => Active, "completed" or "declined" => Closed,
         _ => throw new InvalidOperationException("Unknown order status")
@@ -32,7 +33,7 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         return db.AppSettings.Where(x => x.Key == Pending + suffix || x.Key == Active + suffix || x.Key == Closed + suffix);
     }
 
-    private static StoredPickup Parse(string value) =>
+    internal static StoredPickup Parse(string value) =>
         JsonSerializer.Deserialize<StoredPickup>(value, Json) ?? throw new InvalidDataException("Invalid pickup document");
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -41,6 +42,23 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         new(SHA256.HashData(Encoding.ASCII.GetBytes("pickup:" + token)).AsSpan(0, 16));
 
     private static bool IsLunch(PickupItem item) => item.Key.StartsWith("lunch:", StringComparison.Ordinal);
+
+    private static string? OptionalEmail(string? value)
+    {
+        if (value == null) return null;
+        if (value.Any(char.IsControl)) throw Invalid("INVALID_EMAIL");
+        var email = value.Trim();
+        if (email.Length == 0) return null;
+        // Accept a single mailbox only, without display names or recipient lists.
+        if (email.Length > 254 || email.Any(char.IsWhiteSpace) ||
+            !MailAddress.TryCreate(email, out var mailbox) || mailbox.Address != email ||
+            mailbox.User.Length > 64 || mailbox.User.StartsWith('.') || mailbox.User.EndsWith('.') ||
+            mailbox.User.Contains("..") || !mailbox.Host.Contains('.') ||
+            mailbox.Host.Split('.').Any(part => part.Length is 0 or > 63 || part.StartsWith('-') || part.EndsWith('-') ||
+                part.Any(c => !char.IsLetterOrDigit(c) && c != '-')))
+            throw Invalid("INVALID_EMAIL");
+        return email;
+    }
 
     private static PickupRequest Validate(PickupRequest input)
     {
@@ -61,9 +79,12 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             input.Items.Select(x => x.Key).Distinct().Count() != input.Items.Length)
             throw Invalid();
 
+        var email = OptionalEmail(input.Email);
+        if (input.Language is not (null or "bg" or "en" or "ru")) throw Invalid("INVALID_LANGUAGE");
         return input with
         {
             GuestName = name, Phone = phone, Note = note,
+            Email = email, Language = email == null ? null : input.Language ?? "bg",
             LunchItems = lunch.Select(x => x with { Name = x.Name.Trim() }).ToArray(),
             LunchRevision = lunch.Length > 0 || input.Items.Any(IsLunch) ? input.LunchRevision : null
         };
@@ -72,6 +93,7 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
     private static OrderLine[] Quote(PickupRequest request, PickupCatalog current)
     {
         if (!current.PickupEnabled) throw Conflict("PICKUP_DISABLED");
+        if (request.Email != null && !current.EmailConfirmationEnabled) throw Conflict("ORDER_EMAIL_UNAVAILABLE");
         if (current.Date != request.Date || !current.Slots.Contains(request.Time)) throw Conflict("SLOT_UNAVAILABLE");
         if (current.DiscountPercent != request.DiscountPercent) throw Conflict("PRICE_CHANGED");
 
@@ -125,7 +147,10 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             var current = await catalog.GetAsync("bg", true, ct);
             var lines = Quote(request, current);
             var now = time.GetUtcNow().UtcDateTime;
-            receipt = new(id, "", now, request.Date, request.Time, "pending", lines, current.DiscountPercent);
+            receipt = new(id, "", now, request.Date, request.Time, "pending", lines, current.DiscountPercent)
+            {
+                EmailRequested = request.Email != null
+            };
             if (request.TotalMinor != receipt.TotalMinor) throw Conflict("PRICE_CHANGED");
 
             await ArchiveClosedAsync(now, ct);
@@ -134,7 +159,10 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             await db.SaveChangesAsync(ct);
             receipt = receipt with { Number = $"P{row.Id:D4}" };
             row.Value = JsonSerializer.Serialize(new StoredPickup(receipt, request.GuestName,
-                request.Phone, request.Note!, Hash(token), fingerprint), Json);
+                request.Phone, request.Note!, Hash(token), fingerprint)
+            {
+                Email = request.Email ?? "", Language = request.Language ?? "bg"
+            }, Json);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
@@ -182,10 +210,24 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         return order.Receipt;
     }
 
+    internal async Task<object> StaffOrderAsync(Guid id, CancellationToken ct)
+    {
+        var value = await Match(id).AsNoTracking().Select(x => x.Value).SingleOrDefaultAsync(ct);
+        return value == null ? throw Missing() : Parse(value).ForStaff();
+    }
+
     internal async Task<object> QueueAsync(bool summary, CancellationToken ct)
     {
         var rows = db.AppSettings.AsNoTracking();
-        if (summary) return new { pending = await rows.CountAsync(x => x.Key.StartsWith(Pending), ct) };
+        if (summary)
+        {
+            var keys = await rows.Where(x => x.Key.StartsWith(Pending)).OrderBy(x => x.Id)
+                .Select(x => x.Key).ToListAsync(ct);
+            var pendingIds = new List<Guid>(keys.Count);
+            foreach (var key in keys)
+                if (Guid.TryParseExact(key.AsSpan(Pending.Length), "N", out var id)) pendingIds.Add(id);
+            return new { pending = pendingIds.Count, pendingIds };
+        }
         var today = (await catalog.GetSettingsAsync(ct)).Today;
         var since = time.GetUtcNow().UtcDateTime.AddDays(-2);
         var values = await rows.Where(x => x.Key.StartsWith(Pending) || x.Key.StartsWith(Active) ||
@@ -229,9 +271,22 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         var order = Parse(row.Value);
         var receipt = Transition(order.Receipt, request);
         var saved = order with { Receipt = receipt };
+        var now = time.GetUtcNow().UtcDateTime;
+        if (receipt.Status == "accepted" && receipt.EmailRequested && !string.IsNullOrEmpty(order.Email))
+        {
+            // AuditService saves both documents in the same transaction. The
+            // HTTP response never waits for the email provider.
+            db.AppSettings.Add(PickupConfirmationOutbox.NewTask(receipt.Id, now));
+            saved = saved with { EmailStatus = "queued" };
+        }
+        else if (receipt.Status is "declined" or "completed" && order.EmailStatus == "queued")
+        {
+            await PickupConfirmationOutbox.CancelAsync(db, id, ct);
+            saved = saved with { EmailStatus = "cancelled" };
+        }
         row.Key = Key(id, receipt.Status);
         row.Value = JsonSerializer.Serialize(saved, Json);
-        row.UpdatedAtUtc = time.GetUtcNow().UtcDateTime;
+        row.UpdatedAtUtc = now;
         await audit.RecordAsync(http, "pickup-status", "PickupOrder", id.ToString(),
             new { order.Receipt.Status, order.Receipt.TotalMinor },
             new { receipt.Status, receipt.TotalMinor, receipt.DiscountMinor,

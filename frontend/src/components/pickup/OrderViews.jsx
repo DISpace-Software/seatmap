@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { changed, lunchTimes, terminal } from "./model";
+import { changed, count, lunchTimes, terminal } from "./model";
 
 function Quantity({ line, t, onChange, disabled = false }) {
   return <div className="pk-quantity">
@@ -11,13 +11,13 @@ function Quantity({ line, t, onChange, disabled = false }) {
 
 function Summary({ t, quote, declined = false }) {
   return <div className="pk-summary">
-    {quote.needsPricing && <div data-pickup-partial="" className="pk-note">
-      {declined ? t.noPayment : <>{t.lunchNote} {quote.discountPercent > 0 && t.lunchDiscount}</>}
+    {quote.needsPricing && !declined && <div data-pickup-partial="" className="pk-note">
+      {t.lunchNote} {quote.discountPercent > 0 && t.lunchDiscount}
     </div>}
     {(!quote.needsPricing || quote.subtotalMinor > 0) && <>
       <div><span>{quote.needsPricing ? t.known : t.subtotal}</span><b>{t.money(quote.subtotalMinor)}</b></div>
       {quote.discountPercent > 0 &&
-        <div><span>{t.discount} · {quote.discountPercent}%</span><b>−{t.money(quote.discountMinor)}</b></div>}
+        <div className="pk-saving"><span>{t.discount} · {quote.discountPercent}%</span><b>−{t.money(quote.discountMinor)}</b></div>}
       {!declined && <div data-pickup-total={quote.totalMinor}><strong>{quote.needsPricing ? t.partial : t.total}</strong><b>{t.money(quote.totalMinor)}</b></div>}
     </>}
   </div>;
@@ -118,25 +118,29 @@ export function Lunch({ t, data, add, enlarge, warn }) {
   </div>;
 }
 
-export function Cart({ t, data, lines, quote, change, time, selectTime, guest, setGuest, disabled, submit, open, busy }) {
-  const slots = quote.hasLunch ? lunchTimes(data) : data.slots;
-  const stale = lines.some(line => changed(line, data));
+export function Cart({ t, data, lines, quote, change, slots, stale, time, selectTime, guest, setGuest, problem, submit, open, busy }) {
   const formAttr = name => ({
-    name, value: guest[name], onChange: event => setGuest({ ...guest, [name]: event.target.value }),
+    name, value: guest[name], "aria-invalid": problem === name || undefined,
+    "aria-describedby": problem === name ? "pk-alert" : undefined,
+    onChange: event => setGuest({ ...guest, [name]: event.target.value }),
   });
   if (!lines.length) return <div className="pk-empty">
     <p>{t.empty}</p>
     <button type="button" className="pk-link" onClick={() => open("menu")}>{t.choose} →</button>
   </div>;
-  return <form className="pk-cart" onSubmit={submit}>
-    <fieldset disabled={busy}>
+  return <form className="pk-cart" id="pk-checkout" onSubmit={submit} noValidate>
+    <fieldset className="pk-basket" disabled={busy}>
+      <legend>{t.selection} <span>· {count(lines)}</span></legend>
       <ul className="pk-list">
         {lines.map(line => {
           const needsChange = changed(line, data);
           return <li key={line.key} className={"pk-dish" + (needsChange ? " pk-stale" : "")}>
             <div className="pk-info">
               <h3>{line.name}</h3>
-              <p>{line.priceMinor === null ? t.pendingPrice : t.money(line.priceMinor * line.quantity)}</p>
+              <p>{line.priceMinor === null ? t.pendingPrice : <>
+                {line.quantity > 1 && <span>{line.quantity} × {t.money(line.priceMinor)} · </span>}
+                <b>{t.money(line.priceMinor * line.quantity)}</b>
+              </>}</p>
             </div>
             {needsChange ? <button type="button" className="pk-link" onClick={() => change(line, 0)}>{t.remove}</button>
               : <Quantity t={t} line={line} onChange={quantity => change(line, quantity)} />}
@@ -147,23 +151,50 @@ export function Cart({ t, data, lines, quote, change, time, selectTime, guest, s
       {!stale && <Summary t={t} quote={quote} />}
     </fieldset>
     <fieldset className="pk-details" disabled={busy}>
-      <label>{t.pickupTime} · {t.today}
-        <select required name="time" value={slots.includes(time) ? time : ""} onChange={event => selectTime(event.target.value)}>
+      <legend>{t.details} <span>· {t.day(data.date)}</span></legend>
+      <div className="pk-slot">
+        <label htmlFor="pk-time">{t.pickupTime}</label>
+        {slots.length > 0 && <button type="button" className="pk-earliest" data-pickup-earliest=""
+          aria-pressed={time === slots[0]} onClick={() => selectTime(slots[0])}>{t.earliest} · {slots[0]}</button>}
+        <select id="pk-time" required name="time" aria-invalid={problem === "time" || undefined}
+          aria-describedby={problem === "time" ? "pk-alert" : undefined}
+          value={slots.includes(time) ? time : ""} onChange={event => selectTime(event.target.value)}>
           <option value="" disabled>{t.chooseTime}</option>
           {slots.map(slot => <option key={slot} value={slot}>{slot}</option>)}
         </select>
-      </label>
+      </div>
       {!slots.length && <p className="pk-note">{quote.hasLunch ? t.noLunchTime : t.noSlots}</p>}
-      <label>{t.guestName}<input {...formAttr("guestName")} autoComplete="name" required minLength={2} maxLength={80}/></label>
-      <label>{t.phone}<input {...formAttr("phone")} autoComplete="tel" type="tel" inputMode="tel" required maxLength={30}/></label>
-      <label>{t.note}<textarea {...formAttr("note")} rows={2} maxLength={400} /></label>
+      <div className="pk-contact">
+        <label>{t.guestName}<input {...formAttr("guestName")} autoComplete="name" required minLength={2} maxLength={80}/></label>
+        <label>{t.phone}<input {...formAttr("phone")} autoComplete="tel" type="tel" inputMode="tel" required maxLength={32}/></label>
+      </div>
+      {(data.emailConfirmationEnabled === true || guest.email) && <label>{t.email}
+        <input {...formAttr("email")} autoComplete="email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false}
+          maxLength={254} aria-describedby={problem === "email" ? "pk-alert" : "pk-email-hint"} />
+        {problem !== "email" && <span id="pk-email-hint">{data.emailConfirmationEnabled === true ? t.emailHint : t.emailUnavailable}</span>}
+      </label>}
+      <label>{t.note}<textarea {...formAttr("note")} rows={1} maxLength={400} /></label>
       <div className="pk-pay"><strong>{t.pay}</strong><p>{t.confirm}</p></div>
-      {disabled ? <button type="button" className="pk-primary" onClick={() => open("status")}>{t.status}</button> :
-        <button type="submit" className="pk-primary" data-pickup-submit="" disabled={!slots.length || stale || busy}>
-          {busy ? t.sending : t.send}
-        </button>}
     </fieldset>
   </form>;
+}
+
+function Progress({ receipt, t }) {
+  const stage = ["pending", "accepted", "ready", "completed"].indexOf(receipt.status);
+  return <div className="pk-progress" role="status" data-pickup-status={receipt.status}>
+    <div className="pk-stamp">
+      <b>{t.order} № {receipt.number}</b>
+      <span>{receipt.date.split("-").reverse().join(".")} · {receipt.time}</span>
+    </div>
+    <h3>{t[receipt.status]}</h3>
+    {stage < 0 ? <p>{t.noPayment}</p> : <>
+      <ol className="pk-steps">
+        {t.steps.map((step, i) => <li key={step} aria-current={i === stage ? "step" : undefined}
+          className={i <= stage ? "pk-done" : ""}>{step}</li>)}
+      </ol>
+      {receipt.emailRequested === true && <p data-pickup-email="">{stage === 0 ? t.emailHint : t.emailRequested}</p>}
+    </>}
+  </div>;
 }
 
 export function Receipt({ t, receipt, failed, refresh, reset, busy, retry, hasOrder }) {
@@ -175,12 +206,7 @@ export function Receipt({ t, receipt, failed, refresh, reset, busy, retry, hasOr
   </div>;
   return <div className="pk-receipt">
     {receipt && <>
-      <div className="pk-progress" role="status" data-pickup-status={receipt.status}>
-        <small>{t.order} № {receipt.number}</small>
-        <h3>{t[receipt.status]}</h3>
-        <p>{receipt.date.split("-").reverse().join(".")} · {receipt.time}</p>
-        {receipt.status === "declined" && <p>{t.noPayment}</p>}
-      </div>
+      <Progress {...{ t, receipt }} />
       <ul className="pk-list">
         {receipt.items.map(item => <li className="pk-dish" key={item.key}>
           <div className="pk-info">{item.quantity} × {item.name}</div>

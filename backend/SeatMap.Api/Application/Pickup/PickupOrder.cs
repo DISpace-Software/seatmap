@@ -1,7 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace SeatMap.Api.Application.Pickup;
 
 public sealed record PickupRequest(Guid RequestId, string GuestName, string Phone, string? Note, string Date, string Time,
-    PickupItem[] Items, LunchItem[]? LunchItems, string? LunchRevision, int? DiscountPercent, int? TotalMinor);
+    PickupItem[] Items, LunchItem[]? LunchItems, string? LunchRevision, int? DiscountPercent, int? TotalMinor)
+{
+    // Omit both fields for requests without email to preserve pre-email fingerprints.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Email { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Language { get; init; }
+}
 public sealed record PickupItem(string Key, int Quantity, int PriceMinor);
 public sealed record LunchItem(string Name, int Quantity);
 public sealed record PickupUpdate(string Status, string ExpectedStatus, bool ConfirmedByPhone = false,
@@ -15,6 +22,7 @@ public sealed record OrderLine(string Key, string Name, int? PriceMinor, int Qua
 public sealed record PickupReceipt(Guid Id, string Number, DateTime CreatedAtUtc, string Date, string Time,
     string Status, OrderLine[] Items, int DiscountPercent)
 {
+    public bool EmailRequested { get; init; }
     public bool HasLunch => Items.Any(x => x.Key.StartsWith("lunch:", StringComparison.Ordinal));
     public bool NeedsPricing => Items.Any(x => x.PriceMinor == null);
     public int SubtotalMinor => Items.Sum(x => (x.PriceMinor ?? 0) * x.Quantity);
@@ -25,11 +33,16 @@ public sealed record PickupReceipt(Guid Id, string Number, DateTime CreatedAtUtc
 internal sealed record StoredPickup(PickupReceipt Receipt, string GuestName, string Phone, string Note,
     string TokenHash, string RequestHash)
 {
+    public string Email { get; init; } = "";
+    public string Language { get; init; } = "bg";
+    public string? EmailStatus { get; init; }
+
     internal object ForStaff() => new
     {
         Receipt.Id, Receipt.Number, Receipt.CreatedAtUtc, Receipt.Date, Receipt.Time, Receipt.Status,
         Receipt.Items, Receipt.DiscountPercent, Receipt.SubtotalMinor, Receipt.DiscountMinor,
-        Receipt.TotalMinor, Receipt.HasLunch, Receipt.NeedsPricing, GuestName, Phone, Note
+        Receipt.TotalMinor, Receipt.HasLunch, Receipt.NeedsPricing, GuestName, Phone, Note,
+        Receipt.EmailRequested, Email, EmailStatus
     };
 }
 

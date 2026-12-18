@@ -1,12 +1,10 @@
-import { usePickupData } from './api.js';
 import { adminLocalText } from '../../../i18n/adminText.js';
 
-export function PickupBadge({ adminFetch, language, refresh }) {
-  const { data, error } = usePickupData(adminFetch, 'orders?summary=true', { interval: 30000, refresh });
-  if (error || !(data?.pending > 0)) return null;
+export function PickupBadge({ pending, language }) {
+  if (!(pending > 0)) return null;
   return <b data-pickup-pending="" className="ml-2 inline-flex min-w-6 justify-center rounded-full bg-[#94e6c6] px-1.5 py-0.5 text-xs font-bold text-[#103b2e]" aria-live="polite">
     <span className="sr-only">{adminLocalText(language, 'Нови поръчки', 'New orders', 'Новые заказы')} </span>
-    {data.pending}
+    {pending}
   </b>;
 }
 

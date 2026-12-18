@@ -9,9 +9,13 @@ import { Loading, Problem } from './shared.jsx';
 import { PickupBadge } from './PickupBadge.jsx';
 import './pickup.css';
 
-export default function PickupModule({ adminFetch, language, canEdit, refresh, leaveRef, timeZone }) {
+export default function PickupModule({ adminFetch, language, canEdit, refresh, leaveRef, timeZone, pending, focusOrder, onOrderChanged }) {
   const t = (...labels) => adminLocalText(language, ...labels);
-  const [tab, setTab] = useState('orders');
+  const focusKey = focusOrder?.id ? focusOrder.id + ':' + focusOrder.seq : '';
+  const [navigation, setNavigation] = useState({ tab: 'orders', focusKey });
+  // An alert changes the visible panel without remounting an unfinished lunch or settings form.
+  if (focusKey && focusKey !== navigation.focusKey) setNavigation({ tab: 'orders', focusKey });
+  const { tab } = navigation;
   const [lunchOpened, setLunchOpened] = useState(false);
   const [drafts] = useState(() => new Set());
   const [instant, setInstant] = useState(Date.now);
@@ -35,7 +39,7 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
     };
   }, []);
   const switchTab = key => {
-    setTab(key);
+    setNavigation({ ...navigation, tab: key });
     if (key === 'lunch') setLunchOpened(true);
   };
   const labels = {
@@ -51,7 +55,7 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
       {['orders', 'lunch', 'settings'].map(key =>
         <button key={key} type="button" aria-pressed={tab === key} data-pickup-tab={key} onClick={() => switchTab(key)}>
           {labels[key]}
-          {key === 'orders' && tab !== key && <PickupBadge adminFetch={adminFetch} language={language} refresh={refresh} />}
+          {key === 'orders' && tab !== key && <PickupBadge pending={pending} language={language} />}
         </button>
       )}
     </nav>}
@@ -67,7 +71,8 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
       ))}
     </div>}
     <div hidden={tab !== 'orders'}>
-      <Orders {...shared} active={tab === 'orders'} refresh={refresh} />
+      <Orders {...shared} active={tab === 'orders'} refresh={refresh} focusKey={focusKey}
+        focusId={focusOrder?.id} onOrderChanged={onOrderChanged} />
     </div>
     {canEdit && config && <>
       <div hidden={tab !== 'lunch'}>

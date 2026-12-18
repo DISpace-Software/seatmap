@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { messages } from "./messages";
-import { changed, count, fetchOrder, lunchTimes, requestBody, terminal, totals } from "./model";
+import { changed, contactProblem, count, fetchOrder, lunchTimes, requestBody, terminal, totals } from "./model";
 import { Cart, Catalog, Lunch, Receipt } from "./OrderViews";
 import "./panel.css";
 
-const emptyGuest = { guestName: "", phone: "", note: "" };
+const emptyGuest = { guestName: "", phone: "", email: "", note: "" };
+const invalidFields = { invalidName: "guestName", invalidPhone: "phone", invalidEmail: "email", emailUnavailable: "email" };
 
 function useReceipt(order, watching, initial, recover) {
   const recovered = useEffectEvent(recover);
@@ -85,7 +86,8 @@ export default function PickupDialog({ pickup }) {
   const [guest, setGuest] = useState(emptyGuest);
   const [slot, setSlot] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [warning, warn] = useState("");
+  const [warning, setWarning] = useState(null);
+  const warn = (message, field) => setWarning(message ? { message, field } : null);
   const [zoom, setZoom] = useState(false);
   const pages = useRef(null);
   const restoreFocus = useRef(false);
@@ -103,14 +105,22 @@ export default function PickupDialog({ pickup }) {
     if (token !== order?.token || order.id || inFlight.current) return;
     complete(receipt, token);
   });
+  useLayoutEffect(() => {
+    if (view === "cart" && !busy && warning?.field) {
+      pages.current?.querySelector("form")?.elements.namedItem(warning.field)?.focus();
+    }
+  }, [warning, view, busy, data?.full]);
   if (!view) return null;
   const quote = totals(lines, data?.discountPercent ?? 0);
   const slots = quote.hasLunch ? lunchTimes(data) : data?.slots;
-  const time = slot && slot.date === data?.date && slot.discountPercent === data?.discountPercent ? slot.time : "";
-  const selectTime = time => setSlot(time ? { time, date: data.date, discountPercent: data.discountPercent } : null);
+  const time = slot && slot.date === data?.date && slot.discountPercent === data?.discountPercent &&
+    slots?.includes(slot.time) ? slot.time : "";
+  function selectTime(time) {
+    if (time) warn("");
+    setSlot(time ? { time, date: data.date, discountPercent: data.discountPercent } : null);
+  }
   const showPhoto = zoom && view === "lunch" && data?.lunch?.revision === zoom;
   const reviewed = view === "lunch" && Boolean(data?.lunch?.dishes.length);
-  const lunchWindow = view === "lunch" || (view === "cart" && quote.hasLunch);
   const stale = lines.some(line => changed(line, data));
   const lunchOnly = data?.lunch && !data.pickupEnabled;
   const title = view === "status" ? t.status : lunchOnly ? t.lunch : t.title;
@@ -191,8 +201,14 @@ export default function PickupDialog({ pickup }) {
         remember(null);
         setAttempt(null);
         open("cart");
-        warn(error.status === 429 ? t.wait : error.status === 409 ? t.changed : t.invalid);
-        if (error.status === 409) { selectTime(""); pickup.refresh(); }
+        if (error.code === "INVALID_EMAIL") warn(t.invalidEmail, "email");
+        else if (error.code === "ORDER_EMAIL_UNAVAILABLE") {
+          warn(t.emailUnavailable, "email");
+          pickup.refresh();
+        } else {
+          warn(error.status === 429 ? t.wait : error.status === 409 ? t.changed : t.invalid);
+          if (error.status === 409) { selectTime(""); pickup.refresh(); }
+        }
       } else {
         open("status");
       }
@@ -206,10 +222,12 @@ export default function PickupDialog({ pickup }) {
   function submit(event) {
     event.preventDefault();
     if (order || inFlight.current || !data?.full || !data.pickupEnabled || !lines.length) return;
-    if (!slots.includes(time) || lines.some(line => changed(line, data))) { warn(t.changed); return; }
-    if (guest.guestName.trim().length < 2 || !/^\+?[\d\s().-]+$/.test(guest.phone.trim()) ||
-        !/^\d{7,15}$/.test(guest.phone.replace(/\D/g, ""))) { warn(t.invalid); return; }
-    send(requestBody(lines, data, time, guest));
+    if (!time) { warn(slot ? t.changed : t.chooseTime, "time"); return; }
+    if (stale) { warn(t.changed); return; }
+    const problem = contactProblem(guest, data) ||
+      (event.currentTarget.elements.email?.validity.typeMismatch && "invalidEmail");
+    if (problem) { warn(t[problem], invalidFields[problem]); return; }
+    send(requestBody(lines, data, time, guest, language));
   }
 
   function content() {
@@ -221,25 +239,25 @@ export default function PickupDialog({ pickup }) {
     if (reviewed) return <Catalog key={data.lunch.revision} lunch {...{ t, data, lines, change, add }} />;
     if (view === "lunch") return <Lunch key={data.lunch?.revision} {...{ t, data, add, warn }} enlarge={() => setZoom(data.lunch.revision)} />;
     if (!data.pickupEnabled) return <p className="pk-empty" role="status">{t.unavailable}</p>;
-    if (view === "cart") return <Cart {...{ t, data, lines, quote, change, time, selectTime, guest, setGuest, busy, submit }}
-      open={navigate} disabled={Boolean(order) && !busy} />;
+    if (view === "cart") return <Cart {...{ t, data, lines, quote, change, slots, stale, time, selectTime, guest, busy, submit }}
+      open={navigate} problem={warning?.field} setGuest={next => { warn(""); setGuest(next); }} />;
     return <Catalog {...{ t, data, lines, change, add }} />;
   }
 
   return <Frame {...{ t, title, busy }} close={close} tenant={pickup.tenant}>
     {showPhoto && <LunchPhoto lunch={data.lunch} {...{ t, reviewed, close }} />}
     <div ref={pages} className="pk-pages" hidden={showPhoto}>
-      {(data?.pickupEnabled || order) && <div className="pk-tabs">
+      {view !== "status" && (data?.pickupEnabled || order) && <div className="pk-tabs">
         {[data?.pickupEnabled && "menu", data?.lunch && "lunch", data?.pickupEnabled && "cart", order && !busy && "status"].filter(Boolean).map(page =>
           <button type="button" disabled={busy} key={page} data-pickup-tab={page} aria-pressed={page === view} onClick={() => navigate(page)}>
             {t[page]}{page === "cart" && Boolean(lines.length) && <b>{count(lines)}</b>}
           </button>)}
       </div>}
       <div className="pk-scroll" key={view}>
-        {view !== "status" && data && <div className="pk-window">
+        {view !== "status" && view !== "cart" && data && <div className="pk-window">
           <div className="pk-hours">
             {reviewed && <time dateTime={data.date}>{t.today} · {t.day(data.date)}</time>}
-            <span>{!reviewed && t.today + " · "}{lunchWindow ? data.lunchStart + "–" + data.lunchEnd : data.pickupStart + "–" + data.pickupEnd}</span>
+            <span>{!reviewed && t.today + " · "}{view === "lunch" ? data.lunchStart + "–" + data.lunchEnd : data.pickupStart + "–" + data.pickupEnd}</span>
             {data.pickupEnabled && data.discountPercent > 0 && <b>−{data.discountPercent}%</b>}
           </div>
           {reviewed && <button type="button" className="pk-original" data-pickup-zoom="" onClick={() => setZoom(data.lunch.revision)}>
@@ -249,13 +267,20 @@ export default function PickupDialog({ pickup }) {
         </div>}
         {content()}
       </div>
-      {warning && <p className="pk-warning" role="alert">{warning}</p>}
+      {warning && <p id="pk-alert" className="pk-warning" role="alert">{warning.message}</p>}
       <div className="pk-footer">
-        {phone && <a href={"tel:" + phone} aria-label={t.call + " " + phone}><span aria-hidden="true">☎</span> {phone}</a>}
-        {view !== "status" && view !== "cart" && data?.pickupEnabled && lines.length > 0 &&
-          <button type="button" className="pk-primary" onClick={() => navigate("cart")}>
-            {t.openCart} · {count(lines)}{!stale && !quote.needsPricing && " · " + t.money(quote.totalMinor)}
-          </button>}
+        {phone && <a href={"tel:" + phone} aria-label={t.call + " " + phone}><span aria-hidden="true">☎</span><span>{phone}</span></a>}
+        {view !== "status" && data?.full && data.pickupEnabled && lines.length > 0 && (
+          view === "cart" && order && !busy ?
+            <button type="button" className="pk-primary" onClick={() => navigate("status")}>{t.status}</button>
+          : view === "cart" ?
+            <button key="submit" type="submit" className="pk-primary" data-pickup-submit="" form="pk-checkout" disabled={!slots.length || stale || busy}>
+              {busy ? t.sending : t.send}{!stale && !quote.needsPricing && <b>{t.money(quote.totalMinor)}</b>}
+            </button>
+          : <button type="button" className="pk-primary" onClick={() => navigate("cart")}>
+              {t.openCart} · {count(lines)}{!stale && !quote.needsPricing && <b>{t.money(quote.totalMinor)}</b>}
+            </button>
+        )}
       </div>
     </div>
   </Frame>;

@@ -216,8 +216,16 @@ def main():
         check('four concurrent guest retries create one pickup with a private receipt',
               all(r == receipt for r in receipts) and receipt['needsPricing'] and
               not set(receipt).intersection({'phone', 'guestName', 'note', 'tokenHash', 'requestId'}) and
-              expect(queue + '?summary=true', token=cf) == {'pending': 1} and
+              expect(queue + '?summary=true', token=cf) == {'pending': 1, 'pendingIds': [receipt['id']]} and
               expect(queue, tenant=CASA, token=ca) == [])
+        detail = queue + '/' + receipt['id']
+        expect(detail, expected=401)
+        expect(detail, token=cf, tenant=CASA, expected=401)
+        expect(detail, token=ca, tenant=CASA, expected=404)
+        card = expect(detail, token=cf)
+        check('pickup alert uses the correct restaurant and private staff details',
+              card['id'] == receipt['id'] and card['phone'] == payload['phone']
+              and not set(card).intersection({'requestHash', 'tokenHash', 'requestId'}))
         url = checkout + '/' + receipt['id']
         header = {'X-Pickup-Token': payload['requestId']}
         expect(url, expected=404)

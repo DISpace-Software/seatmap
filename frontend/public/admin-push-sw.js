@@ -30,7 +30,17 @@ self.addEventListener("push", (event) => {
     },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  // Only signal a refresh. Staff details still require an authenticated read.
+  const notifyTabs = data.tab === 'pickup'
+    ? self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
+        for (const client of clients) {
+          if (new URL(client.url).pathname.replace(/\/$/, '') === adminPath) {
+            client.postMessage({ type: 'pickup-refresh', tenantId: data.tenantId });
+          }
+        }
+      })
+    : Promise.resolve();
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), notifyTabs]));
 });
 
 self.addEventListener("notificationclick", (event) => {

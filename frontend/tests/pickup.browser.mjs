@@ -62,7 +62,8 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 852 }, isMobile: mixed, hasTouch: mixed,
       serviceWorkers: "block", reducedMotion: "reduce" });
     page.setDefaultTimeout(7500);
-    const errors = [], posts = [], reads = [];
+    const errors = [], posts = [], reads = [], rejected = [];
+    let emailError;
     const photo = await page.evaluate(lunchPhoto);
     const lunch = { date, photo, revision: "r1", published: true };
     const reviewed = { ...lunch, revision: "r3", reviewed: true, dishes: lunchDishes };
@@ -100,10 +101,16 @@ try {
         }
         if (url.pathname === endpoint + "/orders" && req.method() === "POST") {
           const body = req.postDataJSON();
+          if (emailError) {
+            rejected.push(body);
+            if (emailError === "ORDER_EMAIL_UNAVAILABLE") catalog.emailConfirmationEnabled = false;
+            return reply({ code: emailError }, emailError === "INVALID_EMAIL" ? 400 : 409);
+          }
           posts.push(body);
           if (posts.length > 1) {
             receipt = { id: secondId, number: "0043", date, time: body.time, status: "pending", discountPercent: 15,
-              needsPricing: false, hasLunch: true, subtotalMinor: mixed ? 2055 : 1000, discountMinor: mixed ? 308 : 150,
+              needsPricing: false, hasLunch: true, emailRequested: Boolean(body.email),
+              subtotalMinor: mixed ? 2055 : 1000, discountMinor: mixed ? 308 : 150,
               totalMinor: mixed ? 1747 : 850, items: body.items.map(row => ({ ...row, name: row.key === "menu:123" ?
                 dishes[0].name : lunchDishes.find(d => row.key === "lunch:" + d.id)?.name })) };
             return reply(receipt);
@@ -218,6 +225,7 @@ try {
     }
     await tab("cart");
     await dialog.locator("[data-pickup-partial]").waitFor();
+    assert.equal(await dialog.locator("[name=email]").count(), 0); // Legacy API.
     assert.equal(await dialog.locator("[data-pickup-total]").count(), Number(mixed));
     if (mixed) await dialog.locator('[data-pickup-total="897"]').waitFor();
     assert.deepEqual(await dialog.locator("[name=time] option").evaluateAll(options => options.map(o => o.value)), ["", "12:30", "13:15"]);
@@ -235,6 +243,7 @@ try {
       await launch("status").click();
     }
     await dialog.locator('[data-pickup-status=pending]').waitFor();
+    assert.equal(await dialog.locator("[data-pickup-email]").count(), 0);
     await dialog.locator("[data-pickup-partial]").waitFor();
     assert.equal(posts.length, 1);
     assert.match(posts[0].requestId, /^[0-9a-f-]{36}$/);
@@ -262,6 +271,7 @@ try {
     await dialog.locator(".pk-receipt button").click();
     if (!mixed) await page.setViewportSize({ width: 820, height: 1024 });
     const slots = catalog.slots;
+    catalog.emailConfirmationEnabled = true;
     catalog.lunch = { ...reviewed, reviewed: false, revision: "draft" };
     catalog.slots = ["15:00", "18:30"];
     await update();
@@ -332,23 +342,86 @@ try {
     assert.equal(await dialog.locator("[data-pickup-total]").getAttribute("data-pickup-total"), String(total));
     assert.equal(await dialog.locator("[data-pickup-partial]").count(), 0);
     assert.deepEqual(await dialog.locator("[name=time] option").evaluateAll(options => options.map(o => o.value)), ["", "12:30", "13:15"]);
-    await dialog.locator("[name=time]").selectOption("12:30");
+    const submit = dialog.locator("[data-pickup-submit]");
+    const email = dialog.locator("[name=email]");
+    const mailbox = "pickup+guest@example.test";
+    await submit.click();
+    await dialog.locator("[name=time][aria-invalid=true]").waitFor();
+    await dialog.locator("[data-pickup-earliest]").click();
+    assert.equal(await dialog.locator("[name=time]").inputValue(), "12:30");
+    await submit.click();
+    await dialog.locator("[name=guestName][aria-invalid=true]").waitFor();
     await dialog.locator("[name=guestName]").fill("Тест Гост");
+    await submit.click();
+    await dialog.locator("[name=phone][aria-invalid=true]").waitFor();
     await dialog.locator("[name=phone]").fill("+359000000000");
+    assert.equal(await email.getAttribute("maxlength"), "254");
+    assert.equal(await email.getAttribute("required"), null);
+    await email.fill("not-an-email");
+    await submit.click();
+    await dialog.locator("[name=email][aria-invalid=true]").waitFor();
+    assert.equal(posts.length, 1);
+    await email.fill(mailbox);
+    if (mixed) {
+      // The server may reject a mailbox or lose its mail transport while the cart is open.
+      for (emailError of ["INVALID_EMAIL", "ORDER_EMAIL_UNAVAILABLE"]) {
+        await submit.click();
+        await dialog.locator("[name=email][aria-invalid=true]").waitFor();
+        if (emailError === "ORDER_EMAIL_UNAVAILABLE") {
+          await dialog.locator("#pk-alert").filter({ hasText: "не можем" }).waitFor();
+          await email.fill("retry@example.test");
+          await dialog.locator("#pk-email-hint").filter({ hasText: "не можем" }).waitFor();
+          await submit.click();
+          assert.equal(rejected.length, 2);
+          await email.fill(mailbox);
+          catalog.emailConfirmationEnabled = true;
+          await update();
+          await dialog.locator("#pk-email-hint").filter({ hasText: "само след" }).waitFor();
+        }
+        assert.equal(await email.inputValue(), mailbox);
+        assert.equal(await dialog.locator("[name=time]").inputValue(), "12:30");
+        await email.fill("");
+        await email.fill(mailbox);
+      }
+      emailError = null;
+      assert.equal(posts.length, 1);
+    }
+    assert.ok(await dialog.locator(".pk-scroll").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await snap("reviewed-cart");
+    // Opening the cart from the footer must never submit a filled-in draft.
+    await tab("menu");
+    await dialog.locator(".pk-footer button").click();
+    await submit.waitFor();
+    assert.equal(await email.inputValue(), mailbox);
+    assert.equal(posts.length, 1);
     await dialog.locator("[data-pickup-submit]").evaluate(button => { button.click(); button.click(); });
     await dialog.locator("[data-pickup-status=pending]").waitFor();
     assert.equal(posts.length, 2);
     assert.notEqual(posts[1].requestId, posts[0].requestId);
     assert.deepEqual(posts[1], { requestId: posts[1].requestId, date, time: "12:30", guestName: "Тест Гост", note: "",
-      phone: "+359000000000", discountPercent: 15, totalMinor: total, lunchRevision: "r4", lunchItems: [],
+      phone: "+359000000000", email: mailbox, language: lang,
+      discountPercent: 15, totalMinor: total, lunchRevision: "r4", lunchItems: [],
       items: [{ key: "lunch:1", quantity: 1, priceMinor: 350 }, { key: "lunch:2", quantity: 1, priceMinor: 650 },
         ...(mixed ? [{ key: "menu:123", quantity: 1, priceMinor: 1055 }] : [])] });
+    const emailInfo = dialog.locator("[data-pickup-email]");
+    const pending = await emailInfo.innerText();
+    assert.match(pending, lang === "en" ? /only after/ : /само след/);
+    const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+    for (const value of [mailbox, "Тест Гост", "+359000000000"]) assert.ok(!stored.includes(value));
     receipt = { ...receipt, status: "accepted" };
     await dialog.locator("[data-pickup-refresh]").click();
     await dialog.locator("[data-pickup-status=accepted]").waitFor();
     assert.equal(await dialog.locator("[data-pickup-total]").getAttribute("data-pickup-total"), String(total));
     assert.equal(await dialog.locator("[data-pickup-partial]").count(), 0);
+    assert.notEqual(await emailInfo.innerText(), pending);
+    assert.equal(await dialog.locator(".pk-steps [aria-current=step]").innerText(), lang === "en" ? "Accepted" : "Приета");
+    await snap("confirmed");
+    for (const status of ["ready", "completed"]) {
+      receipt = { ...receipt, status };
+      await dialog.locator("[data-pickup-refresh]").click();
+      await dialog.locator(`[data-pickup-status=${status}]`).waitFor();
+    }
+    assert.equal(posts.length, 2);
     assert.ok(reads.includes(endpoint + "/orders/" + secondId));
     assert.deepEqual(errors, []);
     await page.close();

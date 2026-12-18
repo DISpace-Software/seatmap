@@ -4,6 +4,7 @@ import { useMoveConfirmation } from '../../admin/useMoveConfirmation.js';
 import { sameTables } from '../../domain/adminMap/shiftSchedule.js';
 import AdminSection from '../../components/admin/AdminSection.jsx';
 import { PickupBadge, PickupIcon } from '../../components/admin/pickup/PickupBadge.jsx';
+import PickupAlerts from '../../components/admin/pickup/PickupAlerts.jsx';
 import TodayGuestSummary from '../../components/admin/TodayGuestSummary.jsx';
 import { isCasaTenant } from '../../admin/tenant.js';
 import { adminText, adminLocalText } from '../../i18n/adminText.js';
@@ -170,6 +171,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     return ["feedback", "dev", "pickup"].includes(requestedTab) ? requestedTab : "home";
   });
   const [pickupRefresh, setPickupRefresh] = React.useState(0);
+  const [pickupPending, setPickupPending] = React.useState(0);
+  const [pickupFocus, setPickupFocus] = React.useState(null);
+  const [pickupChanged, setPickupChanged] = React.useState(null);
   const pickupLeave = React.useRef(null);
   const [developerSection, setDeveloperSection] = React.useState("service");
   const [adminLanguage, setAdminLanguage] = React.useState("bg");
@@ -3370,6 +3374,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   const openAdminTab = (key) => {
     if (activeTab === "pickup" && pickupLeave.current && !pickupLeave.current()) return;
+    if (key === "pickup") setPickupFocus(null);
     if (key !== "liveMap") {
       setActiveTab(key);
       return;
@@ -3388,6 +3393,16 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   return (
     <div className="admin-page luxury-shell min-h-screen text-white" data-admin-view={activeTab}>
+      {canHandlePickup && <PickupAlerts key={sessionRole} adminFetch={adminFetch}
+        tenant={tenantContext.tenantId} language={adminLanguage} restaurant={branding.name}
+        refresh={pickupRefresh} onPending={setPickupPending} enabled={canEditPickup}
+        changed={pickupChanged} onAccepted={() => setPickupRefresh(value => value + 1)}
+        onOpen={id => {
+          if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+          setPickupFocus(prev => ({ id, seq: (prev?.seq || 0) + 1 }));
+          setPickupRefresh(value => value + 1);
+          setActiveTab("pickup");
+        }} />}
       {moveConfirmation.request && <GuestMoveDialog request={moveConfirmation.request}
         zones={plan.zones} language={adminLanguage} onAnswer={moveConfirmation.finish} />}
       <div className="admin-workspace mx-auto max-w-[1500px] px-5 py-8 md:px-8">
@@ -3553,7 +3568,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-[#fff4df]">
                             {label}
-                            {key === "pickup" && <PickupBadge adminFetch={adminFetch} language={adminLanguage} refresh={pickupRefresh} />}
+                            {key === "pickup" && <PickupBadge pending={pickupPending} language={adminLanguage} />}
                           </span>
                           <span className="mt-1 block text-xs uppercase tracking-[0.16em] text-white/35">
                             {key === "pickup" ? (canEditPickup
@@ -3757,6 +3772,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               <AdminSection language={adminLanguage}>
                 <PickupModule key={sessionRole} adminFetch={adminFetch} language={adminLanguage}
                   canEdit={canEditPickup} refresh={pickupRefresh} leaveRef={pickupLeave}
+                  pending={pickupPending} focusOrder={pickupFocus} onOrderChanged={setPickupChanged}
                   timeZone={branding.timeZoneId || "Europe/Sofia"} />
               </AdminSection>
             )}

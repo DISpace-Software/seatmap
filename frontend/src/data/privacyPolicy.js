@@ -28,7 +28,7 @@ const privacyPolicy = {
         title: "3. Цели на обработката",
         list: [
           "Обработка и управление на резервации",
-          "Приемане, потвърждаване по телефон и изпълнение на поръчки за вземане",
+          "Приемане и изпълнение на поръчки за вземане. Телефонът е задължителен за връзка. Ако посочите имейл, ще го използваме за потвърждение, когато ресторантът приеме поръчката.",
           "Комуникация с клиента",
           "Изпращане на потвърждения и напомняния",
           "Обслужване на клиенти",
@@ -135,7 +135,7 @@ const privacyPolicy = {
         title: "3. Purposes of Processing",
         list: [
           "Processing and managing reservations",
-          "Taking, confirming by phone and preparing pickup orders",
+          "Taking and preparing pickup orders. A phone number is required to contact you. If you enter an email, we use it to confirm that the restaurant has accepted your order.",
           "Communication regarding bookings",
           "Sending confirmations and reminders",
           "Customer support",

@@ -20,7 +20,9 @@
 .pk-entry > button.pk-entry-lunch { background:linear-gradient(100deg,#577e681f,transparent),var(--pk-e-lunch); }
 .pk-entry strong { color:inherit; font-size:clamp(16px,1.55vw,21px); font-weight:650; line-height:1.2; }
 .pk-entry small { display:block; font-size:12px; line-height:1.45; margin-top:5px; font-variant-numeric:tabular-nums; }
-.pk-entry > button > :last-child { margin-left:auto; }
+.pk-entry > button > :last-child, .pk-entry b { margin-left:auto; }
+.pk-entry b + span:last-child { margin-left:0; }
+.pk-entry button[data-pickup-open="menu"] > :last-child { color:var(--pk-e-accent); }
 .pk-entry b { color:#291d0b; background:#f6d292; font:700 15px/1.3 system-ui,sans-serif; padding:6px 10px; border-radius:20px; }
 .pk-entry svg, .pk-entry .pk-thumb { flex:none; color:var(--pk-e-accent); }
 .pk-entry .pk-thumb { width:43px; height:56px; transform:rotate(-5deg); border:2px solid #fff; border-radius:5px; overflow:hidden; }
@@ -31,4 +33,7 @@
   .pk-entry > button { padding:13px; gap:10px; }
   .pk-entry > button:not(.pk-entry-lunch) svg { width:25px; }
   .pk-entry[data-pickup-entry="home"], .pk-casa-di-fratelli[data-pickup-entry="menu"] { width:calc(100% - 28px); margin:16px auto; }
+}
+@media(max-width:370px){
+  .pk-entry button b + span:last-child { display:none; }
 }

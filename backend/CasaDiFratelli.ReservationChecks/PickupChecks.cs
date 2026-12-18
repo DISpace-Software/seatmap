@@ -49,13 +49,13 @@ internal static partial class PickupChecks
         public PickupCatalogController Admin = null!;
         public PickupOrdersController Orders = null!;
 
-        public async Task InitializeAsync()
+        public async Task InitializeAsync(IConfiguration? configuration = null, bool notificationsEnabled = true)
         {
             await Db.Database.OpenConnectionAsync();
             await Db.Database.EnsureCreatedAsync();
-            Tenant.Resolve(new TenantDefinition { Id = id, Name = id, Slug = id });
+            Tenant.Resolve(new TenantDefinition { Id = id, Name = id, Slug = id, NotificationsEnabled = notificationsEnabled });
             Clock.At(11, 29, 30);
-            Brand = new TenantBrandingService(Db, Tenant, new ConfigurationBuilder().Build(), NullLogger<TenantBrandingService>.Instance);
+            Brand = new TenantBrandingService(Db, Tenant, configuration ?? new ConfigurationBuilder().Build(), NullLogger<TenantBrandingService>.Instance);
             Closure = new RestaurantClosureService(Db, Tenant);
             Catalog = new PickupCatalogService(Db, Brand, Closure, Clock);
             var audit = new AuditService(Db);
@@ -104,7 +104,9 @@ internal static partial class PickupChecks
         await OrdersAsync(casa, other);
         await TimeZonesAsync(other);
         await StructuredLunchAsync(other);
-        Console.WriteLine($"PASS: {count} pickup checks covering permissions, tenant clocks, menu photos, reviewed dishes, dictionary isolation, revisions, prices, orders and privacy.");
+        await OrderEmailAsync();
+        await MailAsync();
+        Console.WriteLine($"PASS: {count} pickup checks covering permissions, tenant clocks, menu photos, reviewed dishes, dictionary isolation, revisions, prices, orders, email and privacy.");
     }
 
     private static async Task RolesAsync(Restaurant r)
@@ -129,6 +131,7 @@ internal static partial class PickupChecks
             (typeof(PickupCatalogController), nameof(PickupCatalogController.LunchDictionary)),
             (typeof(PickupCatalogController), nameof(PickupCatalogController.SaveLunch)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.Queue)),
+            (typeof(PickupOrdersController), nameof(PickupOrdersController.StaffOrder)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.Update))
         })
         {
@@ -222,7 +225,8 @@ internal static partial class PickupChecks
         Check(id != guest.RequestId && !(await r.Db.AppSettings.AsNoTracking().Select(x => x.Value).ToListAsync()).Any(s =>
             s.Contains(token) || s.Contains(guest.RequestId.ToString("N"))), "never store a plaintext guest token");
         var summary = Ok(await orders.Queue(true, Ct));
-        Check(summary.EnumerateObject().Count() == 1 && summary.GetProperty("pending").GetInt32() == 1, "summary returns a count only");
+        Check(summary.EnumerateObject().Count() == 2 && summary.GetProperty("pending").GetInt32() == 1 &&
+            summary.GetProperty("pendingIds").EnumerateArray().Single().GetGuid() == id, "summary exposes only a pending count and ids");
         var staff = Ok(await orders.Queue(false, Ct)).EnumerateArray().Single();
         Check(staff.GetProperty("phone").GetString() == guest.Phone && staff.GetProperty("note").GetString() == guest.Note &&
             staff.GetProperty("guestName").GetString() == guest.GuestName && !staff.TryGetProperty("tokenHash", out _) &&
@@ -287,6 +291,113 @@ internal static partial class PickupChecks
         var audit = JsonSerializer.Serialize(await r.Db.AuditLogs.AsNoTracking().ToListAsync(), Json);
         Check(!audit.Contains(guest.GuestName) && !audit.Contains(guest.Note!) && !audit.Contains("888 123 456") &&
             !audit.Contains("Soup") && !audit.Contains("image/jpeg"), "audit contains no contact, photo or cart contents");
+    }
+
+    private static async Task OrderEmailAsync()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        config["RESEND_API_KEY"] = "unused-fixture";
+        await using var r = new Restaurant("casa-di-fratelli");
+        await using var other = new Restaurant("cofein");
+        await using var disabled = new Restaurant("casa-di-fratelli");
+        await r.InitializeAsync(config);
+        await other.InitializeAsync(config);
+        await disabled.InitializeAsync(config, notificationsEnabled: false);
+        Check((await r.PublicAsync()).EmailConfirmationEnabled &&
+            !(await other.PublicAsync()).EmailConfirmationEnabled && !(await disabled.PublicAsync()).EmailConfirmationEnabled,
+            "mail availability respects tenant and notification settings");
+        config["Tenancy:Email:cofein:RESEND_API_KEY"] = "unused-other-fixture";
+        Check(!(await other.PublicAsync()).EmailConfirmationEnabled, "other restaurants require their own sender");
+        config["Tenancy:Email:cofein:FROM_EMAIL"] = "team@example.test";
+        Check((await other.PublicAsync()).EmailConfirmationEnabled, "scoped sender enables confirmation");
+
+        await r.SaveAsync((await r.Catalog.GetSettingsAsync(Ct)) with { PickupEnabled = true });
+        r.Db.MenuItems.Add(new MenuItem { Id = 1, NameBg = "Салата", Price = 10.05m });
+        await r.Db.SaveChangesAsync();
+        var original = new PickupRequest(Guid.NewGuid(), "Example Guest", "1234567", "", Date, "12:45",
+            [new("menu:1", 1, 1005)], [], null, 10, 904);
+        const string address = "Guest+pickup@example.test";
+        // These two request ids yield receipt keys in reverse lexical order.
+        var request = original with
+        {
+            RequestId = Guid.Parse("00000000-0000-0000-0000-000000000001"), Email = $" {address} ", Language = "ru"
+        };
+        var orders = r.Orders;
+        foreach (var invalid in new[]
+        {
+            "invalid", "user@host", "a@bad..test", "a@-invalid.test", "some one@example.test", "a..b@example.test",
+            "Guest <a@example.test>", "a@example.test,b@example.test", "a@example.test;b@example.test",
+            "a@example.test\r\nBcc: other@example.test", address + "\n", new string('a', 65) + "@example.test",
+            "a@" + string.Join('.', Enumerable.Repeat(new string('t', 63), 4))
+        }) Error(await orders.Place(request with { Email = invalid }, Ct), 400, "INVALID_EMAIL");
+        Error(await orders.Place(request with { Language = "de" }, Ct), 400, "INVALID_LANGUAGE");
+        var placed = Ok(await orders.Place(request, Ct));
+        var id = placed.GetProperty("id").GetGuid();
+        var token = request.RequestId.ToString();
+        foreach (var receipt in new[] { placed, Ok(await orders.Current(token, Ct)), Ok(await orders.Status(id, token, Ct)) })
+            Check(receipt.GetProperty("emailRequested").GetBoolean() && !receipt.TryGetProperty("email", out _) &&
+                !receipt.TryGetProperty("emailStatus", out _) && !receipt.TryGetProperty("language", out _) &&
+                !receipt.GetRawText().Contains("example.test"), "guest receipts show mail preference without address");
+        var staff = Ok(await orders.StaffOrder(id, Ct));
+        Check(staff.GetProperty("email").GetString() == address && staff.TryGetProperty("emailStatus", out _) &&
+            staff.GetRawText() == Ok(await orders.Queue(false, Ct))[0].GetRawText(), "staff point read matches queue");
+        Error(await other.Orders.StaffOrder(id, Ct), 404, "ORDER_NOT_FOUND");
+        Check(Ok(await other.Orders.Queue(true, Ct)).GetProperty("pendingIds").GetArrayLength() == 0,
+            "pending ids are tenant-local");
+        Error(await orders.Place(request with { Email = "other@example.test" }, Ct), 409, "REQUEST_CONFLICT");
+        Error(await orders.Place(request with { Language = "en" }, Ct), 409, "REQUEST_CONFLICT");
+        var bg = request with { RequestId = Guid.Parse("00000000-0000-0000-0000-000000000002"), Language = null };
+        var second = Value<PickupReceipt>(await orders.Place(bg, Ct));
+        Check(Value<PickupReceipt>(await orders.Place(bg with { Language = "bg" }, Ct)).Id == second.Id,
+            "omitted language defaults to Bulgarian");
+        config["RESEND_API_KEY"] = "";
+        Check(!(await r.PublicAsync()).EmailConfirmationEnabled &&
+            Value<PickupReceipt>(await orders.Place(request with { Email = address }, Ct)).Id == id,
+            "an exact retry survives disabled transport");
+        Error(await orders.Place(request with { RequestId = Guid.NewGuid() }, Ct), 409, "ORDER_EMAIL_UNAVAILABLE");
+        var before = Ok(await orders.Queue(true, Ct));
+        Ok(await orders.Update(id, new("declined", "pending"), Ct));
+        var plain = Value<PickupReceipt>(await orders.Place(original, Ct));
+        var after = Ok(await orders.Queue(true, Ct));
+        Check(before.GetProperty("pending").GetInt32() == 2 && after.GetProperty("pending").GetInt32() == 2 &&
+            before.GetProperty("pendingIds").EnumerateArray().Select(x => x.GetGuid()).SequenceEqual([id, second.Id]) &&
+            after.GetProperty("pendingIds").EnumerateArray().Select(x => x.GetGuid()).SequenceEqual([second.Id, plain.Id]),
+            "staff can detect a replacement request even when the pending count stays constant");
+
+        // Recreate both the pre-email request fingerprint and the document shape stored by that release.
+        var previous = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            original.RequestId, original.GuestName, original.Phone, original.Note, original.Date, original.Time,
+            original.Items, original.LunchItems, original.LunchRevision, original.DiscountPercent, original.TotalMinor
+        }, Json);
+        var row = await r.Db.AppSettings.SingleAsync(x => x.Key == $"pickup:order:v1:pending:{plain.Id:N}");
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(row.Value)!.AsObject();
+        Check(doc["requestHash"]!.GetValue<string>() == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(previous)),
+            "unsubscribed requests retain their original fingerprint");
+        doc.Remove("email");
+        doc.Remove("emailStatus");
+        doc.Remove("language");
+        doc["receipt"]!.AsObject().Remove("emailRequested");
+        row.Value = doc.ToJsonString();
+        await r.Db.SaveChangesAsync();
+        var retry = Value<PickupReceipt>(await orders.Place(original with { Email = "  ", Language = "en" }, Ct));
+        Check(retry.Id == plain.Id && !retry.EmailRequested &&
+            Ok(await orders.StaffOrder(plain.Id, Ct)).GetProperty("email").GetString() == "",
+            "legacy requests retry safely and need no email address");
+
+        r.Clock.Utc = r.Clock.Utc.AddDays(31);
+        Ok(await orders.Place(original with { RequestId = Guid.NewGuid(), Date = (await r.PublicAsync()).Date }, Ct));
+        var archive = await r.Db.AppSettings.AsNoTracking().Where(x => x.Key.StartsWith("pickup:archive:"))
+            .Select(x => x.Value).SingleAsync();
+        Check(!archive.Contains("email") && !archive.Contains("example.test") &&
+            !JsonSerializer.Serialize(await r.Db.AuditLogs.AsNoTracking().ToListAsync(), Json).Contains("pickup@example.test"),
+            "archive and audit exclude the guest email");
+        Error(await orders.StaffOrder(id, Ct), 404, "ORDER_NOT_FOUND");
+        var unreadable = Guid.NewGuid();
+        r.Db.AppSettings.Add(new AppSetting { Key = $"pickup:order:v1:pending:{unreadable:N}", Value = "invalid JSON" });
+        await r.Db.SaveChangesAsync();
+        Check(Ok(await orders.Queue(true, Ct)).GetProperty("pendingIds").EnumerateArray().Last().GetGuid() == unreadable,
+            "pending summary does not parse order documents");
     }
 
     private static async Task TimeZonesAsync(Restaurant other)
