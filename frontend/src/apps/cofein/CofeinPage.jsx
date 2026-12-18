@@ -1,3 +1,5 @@
+import { PickupEntry, PickupLayer } from "../../components/pickup/Pickup";
+import { usePickup } from "../../components/pickup/usePickup";
 import RestaurantOffer from "../../components/home/RestaurantOffer";
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import useCofeinMotion from './useCofeinMotion';
@@ -79,7 +81,7 @@ class DialogContentBoundary extends Component {
   }
 }
 
-function CofeinDialog({ modal, onClose, onPhotoChange, returnFocus, bookingBusy, onBookingBusyChange }) {
+function CofeinDialog({ pickup, modal, onClose, onPhotoChange, returnFocus, bookingBusy, onBookingBusyChange }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   useEffect(() => {
@@ -111,13 +113,16 @@ function CofeinDialog({ modal, onClose, onPhotoChange, returnFocus, bookingBusy,
         <div className="modal-image"><Photo key={photo.id} id={photo.id} alt={photo.alt} eager /></div>
         <div className="modal-caption"><div aria-live="polite"><p className="eyebrow"><CofeinBrand compact /> · {String(modal.index + 1).padStart(2, '0')} / 05</p><h2 id="dialog-title">{photo.label}</h2></div><div className="gallery-controls"><button type="button" className="gallery-navigation" aria-label="Предишна снимка" onClick={() => onPhotoChange(-1)}>Предишна</button><button type="button" className="gallery-navigation" aria-label="Следваща снимка" onClick={() => onPhotoChange(1)}>Следваща</button></div></div>
       </> : <DialogContentBoundary key={modal.type}><Suspense fallback={<DialogLoading type={modal.type} />}>
-        {modal.type === 'menu' ? <CofeinMenu initialDepartment={modal.department} /> : <CofeinBooking onClose={onClose} onBusyChange={onBookingBusyChange} />}
+        {modal.type === 'menu' ? <CofeinMenu pickup={pickup} initialDepartment={modal.department} /> : <CofeinBooking onClose={onClose} onBusyChange={onBookingBusyChange} />}
       </Suspense></DialogContentBoundary>}
     </dialog>
   );
 }
 
 export default function CofeinPage() {
+  const pickup = usePickup({
+    api: import.meta.env.VITE_COFEIN_API_BASE_URL, tenant: "cofein", language: "bg", phone: cofeinContact.telephone,
+  });
   const rootRef = useRef(null);
   useCofeinInitialAnchor(rootRef);
   const menuRef = useRef(null);
@@ -260,6 +265,7 @@ export default function CofeinPage() {
 
       <main id="main" tabIndex={-1} inert={mobileOpen}>
         <RestaurantOffer tenantId="cofein" apiBase={import.meta.env.VITE_COFEIN_API_BASE_URL} language="bg" onOpenReservation={bookingsEnabled ? (event) => openModal({ type: 'booking' }, event) : undefined} />
+        <PickupEntry pickup={pickup} placement="home" />
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-inner section-wrap">
             <div className="hero-story">
@@ -339,7 +345,8 @@ export default function CofeinPage() {
       </main>
 
       <footer className="site-footer" inert={mobileOpen}><div className="section-wrap"><div className="footer-top"><a className="brand-link" href="#top" aria-label="Cofein — начало" onClick={navigate}><Wordmark /></a><p>Кафе. Кухня. Компания.<br />Всеки ден в Пловдив.</p><a className="back-top" href="#top" onClick={navigate}>Нагоре</a></div><div className="footer-bottom"><span>ПЛОВДИВ · ОРФЕЙ 24</span><button type="button" onClick={event => openModal({ type: 'menu' }, event)}>Разгледай менюто</button><span>RESERVATIONS BY <strong>SeatMap</strong></span></div></div></footer>
-      {modal && <CofeinDialog modal={modal} onClose={closeModal} onPhotoChange={changePhoto} returnFocus={modal.returnFocus} bookingBusy={bookingBusy} onBookingBusyChange={onBookingBusyChange} />}
+      <PickupLayer pickup={pickup} />
+      {modal && <CofeinDialog pickup={pickup} modal={modal} onClose={closeModal} onPhotoChange={changePhoto} returnFocus={modal.returnFocus} bookingBusy={bookingBusy} onBookingBusyChange={onBookingBusyChange} />}
     </div>
   );
 }

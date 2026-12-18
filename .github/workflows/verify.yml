@@ -41,10 +41,12 @@ jobs:
             python3 scripts/check-web-release.py "$target" --production
             if [[ "$target" != admin ]]; then
               node frontend/tests/public-sites.browser.mjs "$target" .vercel/output/static
+              node frontend/tests/pickup.browser.mjs "$target" .vercel/output/static
               node frontend/tests/sommelier.browser.mjs "$target" .vercel/output/static
             else
               node frontend/tests/shift-map.browser.mjs .vercel/output/static
               node frontend/tests/map-density.browser.mjs .vercel/output/static
+              node frontend/tests/pickup-admin.browser.mjs .vercel/output/static
               node frontend/tests/sommelier-admin.browser.mjs .vercel/output/static
             fi
             if [[ "$target" == casa ]]; then

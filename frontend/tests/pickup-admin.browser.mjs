@@ -1,0 +1,283 @@
+// Packaged staff app, synthetic orders only. Nothing is sent to a live API.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+
+const root = path.resolve(process.argv[2] || 'dist-admin');
+const origin = 'http://127.0.0.1:39147';
+const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE});
+const today = '2026-12-18';
+
+function fixture(number, time, status, guestName, mixed = false) {
+  return {
+    id: '00000000-0000-4000-8000-00000000'+number, number:'P'+number, date:today, time, status,
+    guestName, phone:'+359000000000', note:mixed ? 'Без лук, моля.' : '',
+    hasLunch:mixed, needsPricing:mixed, discountPercent:10, subtotalMinor:925, discountMinor:93, totalMinor:832,
+    items:[{key:'menu:14', name:'Маргарита', quantity:1, priceMinor:925},
+      ...(mixed ? [
+        {key:'lunch:0', name:'Пилешка супа', quantity:2, priceMinor:null},
+        {key:'lunch:1', name:'Домашна торта', quantity:1, priceMinor:null},
+      ] : [])],
+  };
+}
+
+async function check(role, width, tenant='casa-di-fratelli') {
+  const page = await browser.newPage({viewport:{width, height:width < 600 ? 844 : 1180},
+    hasTouch:true, isMobile:true, locale:'bg-BG', timezoneId:'Europe/Sofia', serviceWorkers:'block', reducedMotion:'reduce'});
+  page.setDefaultTimeout(18000);
+  await page.clock.setFixedTime(new Date('2026-12-18T10:05:00Z'));
+  const api = '/api/pickup/';
+  const errors = [], writes = [], reads = [];
+  const orders = [
+    fixture('1042','12:00','pending','Анна Петрова',true),
+    fixture('1043','12:15','pending','Иван Марков'),
+    fixture('1044','12:30','accepted','Елена Стоянова'),
+  ];
+  let settings = {today, now:'12:05', timeZoneId:'Europe/Sofia', lunchEnabled:false, lunchStart:'11:30',
+    lunchEnd:'15:00', pickupEnabled:false, pickupStart:'11:00', pickupEnd:'21:30', leadMinutes:30,
+    discountPercent:5, revision:'s1'};
+  const menus = {};
+  let conflict = false;
+  let concurrentChange = false;
+  const reply = (route, json, status=200) => route.fulfill({json, status, headers:{
+    'Access-Control-Allow-Origin':origin, 'Access-Control-Allow-Headers':'*', 'Access-Control-Allow-Methods':'GET, PUT, PATCH, OPTIONS',
+  }});
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url()), p = url.pathname, method = req.method();
+    if (method === 'OPTIONS') return reply(route,{});
+    if (p.startsWith(api)) {
+      if (req.headers()['x-tenant-id'] !== tenant || req.headers()['x-admin-token'] !== 'mock-session') errors.push('Wrong credentials');
+      const resource = p.slice(api.length);
+      if (method === 'GET') {
+        reads.push(resource+url.search);
+        if (resource === 'orders') return reply(route, url.searchParams.has('summary') ? {pending:2} : orders);
+        if (resource === 'settings') return reply(route,settings);
+        const date = resource.split('/')[1];
+        if (resource.startsWith('lunch/')) return reply(route,menus[date] || {date,photo:'',published:false,revision:''});
+      } else {
+        const payload = req.postDataJSON();
+        writes.push({resource,payload});
+        if (conflict) {
+          conflict = false;
+          return reply(route,{code:'VERSION_CONFLICT'},409);
+        }
+        if (method === 'PATCH' && resource.startsWith('orders/')) {
+          const order = orders.find(item => resource === 'orders/'+item.id);
+          if (concurrentChange) {
+            concurrentChange = false;
+            order.status = 'ready';
+          }
+          if (!order || order.status !== payload.expectedStatus) return reply(route,{code:'ORDER_CHANGED'},409);
+          if (payload.lunchPrices) {
+            for (const price of payload.lunchPrices) order.items.find(item => item.key === price.key).priceMinor = price.priceMinor;
+            Object.assign(order, {needsPricing:false, subtotalMinor:2620, discountMinor:262, totalMinor:2358});
+          }
+          order.status = payload.status;
+          return reply(route,order);
+        }
+        if (method === 'PUT' && resource === 'settings') {
+          settings = {...settings,...payload,revision:'s2'};
+          return reply(route,settings);
+        }
+        if (method === 'PUT' && resource === 'lunch/'+payload.date) {
+          menus[payload.date] = {...payload,revision:'m'+writes.length};
+          return reply(route,menus[payload.date]);
+        }
+      }
+    }
+    if (method !== 'GET' || p.startsWith(api)) {
+      errors.push(method+' '+p);
+      return route.abort();
+    }
+    if (p.startsWith('/api/')) return reply(route,{
+      '/api/branding':{name:'Bistro',timeZoneId:'Europe/Sofia'},
+      '/api/admin/context':{tenantId:tenant}, '/api/admin/me':{user:{role,id:1,name:'Team'}},
+      '/api/product-tier':{tier:'Pro',isPro:true}, '/api/floor-plan':{schemaVersion:1, revision:'plan',zones:[],tables:[],combinations:[]},
+      '/api/reservations':{role,items:[]}, '/api/dining-orders':{role,items:[]},
+      '/api/seasonal-zones':{closedAreas:[]}, '/api/restaurant-closure':{isActive:false},
+    }[p] ?? []);
+    const file = path.resolve(root, p === '/r/'+tenant+'/admin' ? (existsSync(path.join(root,'admin.html')) ? 'admin.html' : 'index.html') : '.'+p);
+    if (url.origin !== origin || !file.startsWith(root+path.sep) || !existsSync(file)) {
+      errors.push('Unknown '+p);
+      return route.abort();
+    }
+    return route.fulfill({path:file});
+  });
+  const app = page.locator('.pk-admin');
+  const field = name => app.locator('[name="'+name+'"]');
+  const action = key => app.locator('[data-pickup-action="'+key+'"]:visible');
+  const tab = key => app.locator('[data-pickup-tab="'+key+'"]');
+  const card = i => app.locator('[data-pickup-order="'+orders[i].id+'"]');
+  const status = (i,key) => card(i).locator('[data-pickup-status="'+key+'"]');
+  const capture = async view => {
+    assert.ok(await app.evaluate(el => el.scrollWidth <= el.clientWidth + 1), view+' overflows');
+    assert.equal(await page.getByText('Invalid floor plan response.').count(),0);
+    if (!process.env.SEATMAP_SCREENSHOTS) return;
+    await page.evaluate(() => window.scrollTo({top:0,behavior:'instant'}));
+    await page.screenshot({path:path.join(process.env.SEATMAP_SCREENSHOTS,'pickup-'+role+'-'+width+'-'+view+'.png'),animations:'disabled',fullPage:true, timeout:45000});
+  };
+  try {
+    await page.addInitScript(id => sessionStorage.setItem('seatmap:'+id+':admin-token','mock-session'),tenant);
+    await page.goto(origin+'/r/'+tenant+'/admin'+(role==='Waiter' ? '?tab=pickup' : ''));
+    if (role === 'Kitchen') {
+      await page.locator('[data-admin-link=orders]').waitFor();
+      assert.equal(await page.locator('[data-admin-link=pickup]').count(),0);
+      assert.deepEqual(reads,[]);
+      return;
+    }
+    if (role !== 'Waiter') {
+      await page.locator('[data-pickup-pending]').waitFor();
+      assert.equal(reads[0],'orders?summary=true');
+      await page.locator('[data-admin-link=pickup]').click();
+    }
+    await card(0).waitFor();
+    assert.equal(await card(0).locator('[data-pickup-overdue]').count(),1);
+    if (role === 'Administrator' || role === 'Developer') {
+      const russian = role === 'Administrator';
+      await page.locator('.admin-header-controls').getByRole('button',{name:russian ? /RU$/ : /EN$/}).click();
+      if (russian) await page.locator('.admin-header-controls button').last().click();
+      await capture('queue');
+      await tab('settings').click();
+      assert.equal(await tab('settings').innerText(),russian ? 'Настройки' : 'Settings');
+      await field('pickupEnabled').check();
+      await capture('settings');
+      conflict=true;
+      await action('save-settings').click();
+      await action('reload').waitFor();
+      assert.equal(await action('save-settings').isDisabled(),true);
+      assert.equal(await field('pickupEnabled').isChecked(),true);
+      await tab('lunch').click();
+      await field('lunchPhoto').waitFor();
+      await capture('lunch');
+      await tab('settings').click();
+      assert.equal(await field('pickupEnabled').isChecked(),true);
+      return;
+    }
+    await capture('queue');
+    if (role === 'Waiter') {
+      assert.equal(await app.locator('[data-pickup-tab]').count(),0);
+      assert.ok(reads.every(r => r === 'orders'));
+    }
+    const price = i => card(0).locator('[data-lunch-price="lunch:'+i+'"]');
+    const confirm = card(0).locator('[name=confirmedByPhone]');
+    assert.equal(await status(0,'accepted').isDisabled(),true);
+    assert.equal(await card(0).locator('[data-partial=true]').innerText(),'8,32 €');
+    await price(0).fill('1000,01');
+    await price(1).fill('3.95');
+    assert.equal(await confirm.isDisabled(),true);
+    await price(0).fill('6,50');
+    await confirm.check();
+    await price(0).fill('6.51');
+    assert.equal(await confirm.isChecked(),false);
+    await price(0).fill('6.50');
+    await confirm.check();
+    assert.equal(await card(0).locator('[data-partial=false]').innerText(),'23,58 €');
+    await capture('quote');
+    await status(0,'accepted').click();
+    await status(0,'ready').waitFor();
+    assert.deepEqual(writes.at(-1),{resource:'orders/'+orders[0].id,payload:{
+      expectedStatus:'pending',status:'accepted',confirmedByPhone:true,
+      lunchPrices:[{key:'lunch:0',priceMinor:650},{key:'lunch:1',priceMinor:395}],
+    }});
+    await status(0,'ready').click();
+    await status(0,'completed').click();
+    await card(0).waitFor({state:'hidden'});
+    await status(1,'declined').click();
+    await action('confirm').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(writes.length,3);
+    await status(1,'declined').click();
+    await action('confirm').click();
+    await card(1).waitFor({state:'hidden'});
+    assert.deepEqual(writes.at(-1).payload,{status:'declined',expectedStatus:'pending'});
+    await app.locator('[data-pickup-filter=closed]').click();
+    await card(0).waitFor();
+    await card(1).waitFor();
+    if (role === 'Waiter') return;
+
+    // Another device advanced this order. A conflict refresh must not replay our action.
+    await app.locator('[data-pickup-filter=active]').click();
+    await status(2,'ready').waitFor();
+    concurrentChange = true;
+    await status(2,'ready').click();
+    await status(2,'completed').waitFor();
+    assert.equal(writes.length,5);
+    assert.equal(writes.at(-1).payload.expectedStatus,'accepted');
+    assert.match(await app.locator('.pk-notice:visible').innerText(),/променена/);
+
+    await tab('settings').click();
+    await field('lunchEnabled').check();
+    await field('lunchEnd').fill('10:00');
+    assert.equal(await action('save-settings').isDisabled(),true);
+    await field('lunchEnd').fill('14:30');
+    await capture('settings');
+    await action('save-settings').click();
+    await app.locator('.pk-settings [role=status]').waitFor();
+    assert.equal(writes.at(-1).payload.revision,'s1');
+    assert.equal(settings.lunchEnabled,true);
+    assert.equal(settings.pickupEnabled,false);
+    await field('pickupEnabled').check();
+    await action('save-settings').click();
+    await app.locator('.pk-settings [role=status]').waitFor();
+    assert.equal(writes.at(-1).payload.revision,'s2');
+    await tab('lunch').click();
+    await field('lunchPhoto').waitFor();
+    assert.equal(await field('lunchDate').inputValue(),today);
+    const png = await page.evaluate(() => {
+      const canvas=document.createElement('canvas');
+      canvas.width=960; canvas.height=1100;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#fffbec'; ctx.fillRect(0,0,960,1100);
+      ctx.fillStyle='#26382d'; ctx.textAlign='center'; ctx.font='bold 64px Georgia';
+      ctx.fillText('Обедно меню',480,195);
+      ctx.font='40px Georgia';
+      ['Пилешка супа    6,50 €','Печени зеленчуци    8,25 €','Домашна торта    3,95 €'].forEach((line,i)=>ctx.fillText(line,480,400+i*160));
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await field('lunchPhoto').setInputFiles({name:'lunch.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+    await action('preview').click();
+    await app.locator('dialog[open] img').waitFor();
+    await page.keyboard.press('Escape');
+    await action('publish').click();
+    await action('publish').waitFor({state:'hidden'});
+    await action('hide').waitFor();
+    const first = menus[today];
+    assert.match(first.photo,/^data:image\/jpeg;base64,/);
+    assert.ok(Buffer.from(first.photo.split(',')[1],'base64').length <= 1048576);
+    assert.equal(first.published,true);
+    await capture('lunch');
+    await action('hide').click();
+    await action('publish').waitFor();
+    assert.equal(menus[today].published,false);
+    assert.equal(writes.at(-1).payload.revision,first.revision);
+    await field('lunchDate').fill('2026-12-19');
+    await action('copy').click();
+    await action('preview').waitFor();
+    conflict=true;
+    await action('publish').click();
+    await action('reload').waitFor();
+    assert.equal(await action('publish').isDisabled(),true);
+    assert.ok(await action('preview').isVisible());
+    assert.equal(writes.at(-1).payload.date,'2026-12-19');
+    assert.equal(writes.at(-1).payload.revision,'');
+    assert.equal(writes.at(-1).payload.photo,first.photo);
+    page.once('dialog', dialog => dialog.accept());
+    await field('lunchDate').fill(today);
+    await action('remove-photo').click();
+    await action('confirm').click();
+    await action('preview').waitFor({state:'hidden'});
+    assert.equal(menus[today].published,false);
+    assert.equal(menus[today].photo,'');
+  } finally {
+    await page.close();
+    assert.deepEqual(errors,[]);
+  }
+}
+try {
+  for (const [role, width, tenant] of [['Owner',820],['Waiter',390,'cofein'],['Kitchen',820],['Administrator',390,'cofein'],['Developer',1180]]) {
+    await check(role,width,tenant);
+    console.log('PASS pickup admin',role,width);
+  }
+} finally { await browser.close(); }

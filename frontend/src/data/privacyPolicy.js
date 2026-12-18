@@ -19,6 +19,7 @@ const privacyPolicy = {
           "Имейл адрес",
           "Телефонен номер",
           "Данни за резервация (дата, час, брой гости)",
+          "Данни за поръчка за вземане (ястия, количества, сума, час, бележка и статус)",
           "Допълнителни данни (напр. дата на раждане)",
           "Технически данни (IP адрес, браузър, устройство)",
         ],
@@ -27,6 +28,7 @@ const privacyPolicy = {
         title: "3. Цели на обработката",
         list: [
           "Обработка и управление на резервации",
+          "Приемане, потвърждаване по телефон и изпълнение на поръчки за вземане",
           "Комуникация с клиента",
           "Изпращане на потвърждения и напомняния",
           "Обслужване на клиенти",
@@ -79,6 +81,7 @@ const privacyPolicy = {
         title: "9. Бисквитки",
         paragraphs: [
           "Сайтът може да използва бисквитки за подобряване на потребителското изживяване.",
+          "При поръчка за вземане запазваме в текущия раздел на браузъра идентификатор и ключ за проверка на статуса. В този запис няма име, телефон или бележки.",
           "След Вашето съгласие можем да запомним на това устройство данните, които въвеждате във формата за резервация (име, телефон, имейл, ден и месец на рожден ден и маркетингово съгласие), за да бъдат попълнени автоматично при следваща резервация.",
           "Можете да откажете бисквитките от банера или да ги изтриете от настройките на браузъра си.",
         ],
@@ -123,6 +126,7 @@ const privacyPolicy = {
           "Email address",
           "Phone number",
           "Reservation details (date, time, number of guests)",
+          "Pickup order details (items, quantities, amount, collection time, note and status)",
           "Optional data (such as date of birth)",
           "Technical data (IP address, browser type, device information)",
         ],
@@ -131,6 +135,7 @@ const privacyPolicy = {
         title: "3. Purposes of Processing",
         list: [
           "Processing and managing reservations",
+          "Taking, confirming by phone and preparing pickup orders",
           "Communication regarding bookings",
           "Sending confirmations and reminders",
           "Customer support",
@@ -183,6 +188,7 @@ const privacyPolicy = {
         title: "9. Cookies",
         paragraphs: [
           "Our website may use cookies to enhance user experience.",
+          "When you place a pickup order, the current browser tab stores an identifier and a key to check its status. This record contains no name, phone number or notes.",
           "After your consent, we may remember on this device the details you enter in the reservation form (name, phone, email, birthday day and month, and marketing consent), so they can be filled automatically for a future booking.",
           "You can decline cookies from the banner or delete them through your browser settings.",
         ],

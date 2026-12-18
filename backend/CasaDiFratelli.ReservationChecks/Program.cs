@@ -18,6 +18,7 @@ await AdminListChecks.RunAsync();
 await FloorPlanChecks.RunAsync();
 await GuestCancellationChecks.RunAsync();
 await PreorderChecks.RunAsync();
+await PickupChecks.RunAsync();
 await CasaStaffParityChecks.RunAsync();
 await TenantNotificationChecks.RunAsync();
 await AdminSessionIsolationChecks.RunAsync();

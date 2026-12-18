@@ -49,6 +49,21 @@ public class PushNotificationService
         await SendToAdminRolesAsync(payload);
     }
 
+    public async Task NotifyNewPickupAsync(string number, string time)
+    {
+        if (!_branding.NotificationsEnabled) return;
+        var branding = await _branding.GetAsync();
+        var payload = JsonSerializer.Serialize(new
+        {
+            title = $"Нова поръчка за вземане · {branding.Name}",
+            body = $"{number} · {time} ч. · Очаква потвърждение",
+            tenantId = _branding.TenantId,
+            tag = $"pickup-{number}",
+            tab = "pickup"
+        });
+        await SendToAdminRolesAsync(payload);
+    }
+
     private async Task SendToAdminRolesAsync(string payload)
     {
         if (!_branding.NotificationsEnabled) return;

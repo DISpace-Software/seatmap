@@ -1,0 +1,227 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using SeatMap.Api.Data;
+using SeatMap.Api.Models;
+using SeatMap.Api.Services;
+using static SeatMap.Api.Application.Pickup.PickupProblem;
+
+namespace SeatMap.Api.Application.Pickup;
+
+public sealed class PickupOrderService(AppDbContext db, PickupCatalogService catalog, TimeProvider time,
+    AuditService audit, PushNotificationService? notifications = null, ILogger<PickupOrderService>? logger = null)
+{
+    // One versioned document per order in the tenant's existing key/value store.
+    // Moving the key and writing the receipt is atomic. Point reads use the unique
+    // Key index, and pending counts don't fetch the documents (or lunch photos).
+    private const string Pending = "pickup:order:v1:pending:";
+    private const string Active = "pickup:order:v1:active:";
+    private const string Closed = "pickup:order:v1:closed:";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static string Key(Guid id, string status) => (status switch
+    {
+        "pending" => Pending, "accepted" or "ready" => Active, "completed" or "declined" => Closed,
+        _ => throw new InvalidOperationException("Unknown order status")
+    }) + id.ToString("N");
+
+    private IQueryable<AppSetting> Match(Guid id)
+    {
+        var suffix = id.ToString("N");
+        return db.AppSettings.Where(x => x.Key == Pending + suffix || x.Key == Active + suffix || x.Key == Closed + suffix);
+    }
+
+    private static StoredPickup Parse(string value) =>
+        JsonSerializer.Deserialize<StoredPickup>(value, Json) ?? throw new InvalidDataException("Invalid pickup document");
+
+    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static Guid ReceiptId(string token) =>
+        new(SHA256.HashData(Encoding.ASCII.GetBytes("pickup:" + token)).AsSpan(0, 16));
+
+    private static PickupRequest Validate(PickupRequest input)
+    {
+        var name = input.GuestName?.Trim();
+        var phone = input.Phone?.Trim();
+        var note = input.Note?.Trim() ?? "";
+        var lunch = input.LunchItems ?? [];
+        if (input.RequestId == Guid.Empty || !LunchMenu.ValidDate(input.Date) || input.Time?.Length != 5 ||
+            name is not { Length: >= 2 and <= 80 } || name.Any(char.IsControl) ||
+            phone is not { Length: >= 7 and <= 32 } || phone.Count(char.IsAsciiDigit) is < 7 or > 15 ||
+            phone.Any(c => !char.IsAsciiDigit(c) && !" +-.()".Contains(c)) || phone.LastIndexOf('+') > 0 ||
+            note.Length > 400 || input.DiscountPercent is not (>= 0 and <= 50) || input.TotalMinor is not >= 0 ||
+            input.Items == null || input.Items.Length + lunch.Length is < 1 or > 40 || lunch.Length > 12 ||
+            input.Items.Any(x => x == null || x.Key is not { Length: > 0 and <= 20 } || x.Quantity is < 1 or > 20) ||
+            lunch.Any(x => x == null || x.Name?.Trim() is not { Length: >= 2 and <= 100 } ||
+                           x.Name.Any(char.IsControl) || x.Quantity is < 1 or > 20) ||
+            lunch.Select(x => x.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != lunch.Length ||
+            input.Items.Select(x => x.Key).Distinct().Count() != input.Items.Length)
+            throw Invalid();
+
+        return input with
+        {
+            GuestName = name, Phone = phone, Note = note,
+            LunchItems = lunch.Select(x => x with { Name = x.Name.Trim() }).ToArray(),
+            LunchRevision = lunch.Length == 0 ? null : input.LunchRevision
+        };
+    }
+
+    private static OrderLine[] Quote(PickupRequest request, PickupCatalog current)
+    {
+        if (!current.PickupEnabled) throw Conflict("PICKUP_DISABLED");
+        if (current.Date != request.Date || !current.Slots.Contains(request.Time)) throw Conflict("SLOT_UNAVAILABLE");
+        if (current.DiscountPercent != request.DiscountPercent) throw Conflict("PRICE_CHANGED");
+
+        var dishes = current.Menu.ToDictionary(x => $"menu:{x.Id}");
+        var lines = new List<OrderLine>();
+        foreach (var item in request.Items)
+        {
+            if (!dishes.TryGetValue(item.Key, out var dish)) throw Conflict("ITEM_UNAVAILABLE");
+            if (item.PriceMinor != dish.PriceMinor) throw Conflict("PRICE_CHANGED");
+            lines.Add(new(item.Key, dish.Name, dish.PriceMinor, item.Quantity));
+        }
+        if (request.LunchItems is { Length: > 0 } lunch)
+        {
+            if (current.Lunch == null || current.Lunch.Revision != request.LunchRevision)
+                throw Conflict("ITEM_UNAVAILABLE");
+            if (string.CompareOrdinal(request.Time, current.LunchStart) < 0 ||
+                string.CompareOrdinal(request.Time, current.LunchEnd) >= 0) throw Conflict("SLOT_UNAVAILABLE");
+            lines.AddRange(lunch.Select((x, i) => new OrderLine($"lunch:{i}", x.Name, null, x.Quantity)));
+        }
+        return lines.ToArray();
+    }
+
+    internal async Task<PickupReceipt> PlaceAsync(PickupRequest input, CancellationToken ct)
+    {
+        var request = Validate(input);
+        // A random guest secret is an idempotency key and a receipt credential.
+        // Never put it in a URL, a staff DTO or the stored order.
+        var token = request.RequestId.ToString("N");
+        var id = ReceiptId(token);
+        var fingerprint = Hash(JsonSerializer.Serialize(request, Json));
+        PickupReceipt receipt;
+        await using (var transaction = await PickupWrite.BeginAsync(db, ct))
+        {
+            var previous = await Match(id).AsNoTracking().Select(x => x.Value).SingleOrDefaultAsync(ct);
+            if (previous != null)
+            {
+                var saved = Parse(previous);
+                if (saved.RequestHash != fingerprint || saved.TokenHash != Hash(token)) throw Conflict("REQUEST_CONFLICT");
+                return saved.Receipt;
+            }
+
+            var current = await catalog.GetAsync("bg", true, ct);
+            var lines = Quote(request, current);
+            var now = time.GetUtcNow().UtcDateTime;
+            receipt = new(id, "", now, request.Date, request.Time, "pending", lines, current.DiscountPercent);
+            if (request.TotalMinor != receipt.TotalMinor) throw Conflict("PRICE_CHANGED");
+
+            await ArchiveClosedAsync(now, ct);
+            var row = new AppSetting { Key = Key(id, "pending"), UpdatedAtUtc = now };
+            db.AppSettings.Add(row);
+            await db.SaveChangesAsync(ct);
+            receipt = receipt with { Number = $"P{row.Id:D4}" };
+            row.Value = JsonSerializer.Serialize(new StoredPickup(receipt, request.GuestName,
+                request.Phone, request.Note!, Hash(token), fingerprint), Json);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        // An unavailable notification service must never turn a committed order into a failed checkout.
+        if (notifications != null)
+        {
+            try { await notifications.NotifyNewPickupAsync(receipt.Number, receipt.Time); }
+            catch (Exception ex) { logger?.LogWarning("Pickup notification unavailable ({Type})", ex.GetType().Name); }
+        }
+        return receipt;
+    }
+
+    // Clear private fields from old, closed pickup documents on subsequent
+    // checkouts. Never touch unresolved orders, even if they are overdue. Keep
+    // quantities, unit prices and totals, not free-text lunch names or credentials.
+    private async Task ArchiveClosedAsync(DateTime now, CancellationToken ct)
+    {
+        var cutoff = now.AddDays(-30);
+        var expired = await db.AppSettings.Where(x => x.Key.StartsWith(Closed) && x.UpdatedAtUtc < cutoff)
+            .OrderBy(x => x.UpdatedAtUtc).Take(20).ToListAsync(ct);
+        foreach (var row in expired)
+        {
+            var receipt = Parse(row.Value).Receipt;
+            row.Key = $"pickup:archive:v1:{row.Id}";
+            row.Value = JsonSerializer.Serialize(new
+            {
+                receipt.Number, receipt.CreatedAtUtc, receipt.Date, receipt.Time, receipt.Status,
+                receipt.DiscountPercent, receipt.DiscountMinor, receipt.SubtotalMinor, receipt.TotalMinor, receipt.NeedsPricing,
+                items = receipt.Items.Select(x => new { x.Key, x.PriceMinor, x.Quantity })
+            }, Json);
+        }
+    }
+
+    internal async Task<PickupReceipt> StatusAsync(Guid? id, string? token, CancellationToken ct)
+    {
+        if (!Guid.TryParse(token, out var secret) || secret == Guid.Empty) throw Missing();
+        var expectedId = ReceiptId(secret.ToString("N"));
+        if (id.HasValue && id != expectedId) throw Missing();
+        var value = await Match(expectedId).AsNoTracking().Select(x => x.Value).SingleOrDefaultAsync(ct);
+        if (value == null) throw Missing();
+        var order = Parse(value);
+        if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(order.TokenHash),
+            SHA256.HashData(Encoding.ASCII.GetBytes(secret.ToString("N"))))) throw Missing();
+        return order.Receipt;
+    }
+
+    internal async Task<object> QueueAsync(bool summary, CancellationToken ct)
+    {
+        var rows = db.AppSettings.AsNoTracking();
+        if (summary) return new { pending = await rows.CountAsync(x => x.Key.StartsWith(Pending), ct) };
+        var today = (await catalog.GetSettingsAsync(ct)).Today;
+        var since = time.GetUtcNow().UtcDateTime.AddDays(-2);
+        var values = await rows.Where(x => x.Key.StartsWith(Pending) || x.Key.StartsWith(Active) ||
+                (x.Key.StartsWith(Closed) && x.UpdatedAtUtc >= since))
+            .Select(x => x.Value).ToListAsync(ct);
+        return values.Select(Parse).Where(x => x.Receipt.Date == today || x.Receipt.Status is not ("completed" or "declined"))
+            .OrderBy(x => x.Receipt.Date).ThenBy(x => x.Receipt.Time).ThenBy(x => x.Receipt.CreatedAtUtc)
+            .Select(x => x.ForStaff()).ToList();
+    }
+
+    private static PickupReceipt Transition(PickupReceipt receipt, PickupUpdate update)
+    {
+        if (receipt.Status != update.ExpectedStatus || (receipt.Status, update.Status) is not
+            (("pending", "accepted" or "declined") or ("accepted", "ready" or "declined") or ("ready", "completed" or "declined")))
+            throw Conflict("ORDER_CHANGED");
+
+        var result = receipt with { Status = update.Status };
+        if (update.Status != "accepted" || !receipt.NeedsPricing) return result;
+        var prices = update.LunchPrices;
+        if (!update.ConfirmedByPhone || prices == null || prices.Length != receipt.Items.Count(x => x.PriceMinor == null) ||
+            prices.Any(x => x == null || string.IsNullOrEmpty(x.Key) || x.PriceMinor is < 1 or > 100000) ||
+            prices.Select(x => x.Key).Distinct().Count() != prices.Length)
+            throw Invalid("INVALID_PRICES");
+
+        var lookup = prices.ToDictionary(x => x.Key, x => x.PriceMinor);
+        return result with
+        {
+            Items = receipt.Items.Select(x => x.PriceMinor.HasValue ? x :
+                lookup.TryGetValue(x.Key, out var price) ? x with { PriceMinor = price } : throw Invalid("INVALID_PRICES")).ToArray()
+        };
+    }
+
+    internal async Task<object> UpdateAsync(Guid id, PickupUpdate request, HttpContext http, CancellationToken ct)
+    {
+        await using var transaction = await PickupWrite.BeginAsync(db, ct);
+        var row = await Match(id).SingleOrDefaultAsync(ct) ?? throw Missing();
+        var order = Parse(row.Value);
+        var receipt = Transition(order.Receipt, request);
+        var saved = order with { Receipt = receipt };
+        row.Key = Key(id, receipt.Status);
+        row.Value = JsonSerializer.Serialize(saved, Json);
+        row.UpdatedAtUtc = time.GetUtcNow().UtcDateTime;
+        await audit.RecordAsync(http, "pickup-status", "PickupOrder", id.ToString(),
+            new { order.Receipt.Status, order.Receipt.TotalMinor },
+            new { receipt.Status, receipt.TotalMinor, receipt.DiscountMinor,
+                confirmedByPhone = order.Receipt.NeedsPricing && receipt.Status == "accepted" });
+        await transaction.CommitAsync(ct);
+        return saved.ForStaff();
+    }
+}

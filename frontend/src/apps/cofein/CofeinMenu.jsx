@@ -1,3 +1,4 @@
+import { PickupEntry } from "../../components/pickup/Pickup";
 import Sommelier from "../../components/sommelier/Sommelier";
 import { useSommelier } from "../../components/sommelier/useSommelier";
 import { useMemo, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ const normalize = value => value.toLocaleLowerCase('bg').normalize('NFKC').trim(
 const allergenLabels = new Map(allergens.map(allergen => [allergen.id, allergen.label]));
 const describeAllergens = ids => ids.map(id => allergenLabels.has(id) ? `${id} – ${allergenLabels.get(id)}` : String(id)).join('; ');
 
-export default function CofeinMenu({ initialDepartment = 'food' }) {
+export default function CofeinMenu({ pickup, initialDepartment = 'food' }) {
   const sommelier = useSommelier(import.meta.env.VITE_COFEIN_API_BASE_URL, "cofein", "bg");
   const startingDepartment = initialDepartment === 'drinks' ? 'drinks' : 'food';
   const [department, setDepartment] = useState(startingDepartment);
@@ -53,6 +54,7 @@ export default function CofeinMenu({ initialDepartment = 'food' }) {
       <p className="eyebrow menu-brand-label"><CofeinBrand compact /><span>МЕНЮ</span></p>
       <h2 id="dialog-title">Вкусът на <span>твоя ден.</span></h2>
       <p id="dialog-description">От първото кафе до вечерята с приятели.</p>
+      <PickupEntry pickup={pickup} placement="menu" />
       <Sommelier sommelier={sommelier} />
       <div className="menu-tools">
         <div className="menu-departments" role="group" aria-label="Раздел на менюто">

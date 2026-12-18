@@ -1,3 +1,4 @@
+import { PickupEntry } from "../../../components/pickup/Pickup";
 import Sommelier from "../../../components/sommelier/Sommelier";
 import { useSommelier } from "../../../components/sommelier/useSommelier";
 import { useTenantBranding } from "../../../context/TenantBrandingContext";
@@ -179,6 +180,7 @@ function buildDisplayDepartments(data, language) {
 }
 
 export default function MenuPage({
+  pickup,
   t,
   language,
   setLanguage,
@@ -511,6 +513,7 @@ export default function MenuPage({
             onToggleTheme={onToggleTheme}
           />
 
+          <PickupEntry pickup={pickup} placement="menu" />
           <MenuHero
             data={data}
             onOpenReservation={onOpenReservation}
