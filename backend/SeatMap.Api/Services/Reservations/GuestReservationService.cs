@@ -17,6 +17,8 @@ public sealed record GuestReservationStatus(int Id, string Status, DateOnly Rese
 // Contact details or an integer reservation ID never prove ownership.
 public sealed class GuestReservationService(AppDbContext db, TenantBrandingService branding, TimeProvider time)
 {
+    public const string UnverifiedCancellationReason = "Cancelled before email confirmation";
+
     public static string CreateToken() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
     public static string HashToken(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
@@ -80,7 +82,11 @@ public sealed class GuestReservationService(AppDbContext db, TenantBrandingServi
         reservation.DeletedAtUtc = now;
         reservation.DeletedByAdminUserId = null;
         reservation.DeletedByAdminName = null;
-        reservation.DeleteReason = "Cancelled by guest";
+        // Preserve the unverified state across cancellation. Contact alone cannot
+        // link an unconfirmed request to another guest's private history.
+        reservation.DeleteReason = before == "AwaitingEmailConfirmation" ||
+            (before == "Pending" && !reservation.EmailConfirmedAtUtc.HasValue)
+            ? UnverifiedCancellationReason : "Cancelled by guest";
         reservation.EmailConfirmationTokenHash = null;
         reservation.EmailConfirmationExpiresAtUtc = null;
         reservation.OrderAccessToken = null;

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using SeatMap.Api.Services.Customers;
 using SeatMap.Api.Services.FloorPlans;
 using Microsoft.AspNetCore.Mvc.Filters;
 using SeatMap.Api.Data;
@@ -36,6 +38,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
     private readonly ICurrentTenant _currentTenant;
     private readonly TenantBrandingService _branding;
     private readonly ReservationBookingService _booking;
+    private readonly TimeProvider _clock;
     private TenantBrandingSettings _brand = new();
     private string HtmlRestaurantName => WebUtility.HtmlEncode(_brand.Name);
 
@@ -57,7 +60,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         ICurrentTenant currentTenant,
         TenantBrandingService branding,
         ReservationBookingService booking,
-        VisitFeedbackEmailService? visitFeedback = null)
+        VisitFeedbackEmailService? visitFeedback = null,
+        TimeProvider? clock = null)
     {
         _db = db;
         _seasonalZones = new SeasonalZoneService(db, new FloorPlanService(db, currentTenant));
@@ -68,12 +72,13 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         _audit = audit;
         _tiers = tiers;
         _booking = booking;
+        _clock = clock ?? TimeProvider.System;
         _currentTenant = currentTenant;
         _branding = branding;
         _visitFeedback = visitFeedback ?? new VisitFeedbackEmailService(db, emailService, branding);
     }
 
-    private DateTime GetRestaurantNow() => ReservationTimeRules.GetRestaurantNow(_brand, TimeProvider.System);
+    private DateTime GetRestaurantNow() => ReservationTimeRules.GetRestaurantNow(_brand, _clock);
 
     private bool IsPastReservationTime(DateOnly reservedDate, string reservedTime) =>
         ReservationTimeRules.IsPast(reservedDate, reservedTime, GetRestaurantNow());
@@ -95,6 +100,29 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         AdminAuthService.Current(HttpContext)?.Role is not
             (AdminRoleAccess.Administrator or AdminRoleAccess.Owner or AdminRoleAccess.Developer);
 
+    private sealed record ReservationListItem(
+        int Id, string GuestName, string Phone, string? Email, int GuestCount, string Area,
+        DateOnly ReservedDate, string ReservedTime, DateOnly? BirthDate, bool MarketingConsent,
+        bool PrivacyConsent, string? Notes, bool CreatedByAdmin, int? CreatedByAdminUserId,
+        string? CreatedByAdminName, bool IsWalkIn, string? InternalNote, bool IsArrived,
+        bool IsNoShow, bool IsBlacklisted, string Status, DateTime CreatedAtUtc,
+        string BookingOrigin, List<string> TableIds,
+        [property: JsonIgnore] int? CustomerProfileId, [property: JsonIgnore] bool HasCompletedVisit)
+    {
+        [JsonIgnore] public CustomerSignal? Signal { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? IsVip => Signal?.IsVip;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? IsRegularCustomer => Signal?.IsRegularCustomer;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? FrequentNoShow => Signal?.FrequentNoShow;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? RecentNoShows => Signal?.RecentNoShows;
+
+        public Reservation Attendance() => new()
+        {
+            GuestName = GuestName, Phone = Phone, Email = Email, GuestCount = GuestCount, Status = Status,
+            IsWalkIn = IsWalkIn, CreatedByAdmin = CreatedByAdmin, IsArrived = IsArrived, IsNoShow = IsNoShow,
+            ReservedDate = ReservedDate, HasCompletedVisit = HasCompletedVisit, CustomerProfileId = CustomerProfileId
+        };
+    }
+
     [HttpGet]
     [AdminAuthorize]
     public async Task<IActionResult> GetAll()
@@ -108,6 +136,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         var query = _db.Reservations
             .Where(x =>
                 x.Status != ReservationStatusAwaitingEmailConfirmation &&
+                x.DeleteReason != GuestReservationService.UnverifiedCancellationReason &&
                 !(x.Status == ReservationStatusPending && x.EmailConfirmedAtUtc == null));
 
         if (role == AdminRoleAccess.Waiter && admin != null)
@@ -130,39 +159,29 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             .ThenBy(x => x.ReservedTime)
             .ThenBy(x => x.CreatedAtUtc)
             .ThenBy(x => x.Id)
-            .Select(x => new
-            {
-                x.Id,
-                x.GuestName,
-                x.Phone,
-                x.Email,
-                x.GuestCount,
-                x.Area,
-                x.ReservedDate,
-                x.ReservedTime,
-                x.BirthDate,
-                x.MarketingConsent,
-                x.PrivacyConsent,
-                x.Notes,
-                x.CreatedByAdmin,
-                x.CreatedByAdminUserId,
-                x.CreatedByAdminName,
-                x.IsWalkIn,
+            .Select(x => new ReservationListItem(
+                x.Id, x.GuestName, x.Phone, x.Email, x.GuestCount, x.Area, x.ReservedDate, x.ReservedTime,
+                x.BirthDate, x.MarketingConsent, x.PrivacyConsent, x.Notes, x.CreatedByAdmin, x.CreatedByAdminUserId,
+                x.CreatedByAdminName, x.IsWalkIn, x.InternalNote, x.IsArrived, x.IsNoShow, x.IsBlacklisted,
+                x.Status, x.CreatedAtUtc,
                 // Both web and Flutter use this workflow. Neither the URL nor
                 // the contact details identify which client submitted it.
-                BookingOrigin = x.CreatedByAdmin || x.IsWalkIn || x.CreatedByAdminUserId.HasValue ||
+                x.CreatedByAdmin || x.IsWalkIn || x.CreatedByAdminUserId.HasValue ||
                     !string.IsNullOrWhiteSpace(x.CreatedByAdminName)
                     ? "staff" : waitlistReservationIds.Contains(x.Id) ? "waitlist" : "guest",
-                x.InternalNote,
-                x.IsArrived,
-                x.IsNoShow,
-                x.IsBlacklisted,
-                x.IsRegularCustomer,
-                x.Status,
-                x.CreatedAtUtc,
-                TableIds = x.Tables.Select(t => t.TableCode).ToList()
-            })
+                x.Tables.Select(t => t.TableCode).ToList(), x.CustomerProfileId, x.HasCompletedVisit))
             .ToListAsync(HttpContext.RequestAborted);
+
+        if (reservations.Count > 0 && AdminRoleAccess.CanManageAdmins(admin?.Role))
+        {
+            var contacts = await CustomerDirectory.ContactsAsync(_db, HttpContext.RequestAborted);
+            var attendance = reservations.Where(r => r.IsNoShow || r.IsArrived || r.HasCompletedVisit)
+                .Select(r => r.Attendance());
+            var signals = CustomerDirectory.BuildSignals(contacts, attendance, DateOnly.FromDateTime(GetRestaurantNow()));
+            var unknown = new CustomerSignal(false);
+            foreach (var row in reservations)
+                row.Signal = signals.Resolve(row.Phone, row.Email, row.CustomerProfileId) ?? unknown;
+        }
 
         return Ok(poll?.Snapshot(reservations) ?? reservations);
     }
@@ -397,6 +416,21 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
     public async Task<IActionResult> ConfirmByEmail([FromQuery] string token) =>
         (await _booking.ConfirmByEmailAsync(token)).ToActionResult();
 
+    private static bool IsUnconfirmed(Reservation row) =>
+        row.Status == ReservationStatusAwaitingEmailConfirmation ||
+        (row.Status == ReservationStatusPending && !row.EmailConfirmedAtUtc.HasValue);
+
+    private async Task ApproveBookingAsync(Reservation row)
+    {
+        if (IsUnconfirmed(row))
+        {
+            row.EmailConfirmationTokenHash = null;
+            row.EmailConfirmationExpiresAtUtc = null;
+            await CustomerIdentityWriter.LinkConfirmedAsync(_db, row, _clock.GetUtcNow().UtcDateTime, HttpContext.RequestAborted);
+        }
+        row.Status = ReservationStatusApproved;
+    }
+
     [HttpPatch("{id}/approve")]
     [AdminAuthorize]
     public async Task<IActionResult> Approve(int id)
@@ -410,6 +444,10 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             return NotFound();
         if (DenyHallBlockChange(reservation))
             return StatusCode(StatusCodes.Status403Forbidden);
+
+        if (reservation.IsNoShow || reservation.HasCompletedVisit ||
+            reservation.Status is ReservationStatusCancelled or ReservationStatusReleased)
+            return Conflict(new { message = "Reservation changed. Please refresh before approval." });
 
         var tableIds = reservation.Tables.Select(t => t.TableCode).ToList();
         var selection = await _seasonalZones.Plans.SelectAsync(tableIds, reservation.Area, reservation.GuestCount,
@@ -427,8 +465,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             return Conflict(ReservationConflictService.ToConflictResponse(conflict));
         }
 
-        reservation.Status = "Approved";
-        reservation.IsNoShow = false;
+        await ApproveBookingAsync(reservation);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
         await _audit.RecordAsync(HttpContext, "approve", "Reservation", reservation.Id.ToString(), after: new { reservation.Id, reservation.Status });
@@ -476,6 +513,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation.Status == "Cancelled")
             return BadRequest("Cancelled reservations cannot be marked as arrived.");
+        if (reservation.IsNoShow || reservation.HasCompletedVisit || reservation.Status == ReservationStatusReleased)
+            return Conflict(new { message = "Reservation changed. Please refresh before seating." });
 
         var selection = await _seasonalZones.Plans.SelectAsync(reservation.Tables.Select(t => t.TableCode), reservation.Area, reservation.GuestCount,
             allowCapacityOverride: AdminAuthService.Current(HttpContext) != null,
@@ -486,9 +525,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             reservation.ReservedDate, reservation.ReservedTime, selection.TableIds, id,
             keepExistingSlot: reservation.Status == ReservationStatusApproved, seating: true);
         if (conflict != null) return Conflict(ReservationConflictService.ToConflictResponse(conflict));
-        reservation.Status = "Approved";
+        await ApproveBookingAsync(reservation);
         reservation.IsArrived = true;
-        reservation.IsNoShow = false;
         var isPro = await _tiers.IsProAsync();
         if (isPro)
         {
@@ -536,23 +574,29 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
     [AdminAuthorize]
     public async Task<IActionResult> MarkNoShow(int id)
     {
-        var reservation = await _db.Reservations.FindAsync(id);
+        await using var transaction = await RestaurantWriteTransaction.BeginAsync(_db);
+        var reservation = await _db.Reservations.SingleOrDefaultAsync(x => x.Id == id);
+        if (reservation == null) return NotFound();
+        if (DenyHallBlockChange(reservation)) return StatusCode(StatusCodes.Status403Forbidden);
 
-        if (reservation == null)
-            return NotFound();
-        if (DenyHallBlockChange(reservation))
-            return StatusCode(StatusCodes.Status403Forbidden);
+        // A stale tablet must not turn a cancellation, a seated party or
+        // a future booking into a no-show. Use the restaurant's local clock.
+        if (reservation.Status is not (ReservationStatusApproved or ReservationStatusPending) ||
+            IsUnconfirmed(reservation) || !CustomerAttendance.IsBooking(reservation) || reservation.IsNoShow ||
+            reservation.IsArrived || reservation.HasCompletedVisit ||
+            !TimeOnly.TryParse(reservation.ReservedTime, out var time) ||
+            reservation.ReservedDate.ToDateTime(time) > GetRestaurantNow().AddMinutes(-10))
+            return Conflict(new { code = "NO_SHOW_NOT_ALLOWED", message = "Refresh the reservation. A no-show requires an active booking at least 10 minutes past its start." });
 
-        reservation.Status = "Cancelled";
-        reservation.IsArrived = false;
+        reservation.Status = ReservationStatusCancelled;
         var cancelledBy = AdminAuthService.Current(HttpContext);
-        reservation.DeletedAtUtc = DateTime.UtcNow;
+        reservation.DeletedAtUtc = _clock.GetUtcNow().UtcDateTime;
         reservation.DeletedByAdminUserId = cancelledBy?.Id;
         reservation.DeletedByAdminName = cancelledBy?.Name;
         reservation.DeleteReason = "Marked as no-show by admin";
         reservation.IsNoShow = true;
-        await _db.SaveChangesAsync();
         await _audit.RecordAsync(HttpContext, "no-show", "Reservation", reservation.Id.ToString(), after: new { reservation.Id, reservation.Status, reservation.IsNoShow });
+        await transaction.CommitAsync();
 
         return Ok(new
         {
@@ -760,7 +804,16 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             reservation.Notes, reservation.InternalNote,
             TableIds = reservation.Tables.Select(x => x.TableCode).ToList()
         };
-        var emailChanged = !string.Equals(reservation.Email?.Trim(), email, StringComparison.OrdinalIgnoreCase);
+        var wasUnconfirmed = IsUnconfirmed(reservation);
+        var emailChanged = !string.Equals(reservation.Email?.Trim() ?? "", email, StringComparison.OrdinalIgnoreCase);
+
+        var guestChanged = CustomerIdentity.IsGuestChange(reservation, guestName, phone, email);
+        if (guestChanged && (reservation.IsArrived || reservation.HasCompletedVisit ||
+            reservation.Status == ReservationStatusReleased || reservation.OrderAccessToken != null ||
+            await _db.DiningOrders.IgnoreQueryFilters().AnyAsync(x => x.ReservationId == id) ||
+            await _db.ReservationPreorders.AnyAsync(x => x.ReservationId == id) ||
+            await _db.WaitlistEntries.AnyAsync(x => x.ReservationId == id)))
+            return Conflict(new { code = "RESERVATION_GUEST_LOCKED", message = "A linked order, waitlist entry or visit cannot be transferred to another guest." });
 
         _db.ReservationTables.RemoveRange(reservation.Tables);
         reservation.Tables = tableIds.Select(tableId => new ReservationTable
@@ -777,17 +830,23 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         reservation.ReservedTime = reservedTime;
         reservation.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
         reservation.InternalNote = string.IsNullOrWhiteSpace(request.InternalNote) ? null : request.InternalNote.Trim();
-        if (emailChanged)
+        if (emailChanged || guestChanged)
         {
+            // Previous links must no longer authorize cancellation, viewing
+            // preorders, confirming a booking or placing an order at the table.
+            reservation.GuestManagementTokenHash = null;
+            reservation.OrderAccessToken = null;
+            if (guestChanged) reservation.BirthDate = null;
             reservation.EmailConfirmedAtUtc = null;
             reservation.EmailConfirmationTokenHash = null;
             reservation.EmailConfirmationExpiresAtUtc = null;
-            if (reservation.Status == ReservationStatusAwaitingEmailConfirmation)
-            {
-                reservation.Status = ReservationStatusApproved;
-                reservation.EmailConfirmedAtUtc = DateTime.UtcNow;
-            }
+            reservation.MarketingConsent = false;
+            if (wasUnconfirmed) await ApproveBookingAsync(reservation);
         }
+
+        if (!wasUnconfirmed)
+            await CustomerIdentityWriter.EditAsync(_db, reservation, before.GuestName, before.Phone, before.Email,
+                _clock.GetUtcNow().UtcDateTime, HttpContext.RequestAborted);
 
         await _db.SaveChangesAsync();
         var tableLabel = string.Join(", ", tableIds);
@@ -950,7 +1009,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             return BadRequest(new { message = "Only an active guest reservation can be released." });
 
         var attended = reservation.IsArrived;
-        await using (var transaction = await _db.Database.BeginTransactionAsync())
+        await using (var transaction = await RestaurantWriteTransaction.BeginAsync(_db))
         {
             var changed = await _db.Reservations.Where(x => x.Id == id && x.Status == ReservationStatusApproved && !x.IsNoShow && x.IsArrived == attended)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status, ReservationStatusReleased).SetProperty(x => x.IsArrived, false).SetProperty(x => x.HasCompletedVisit, attended));
@@ -982,24 +1041,26 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
     [AdminAuthorize]
     public async Task<IActionResult> Cancel(int id)
     {
-        var reservation = await _db.Reservations
-        .Include(x => x.Tables)
-        .FirstOrDefaultAsync(x => x.Id == id);
+        await using var transaction = await RestaurantWriteTransaction.BeginAsync(_db);
+        var reservation = await _db.Reservations.Include(x => x.Tables).SingleOrDefaultAsync(x => x.Id == id);
+        if (reservation == null) return NotFound();
+        if (DenyHallBlockChange(reservation)) return StatusCode(StatusCodes.Status403Forbidden);
+        if (reservation.IsNoShow || reservation.IsArrived || reservation.HasCompletedVisit ||
+            reservation.Status is ReservationStatusCancelled or ReservationStatusReleased)
+            return Conflict(new { code = "RESERVATION_CHANGED", message = "Reservation changed. Please refresh before cancelling." });
 
-        if (reservation == null)
-            return NotFound();
-        if (DenyHallBlockChange(reservation))
-            return StatusCode(StatusCodes.Status403Forbidden);
-
-        reservation.Status = "Cancelled";
-        reservation.IsArrived = false;
+        var wasUnconfirmed = IsUnconfirmed(reservation);
+        reservation.Status = ReservationStatusCancelled;
         var cancelledBy = AdminAuthService.Current(HttpContext);
-        reservation.DeletedAtUtc = DateTime.UtcNow;
+        reservation.DeletedAtUtc = _clock.GetUtcNow().UtcDateTime;
         reservation.DeletedByAdminUserId = cancelledBy?.Id;
         reservation.DeletedByAdminName = cancelledBy?.Name;
-        reservation.DeleteReason = "Cancelled by admin";
-        await _db.SaveChangesAsync();
+        reservation.DeleteReason = wasUnconfirmed
+            ? GuestReservationService.UnverifiedCancellationReason : "Cancelled by admin";
+        reservation.EmailConfirmationTokenHash = null;
+        reservation.EmailConfirmationExpiresAtUtc = null;
         await _audit.RecordAsync(HttpContext, "cancel", "Reservation", reservation.Id.ToString(), after: new { reservation.Id, reservation.Status });
+        await transaction.CommitAsync();
 
         if (!string.IsNullOrWhiteSpace(reservation.Email))
 {

@@ -35,6 +35,7 @@ internal sealed record AdminListRevision(string Role, string? Revision, bool Unc
         // Orders embed reservation data. Waiters lose visibility of a
         // reservation when another waiter claims an order for that table.
         var includeOrders = orders || role == AdminRoleAccess.Waiter;
+        var includeProfiles = !orders && AdminRoleAccess.CanManageAdmins(role);
         try
         {
             var rows = await db.Database.SqlQuery<string>($"""
@@ -43,10 +44,12 @@ internal sealed record AdminListRevision(string Role, string? Revision, bool Unc
                 WHERE current_setting('track_counts') = 'on' AND NOT pg_is_in_recovery()
                   AND (relid IN (to_regclass('"Reservations"'), to_regclass('"ReservationTables"'))
                     OR ({includeOrders} AND relid = to_regclass('"DiningOrders"'))
+                    OR ({includeProfiles} AND relid = to_regclass('"CustomerProfiles"'))
                     OR ({orders} AND relid = to_regclass('"DiningOrderItems"')))
                 ORDER BY relid
                 """).ToListAsync(context.RequestAborted);
-            if (rows.Count != (orders ? 4 : includeOrders ? 3 : 2)) return null;
+            var expected = 2 + (includeOrders ? 1 : 0) + (orders ? 1 : 0) + (includeProfiles ? 1 : 0);
+            if (rows.Count != expected) return null;
 
             // Do not transmit activity counters. A new role, user or dataset
             // must always get an authoritative snapshot.

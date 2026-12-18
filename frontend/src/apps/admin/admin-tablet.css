@@ -1,11 +1,11 @@
-/* Only the shift dashboard and the booking list share this tablet layout.
+/* The shift dashboard, guest directory and booking list share this tablet layout.
    The full-screen floor plan and the desktop action table keep their own controls. */
 @media (min-width: 768px) and (max-width: 1366px) {
-  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"]) .admin-workspace {
+  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"], [data-admin-view="customers"]) .admin-workspace {
     padding: 16px clamp(16px, 2.2vw, 30px) 90px;
   }
 
-  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"]) .admin-hero-panel {
+  .admin-page:is([data-admin-view="home"], [data-admin-view="reservations"], [data-admin-view="customers"]) .admin-hero-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
