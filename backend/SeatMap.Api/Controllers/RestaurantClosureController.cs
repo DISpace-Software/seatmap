@@ -36,10 +36,11 @@ public class RestaurantClosureController : ControllerBase
             return BadRequest(new { message = "Текстът на уведомлението е задължителен." });
 
         try { return Ok(ToResponse(await _closures.SaveAsync(request))); }
+        catch (RestaurantClosureChangedException) { return Conflict(new { code = "CLOSURE_CHANGED" }); }
         catch (ArgumentException error) { return BadRequest(new { message = error.Message }); }
     }
 
-    private static object ToResponse(RestaurantClosureSettings settings)
+    private object ToResponse(RestaurantClosureSettings settings)
     {
         var today = RestaurantClosureService.GetRestaurantToday();
         var display = settings.ForDisplay(today);
@@ -50,6 +51,7 @@ public class RestaurantClosureController : ControllerBase
             display.EndDate,
             display.ReopenDate,
             display.Message,
+            Revision = _closures.RevisionFor(settings),
             AdditionalPeriods = display.AdditionalPeriods ?? [],
             IsActive = RestaurantClosureService.Contains(display, today)
         };

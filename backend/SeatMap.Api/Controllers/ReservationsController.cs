@@ -88,6 +88,13 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
     private string GetFrontendUrl() => RestaurantPublicLinks.GetFrontendUrl(_currentTenant, _configuration);
 
+    // Blocks share the reservations table and may also be addressed through
+    // ordinary visit actions. Keep the block permission on those routes too.
+    private bool DenyHallBlockChange(Reservation reservation) =>
+        reservation is { CreatedByAdmin: true, GuestName: "Admin block", Phone: "admin", GuestCount: 0 } &&
+        AdminAuthService.Current(HttpContext)?.Role is not
+            (AdminRoleAccess.Administrator or AdminRoleAccess.Owner or AdminRoleAccess.Developer);
+
     [HttpGet]
     [AdminAuthorize]
     public async Task<IActionResult> GetAll()
@@ -401,6 +408,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         var tableIds = reservation.Tables.Select(t => t.TableCode).ToList();
         var selection = await _seasonalZones.Plans.SelectAsync(tableIds, reservation.Area, reservation.GuestCount,
@@ -462,6 +471,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         if (reservation.Status == "Cancelled")
             return BadRequest("Cancelled reservations cannot be marked as arrived.");
@@ -529,6 +540,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         reservation.Status = "Cancelled";
         reservation.IsArrived = false;
@@ -578,6 +591,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         if (reservation.Status == "Cancelled")
             return BadRequest("Cancelled reservations cannot be moved.");
@@ -683,6 +698,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         if (reservation.Status == ReservationStatusCancelled)
             return BadRequest("Cancelled reservations cannot be edited.");
@@ -804,6 +821,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         var beforeNote = reservation.InternalNote;
         reservation.InternalNote = string.IsNullOrWhiteSpace(request.InternalNote)
@@ -821,7 +840,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
     }
 
     [HttpPost("block")]
-    [AdminAuthorize]
+    [AdminAuthorize(AdminRoleAccess.Administrator, AdminRoleAccess.Owner, AdminRoleAccess.Developer)]
     public async Task<IActionResult> BlockTables([FromBody] CreateHallBlockRequest request)
     {
         await using var transaction = await RestaurantWriteTransaction.BeginAsync(_db);
@@ -844,6 +863,18 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         var blockTime = times.Count == 1
             ? times[0]
             : $"{times.First()} - {times.Last()}";
+
+        // Compare the entire set under the same restaurant lock as the insert.
+        // A partial overlap (or an existing guest booking) remains valid.
+        var existing = await _db.Reservations.AsNoTracking()
+            .Where(x => x.CreatedByAdmin && x.GuestName == "Admin block" && x.Phone == "admin" &&
+                x.GuestCount == 0 && x.Status == ReservationStatusApproved &&
+                x.ReservedDate == request.ReservedDate && x.ReservedTime == blockTime)
+            .Select(x => x.Tables.Select(t => t.TableCode).ToList())
+            .ToListAsync();
+        var requested = tableIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (existing.Any(requested.SetEquals))
+            return Conflict(new { code = "HALL_BLOCK_EXISTS" });
 
         if (await _reservationConflictService.FindWaitlistConflictAsync(request.ReservedDate, blockTime, tableIds) is { } waitlistConflict)
             return Conflict(ReservationConflictService.ToConflictResponse(waitlistConflict));
@@ -882,7 +913,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
     }
 
     [HttpPatch("blocks/{id:int}/unblock")]
-    [AdminAuthorize]
+    [AdminAuthorize(AdminRoleAccess.Administrator, AdminRoleAccess.Owner, AdminRoleAccess.Developer)]
     public async Task<IActionResult> UnblockHall(int id)
     {
         var block = await _db.Reservations.FirstOrDefaultAsync(x => x.Id == id);
@@ -906,6 +937,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         if (reservation.Status == ReservationStatusReleased)
         {
@@ -955,6 +988,8 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
 
         if (reservation == null)
             return NotFound();
+        if (DenyHallBlockChange(reservation))
+            return StatusCode(StatusCodes.Status403Forbidden);
 
         reservation.Status = "Cancelled";
         reservation.IsArrived = false;
