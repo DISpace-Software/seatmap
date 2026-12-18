@@ -1,0 +1,51 @@
+export const count = lines => lines.reduce((total, line) => total + line.quantity, 0);
+export const terminal = status => status === "completed" || status === "declined";
+
+export function totals(lines, discountPercent) {
+  const subtotalMinor = lines.reduce((sum, item) => sum + (item.priceMinor ?? 0) * item.quantity, 0);
+  const discountMinor = Math.floor((subtotalMinor * discountPercent + 50) / 100);
+  return { subtotalMinor, discountMinor, totalMinor: subtotalMinor - discountMinor, discountPercent,
+    needsPricing: lines.some(item => item.priceMinor === null) };
+}
+
+export function lunchTimes(data) {
+  return data?.lunch?.revision ? data.slots.filter(t => t >= data.lunchStart && t < data.lunchEnd) : [];
+}
+
+export function changed(line, data) {
+  if (!data?.pickupEnabled || line.date !== data.date) return true;
+  if (line.priceMinor === null) return line.revision !== data.lunch?.revision;
+  return !data.menu.some(item => line.key === "menu:" + item.id && line.priceMinor === item.priceMinor);
+}
+
+export function requestBody(lines, data, time, guest) {
+  const lunchItems = lines.filter(line => line.priceMinor === null).map(({ name, quantity }) => ({ name, quantity }));
+  return {
+    requestId: crypto.randomUUID(),
+    guestName: guest.guestName.trim(), phone: guest.phone.trim().replace(/[^\S ]/g, ""), note: guest.note.trim(), date: data.date, time,
+    items: lines.filter(line => line.priceMinor !== null).map(({ key, quantity, priceMinor }) => ({ key, quantity, priceMinor })),
+    lunchItems, lunchRevision: lunchItems.length ? data.lunch.revision : "",
+    discountPercent: data.discountPercent, totalMinor: totals(lines, data.discountPercent).totalMinor,
+  };
+}
+
+export async function fetchOrder(endpoint, { body, order, signal }) {
+  const url = endpoint + "/orders" + (order ? "/" + encodeURIComponent(order.id ?? "current") : "");
+  const response = await fetch(url, {
+    method: body ? "POST" : "GET", signal, cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    headers: body ? { "Content-Type": "application/json" } : { "X-Pickup-Token": order.token },
+    body: body && JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error("Order failed");
+    error.code = result?.code;
+    error.status = response.status;
+    throw error;
+  }
+  if (!result?.id || (order?.id && result.id !== order.id) || !Array.isArray(result.items) ||
+      !["pending", "accepted", "ready", "completed", "declined"].includes(result.status) ||
+      !Number.isSafeInteger(result.totalMinor) || !Number.isSafeInteger(result.discountMinor) ||
+      !Number.isSafeInteger(result.subtotalMinor)) throw new Error("Missing order receipt");
+  return result;
+}

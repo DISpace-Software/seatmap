@@ -3,6 +3,7 @@ import GuestMoveDialog from '../../components/admin/map/GuestMoveDialog.jsx';
 import { useMoveConfirmation } from '../../admin/useMoveConfirmation.js';
 import { sameTables } from '../../domain/adminMap/shiftSchedule.js';
 import AdminSection from '../../components/admin/AdminSection.jsx';
+import { PickupBadge, PickupIcon } from '../../components/admin/pickup/PickupBadge.jsx';
 import TodayGuestSummary from '../../components/admin/TodayGuestSummary.jsx';
 import { isCasaTenant } from '../../admin/tenant.js';
 import { adminText, adminLocalText } from '../../i18n/adminText.js';
@@ -57,6 +58,7 @@ import { resolveAdminMapViewMode } from '../../domain/adminMap/mapViewMode';
 const InventoryModule = React.lazy(() => import('../../components/admin/InventoryModule.jsx').then(m => ({ default: m.InventoryModule })));
 const MaintenanceModule = React.lazy(() => import('../../components/admin/MaintenanceModule.jsx').then(m => ({ default: m.MaintenanceModule })));
 const MarketingModule = React.lazy(() => import('../../components/admin/MarketingModule.jsx').then(m => ({ default: m.MarketingModule })));
+const PickupModule = React.lazy(() => import('../../components/admin/pickup/PickupModule.jsx'));
 
 const adminMapViewStorageKey = () => tenantStorageKey(tenantContext.tenantId === "cofein" ? "cofein-admin-map-view-mode-v1" : "casa-admin-map-view-mode");
 
@@ -181,8 +183,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const { branding } = useTenantBranding();
   const [activeTab, setActiveTab] = React.useState(() => {
     const requestedTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    return ["feedback", "dev"].includes(requestedTab) ? requestedTab : "home";
+    return ["feedback", "dev", "pickup"].includes(requestedTab) ? requestedTab : "home";
   });
+  const [pickupRefresh, setPickupRefresh] = React.useState(0);
+  const pickupLeave = React.useRef(null);
   const [developerSection, setDeveloperSection] = React.useState("service");
   const [adminLanguage, setAdminLanguage] = React.useState("bg");
   const [reservations, setReservations] = React.useState([]);
@@ -336,6 +340,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const isOperationalRole = isWaiterRole || isProductionRole;
   const isDeveloperRole = currentAdminRole === "Developer";
   const canManageMarketing = ["Owner", "Developer"].includes(currentAdminRole);
+  // The legacy role normalizer falls back to Administrator for unknown roles.
+  const pickupRole = String(adminUser?.role || "").trim().toLowerCase();
+  const canEditPickup = ["owner", "developer", "administrator"].includes(pickupRole);
+  const canHandlePickup = canEditPickup || pickupRole === "waiter";
   const canUseMaintenance = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
   const canUseReservationTrash = canUseMaintenance;
   const canViewFeedback = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
@@ -2999,6 +3007,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     ? [...existingOptions, { id: wineCategory, label: getCategoryLabel(wineCategory, adminLanguage), count: 0, activeCount: 0, items: [] }]
     : existingOptions;
   const newWine = wineDraft && !editingMenuId && menuForm.department === "Bar" && menuForm.category === wineCategory;
+  const pickupTitle = adminLocalText(adminLanguage, "За вкъщи", "Pickup", "Самовывоз");
 
   const tabs = React.useMemo(
     () => isProductionRole && isProVersion
@@ -3009,11 +3018,13 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       ? [
           ["liveMap", a.tabs.liveMap],
           ["orders", a.tabs.orders],
+          ...(canHandlePickup ? [["pickup", pickupTitle]] : []),
         ]
       : [
           ["liveMap", a.tabs.liveMap],
           ["reservations", a.tabs.reservations],
           ...(isProVersion ? [["orders", a.tabs.orders]] : []),
+          ...(canHandlePickup ? [["pickup", pickupTitle]] : []),
           ["reports", a.tabs.reports],
           ...(isProVersion ? [["inventory", a.tabs.inventory]] : []),
           ["block", a.tabs.block],
@@ -3027,7 +3038,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           ...(canManageAdmins && !isDeveloperRole ? [["admins", adminLanguage === "bg" ? "Админи" : "Admins"]] : []),
           ...(isDeveloperRole ? [["dev", adminLocalText(adminLanguage, "DEV управление", "DEV management", "DEV управление")]] : []),
         ],
-    [a.tabs, adminLanguage, canManageAdmins, canManageMarketing, canUseMaintenance, canViewFeedback, isBarRole, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole]
+    [a.tabs, adminLanguage, canManageAdmins, canManageMarketing, canUseMaintenance, canViewFeedback, isBarRole, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, canHandlePickup, pickupTitle]
   );
   const readyWaiterItemsCount = React.useMemo(
     () => isWaiterRole
@@ -3043,7 +3054,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   );
   const allowedTabKeys = React.useMemo(() => new Set(["home", "profile", ...tabs.map(([key]) => key)]), [tabs]);
   const dashboardNavigationGroups = React.useMemo(() => {
-    const operationKeys = new Set(["liveMap", "reservations", "block", "orders"]);
+    const operationKeys = new Set(["liveMap", "reservations", "block", "orders", "pickup"]);
     const operationTabs = tabs.filter(([key]) => operationKeys.has(key));
     const managementTabs = tabs.filter(([key]) => !operationKeys.has(key) && key !== "dev");
     const developerTabs = tabs.filter(([key]) => key === "dev");
@@ -3086,6 +3097,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   }, [activeTab, allowedTabKeys, isProductionRole, isProVersion, isWaiterRole]);
 
   const refreshActiveTab = React.useCallback(async ({ silent = false } = {}) => {
+    if (activeTab === "pickup" || activeTab === "home") setPickupRefresh(value => value + 1);
+    if (activeTab === "pickup") return;
     if (activeTab === "home") {
       await Promise.all([
         ...(isWaiterRole || isProductionRole ? [] : [loadReservations({ silent }), loadBlacklist()]),
@@ -3471,6 +3484,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   }
 
   const openAdminTab = (key) => {
+    if (activeTab === "pickup" && pickupLeave.current && !pickupLeave.current()) return;
     if (key !== "liveMap") {
       setActiveTab(key);
       return;
@@ -3499,7 +3513,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         }`}>
           <button
             type="button"
-            onClick={() => setActiveTab("profile")}
+            onClick={() => openAdminTab("profile")}
             className={`admin-profile-anchor absolute right-5 top-5 flex h-16 w-12 items-center justify-center rounded-[22px] border p-1 transition md:right-7 md:top-7 ${
               activeTab === "profile"
                 ? "border-[#f2d39a]/60 bg-[#c9a56a]/18 text-[#f2d39a]"
@@ -3649,14 +3663,18 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 	                        }`}
                       >
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-black/20 text-[#f2d39a] transition group-hover:border-[#f2d39a]/30 group-hover:bg-[#c9a56a]/12">
-                          <AdminNavIcon type={key} className="h-6 w-6" />
+                          {key === "pickup" ? <PickupIcon /> : <AdminNavIcon type={key} className="h-6 w-6" />}
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-[#fff4df]">
                             {label}
+                            {key === "pickup" && <PickupBadge adminFetch={adminFetch} language={adminLanguage} refresh={pickupRefresh} />}
                           </span>
                           <span className="mt-1 block text-xs uppercase tracking-[0.16em] text-white/35">
-                            {group.key === "operations"
+                            {key === "pickup" ? (canEditPickup
+                              ? adminLocalText(adminLanguage, "Обяд и поръчки", "Lunch and orders", "Обед и заказы")
+                              : adminLocalText(adminLanguage, "Поръчки", "Orders", "Заказы"))
+                              : group.key === "operations"
                               ? adminLanguage === "bg" ? "Оперативно" : "Operations"
                               : adminLanguage === "bg" ? "Контрол" : "Control"}
                           </span>
@@ -3823,10 +3841,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           <div className="admin-backbar mb-8 flex flex-col gap-3 rounded-[22px] border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
-              onClick={() => setActiveTab("home")}
+              onClick={() => openAdminTab("home")}
               className="ghost-button w-full rounded-2xl px-4 py-3 text-sm font-semibold sm:w-auto"
             >
-              ← {adminLanguage === "bg" ? "Назад" : "Back"}
+              ← {adminLocalText(adminLanguage, "Назад", "Back", "Назад")}
             </button>
             <div className="px-2 text-sm font-semibold uppercase tracking-[0.2em] text-[#c9a56a]">
               {activeTabLabel}
@@ -3850,6 +3868,13 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           <Panel title="Loading">Loading...</Panel>
         ) : !isDashboard ? (
           <>
+            {activeTab === "pickup" && canHandlePickup && (
+              <AdminSection language={adminLanguage}>
+                <PickupModule key={pickupRole} adminFetch={adminFetch} language={adminLanguage}
+                  canEdit={canEditPickup} refresh={pickupRefresh} leaveRef={pickupLeave}
+                  timeZone={branding.timeZoneId || "Europe/Sofia"} />
+              </AdminSection>
+            )}
             {activeTab === "dev" && isDeveloperRole && (
               <>
                 <DeveloperManagement
@@ -7434,7 +7459,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           </>
         ) : null}
       </div>
-      {activeTab !== "liveMap" && renderReservationTrash()}
+      {activeTab !== "liveMap" && activeTab !== "pickup" && renderReservationTrash()}
     </div>
   );
 }

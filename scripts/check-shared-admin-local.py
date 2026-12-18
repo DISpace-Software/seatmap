@@ -6,6 +6,7 @@ PostgreSQL CLI tools and .NET 8. --hold keeps the verified local fixture availab
 for browser inspection until SIGINT/SIGTERM; its credential state is mode 0600.
 """
 import argparse
+import base64
 import concurrent.futures
 import copy
 import datetime
@@ -21,6 +22,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
 CASA = 'casa-di-fratelli'
@@ -123,6 +125,70 @@ def main():
             if actual_tenant != options.get('tenant', COFEIN):
                 raise AssertionError(f'{path}: incorrect tenant response')
         return payload
+
+    def verify_pickup(cf, ca):
+        settings = '/api/pickup/settings'
+        queue = '/api/pickup/orders'
+        catalog = '/api/v1/restaurants/cofein/pickup'
+        checkout = catalog + '/orders'
+        for path in (settings, queue, queue + '?summary=true'):
+            expect(path, expected=401)
+            expect(path, token=ca, expected=401)
+        original = expect(settings, token=cf)
+        check('pickup and lunch are opt-in', not original['pickupEnabled'] and not original['lunchEnabled'])
+        # Keep the local test well away from midnight, including late CI runs.
+        branding = expect('/api/branding')
+        zone = 'UTC' if datetime.datetime.now(datetime.timezone.utc).hour < 21 else 'America/New_York'
+        expect('/api/branding', token=cf, method='PUT', data=dict(branding, timeZoneId=zone))
+        schedule = dict(original, pickupEnabled=True, lunchEnabled=True, discountPercent=10, leadMinutes=10,
+                        pickupStart='00:00', pickupEnd='23:59', lunchStart='00:00', lunchEnd='23:59')
+        current = expect(settings, token=cf, method='PUT', data=schedule)
+        expect(settings, token=cf, method='PUT', data=schedule, expected=409)
+        photo = 'data:image/jpeg;base64,' + base64.b64encode((ROOT / 'frontend/public/chef.jpg').read_bytes()).decode()
+        day = current['today']
+        lunch = expect('/api/pickup/lunch/' + day, token=cf, method='PUT',
+                       data=dict(date=day, photo=photo, published=True, revision=''))
+        menu = expect(catalog + '?catalog=true')
+        item = menu['menu'][0]
+        check('published photo only appears in the enabled restaurant', menu['lunch'] == lunch and
+              expect(catalog.replace(COFEIN, CASA), tenant=CASA)['lunch'] is None)
+        line = dict(key=f"menu:{item['id']}", quantity=2, priceMinor=item['priceMinor'])
+        subtotal = 2 * item['priceMinor']
+        payload = dict(requestId=str(uuid.uuid4()), guestName='Local Test', phone='+359000000005', note='fixture',
+                       date=day, time=menu['slots'][-1], discountPercent=10, items=[line],
+                       totalMinor=subtotal - (subtotal * 10 + 50) // 100,
+                       lunchItems=[dict(name='Супа', quantity=2)], lunchRevision=lunch['revision'])
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            receipts = list(pool.map(lambda _: expect(checkout, method='POST', data=payload), range(4)))
+        receipt = receipts[0]
+        check('four concurrent guest retries create one pickup with a private receipt',
+              all(r == receipt for r in receipts) and receipt['needsPricing'] and
+              not set(receipt).intersection({'phone', 'guestName', 'note', 'tokenHash', 'requestId'}) and
+              expect(queue + '?summary=true', token=cf) == {'pending': 1} and
+              expect(queue, tenant=CASA, token=ca) == [])
+        url = checkout + '/' + receipt['id']
+        header = {'X-Pickup-Token': payload['requestId']}
+        expect(url, expected=404)
+        expect(checkout + '/current', expected=404)
+        check('lost checkout responses can be recovered with the secret alone',
+              expect(checkout + '/current', headers=header) == receipt)
+        expect(url.replace(COFEIN, CASA), tenant=CASA, headers=header, expected=404)
+        expect(settings, token=cf, method='PUT', data=dict(original, revision=current['revision']))
+        expect(checkout, method='POST', data=dict(payload, requestId=str(uuid.uuid4())), expected=409)
+        approve = dict(expectedStatus='pending', status='accepted', confirmedByPhone=True,
+                       lunchPrices=[dict(key='lunch:0', priceMinor=555)])
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: request(queue + '/' + receipt['id'], method='PATCH', token=cf, data=approve)[0], range(2)))
+        total = subtotal + 1110
+        accepted = expect(url, headers=header)
+        check('two staff confirmations serialize and preserve the original discount after switch-off',
+              sorted(results) == [200, 409] and accepted['status'] == 'accepted' and not accepted['needsPricing'] and
+              accepted['totalMinor'] == total - (total * 10 + 50) // 100)
+        for previous, status in [('accepted', 'ready'), ('ready', 'completed')]:
+            expect(queue + '/' + receipt['id'], method='PATCH', token=cf, data=dict(expectedStatus=previous, status=status))
+        expect('/api/branding', token=cf, method='PUT', data=branding)
+        check('client retry after closure returns the existing completed receipt',
+              expect(checkout, method='POST', data=payload)['status'] == 'completed')
 
     api, postgres_started, state_written = None, False, False
     with tempfile.TemporaryDirectory(prefix='shared-admin-check-') as directory:
@@ -321,6 +387,7 @@ def main():
                 check('disabled notifications create no subscriptions, keys or queued confirmation/feedback', not any(notification_counts.values()))
                 check('Cofein writes leave Casa map, menu, branding and reservations unchanged', casa_before == {path: expect(path, tenant=CASA, token=ca) for path in casa_before})
                 if args.extended:
+                    verify_pickup(cf, ca)
                     archive = runtime / 'cofein.dump'
                     pg = ['-h', '127.0.0.1', '-p', str(pg_port), '-U', 'shared_admin_test']
                     databases['restored'] = 'shared_admin_restored'

@@ -25,6 +25,7 @@ self.addEventListener("push", (event) => {
     renotify: true,
     data: {
       url: adminPath,
+      pickup: data.tab === "pickup",
       reservationId: data.reservationId || null,
     },
   };
@@ -35,13 +36,15 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
 
-  const targetUrl = new URL(adminPath, self.location.origin).href;
+  const pickup = event.notification.data?.pickup === true;
+  const targetUrl = new URL(pickup ? adminPath + "?tab=pickup" : adminPath, self.location.origin).href;
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       const adminClient = clientList.find((client) => {
         const url = new URL(client.url);
-        return url.origin === self.location.origin && url.pathname.replace(/\/$/, "") === adminPath;
+        return url.origin === self.location.origin && url.pathname.replace(/\/$/, "") === adminPath &&
+          (!pickup || url.searchParams.get("tab") === "pickup");
       });
       if (adminClient?.focus) {
         return adminClient.focus();

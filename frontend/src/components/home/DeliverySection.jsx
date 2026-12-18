@@ -1,4 +1,5 @@
 import { useTenantBranding } from "../../context/TenantBrandingContext";
+import { PickupEntry } from "../pickup/Pickup";
 import { casaDeliveryLinks } from "./casaDelivery";
 
 function ExternalIcon() {
@@ -16,7 +17,7 @@ function localText(language, bg, en, ru = bg) {
   return bg;
 }
 
-export default function DeliverySection({ language }) {
+export default function DeliverySection({ language, pickup }) {
   const { branding } = useTenantBranding();
   if (!branding.isCasa) return null;
   return (
@@ -40,6 +41,7 @@ export default function DeliverySection({ language }) {
         </div>
 
         <div className="grid gap-4">
+          <PickupEntry pickup={pickup} placement="delivery" />
           {casaDeliveryLinks(language).map((link) => (
             <a
               key={link.name}

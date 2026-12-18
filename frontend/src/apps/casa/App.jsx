@@ -1,6 +1,8 @@
 import { useTenantBranding } from "../../context/TenantBrandingContext";
 import { brandTranslations } from "../../config/tenantBranding";
 import React from "react";
+import { usePickup } from "../../components/pickup/usePickup";
+import { PickupLayer } from "../../components/pickup/Pickup";
 import translations from "../../i18n/translations";
 import { tables } from "../../data/tablesData";
 import { galleryImages } from "../../data/restaurantData";
@@ -110,7 +112,7 @@ const runSanityChecks = () => {
 runSanityChecks();
 
 function isInteractiveSwipeTarget(target) {
-  return Boolean(target?.closest?.("input, textarea, select, button, a, [role='button']"));
+  return Boolean(target?.closest?.("input, textarea, select, button, a, dialog, [role='button']"));
 }
 
 function CookieConsentBanner({ language, onOpenPrivacy }) {
@@ -709,6 +711,11 @@ export default function App() {
   const [language, setLanguage] = React.useState(safeReadStoredLanguage);
   const [theme, setTheme] = React.useState(safeReadStoredTheme);
   const [currentPage, setCurrentPage] = React.useState(getInitialPage);
+  const pickup = usePickup({
+    api: API_BASE_URL, tenant: "casa-di-fratelli", language, phone: branding.phone,
+    enabled: branding.isCasa && (currentPage === "home" || currentPage === "menu") &&
+      !new URLSearchParams(window.location.search).has("token"),
+  });
   const [cmsMenuItems, setCmsMenuItems] = React.useState([]);
   const [cmsEvents, setCmsEvents] = React.useState([]);
   const [restaurantClosure, setRestaurantClosure] = React.useState(null);
@@ -1006,6 +1013,7 @@ export default function App() {
       <>
         <React.Suspense fallback={<PageLoader />}>
           <MenuPage
+            pickup={pickup}
             t={t}
             language={language}
             setLanguage={setLanguage}
@@ -1018,6 +1026,7 @@ export default function App() {
             onToggleTheme={toggleTheme}
           />
         </React.Suspense>
+        <PickupLayer pickup={pickup} />
         <BackToTopButton />
         {cookieConsentBanner}
         {closureModal}
@@ -1073,6 +1082,7 @@ export default function App() {
   return (
     <>
       <HomePage
+        pickup={pickup}
         t={t}
         language={language}
         setLanguage={setLanguage}
@@ -1085,6 +1095,7 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
       />
+      <PickupLayer pickup={pickup} />
       <BackToTopButton />
       {cookieConsentBanner}
       {closureModal}

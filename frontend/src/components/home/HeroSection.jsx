@@ -2,6 +2,7 @@ import { useTenantBranding } from "../../context/TenantBrandingContext";
 import React from "react";
 import OliveSprig from "./OliveSprig";
 import CasaDialog from "./CasaDialog";
+import { PickupEntry } from "../pickup/Pickup";
 import { casaDeliveryLinks } from "./casaDelivery";
 
 function localText(language, bg, en, ru = bg) {
@@ -10,11 +11,13 @@ function localText(language, bg, en, ru = bg) {
   return bg;
 }
 
-export default function HeroSection({ t, language }) {
+export default function HeroSection({ t, language, pickup }) {
   const { branding } = useTenantBranding();
   const [deliveryOpen, setDeliveryOpen] = React.useState(false);
   const deliveryTitle = localText(language, "Casa di Fratelli у дома", "Casa di Fratelli at home", "Casa di Fratelli дома");
   const directPhone = branding.phone;
+  const rate = pickup.catalog?.pickupEnabled ? pickup.catalog.discountPercent : 10;
+  const rateText = rate > 0 ? localText(language, ` · ${rate}% отстъпка`, ` · ${rate}% discount`, ` · скидка ${rate}%`) : "";
 
   return (
     <section className="site-hero relative min-h-[calc(100vh-92px)] overflow-hidden">
@@ -95,7 +98,7 @@ export default function HeroSection({ t, language }) {
           onClose={() => setDeliveryOpen(false)}
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 px-5 backdrop-blur-sm"
         >
-          <div className="luxury-panel w-full max-w-lg rounded-[32px] p-6 shadow-[0_28px_90px_rgba(0,0,0,0.65)]">
+          <div className="luxury-panel max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[32px] p-6 shadow-[0_28px_90px_rgba(0,0,0,0.65)]">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-kicker">{localText(language, "Поръчка за вкъщи", "Order at home", "Заказ домой")}</p>
@@ -103,7 +106,12 @@ export default function HeroSection({ t, language }) {
                   {deliveryTitle}
                 </h2>
                 <p className="mt-3 text-sm leading-6 text-stone-200">
-                  {localText(
+                  {pickup.catalog?.pickupEnabled ? localText(
+                    language,
+                    "Изберете доставка или вземане на място.",
+                    "Choose delivery or restaurant pickup.",
+                    "Выберите доставку или самовывоз."
+                  ) : localText(
                     language,
                     "Изберете най-удобния начин за поръчка. При директна поръчка и взимане от ресторанта получавате 10% отстъпка.",
                     "Choose the easiest way to order. Direct pickup from the restaurant includes 10% discount.",
@@ -116,6 +124,7 @@ export default function HeroSection({ t, language }) {
               </button>
             </div>
             <div className="mt-6 grid gap-3">
+              <PickupEntry pickup={pickup} placement="hero" />
               {casaDeliveryLinks(language).map((link) => (
                 <a
                   key={link.name}
@@ -128,7 +137,9 @@ export default function HeroSection({ t, language }) {
                 </a>
               ))}
               <a href={`tel:${directPhone}`} className="rounded-[22px] border border-emerald-300/25 bg-emerald-400/12 p-4 font-semibold text-emerald-100 transition hover:border-emerald-200/45">
-                {localText(language, "Поръчай директно и вземи от ресторанта · 10% отстъпка", "Order direct and pick up · 10% discount", "Заказать напрямую и забрать из ресторана · скидка 10%")}
+                {pickup.catalog?.pickupEnabled
+                  ? localText(language, "Поръчай по телефона и вземи от ресторанта", "Call to order for pickup", "Заказать самовывоз по телефону")
+                  : localText(language, "Поръчай директно и вземи от ресторанта", "Order direct and pick up", "Заказать напрямую и забрать из ресторана")}{rateText}
                 <span className="mt-1 block text-sm font-normal text-emerald-100/65">088 821 8318</span>
               </a>
             </div>

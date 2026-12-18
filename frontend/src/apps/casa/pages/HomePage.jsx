@@ -1,4 +1,5 @@
 import { useTenantBranding } from "../../../context/TenantBrandingContext";
+import { PickupEntry } from "../../../components/pickup/Pickup";
 import AfternoonOffer from "../../../components/home/AfternoonOffer";
 import Header from "../../../components/layout/Header";
 import HeroSection from "../../../components/home/HeroSection";
@@ -16,6 +17,7 @@ import DeliverySection from "../../../components/home/DeliverySection";
 export default function HomePage({
   t,
   language,
+  pickup,
   setLanguage,
   onOpenReservation,
   onOpenMenu,
@@ -43,7 +45,9 @@ export default function HomePage({
 
       <AfternoonOffer language={language} onOpenReservation={onOpenReservation} />
 
+      <PickupEntry pickup={pickup} placement="home" />
       <HeroSection
+        pickup={pickup}
         t={t}
         onOpenReservation={onOpenReservation}
         onOpenMenu={onOpenMenu}
@@ -57,7 +61,7 @@ export default function HomePage({
         onOpenMenu={onOpenMenu}
         cmsMenuItems={cmsMenuItems}
       />
-      {branding.isCasa && <DeliverySection language={language} />}
+      {branding.isCasa && <DeliverySection pickup={pickup} language={language} />}
       {branding.isCasa && <GallerySection t={t} />}
       {branding.isCasa && <AwardsSection language={language} />}
       <ReservationPreviewSection t={t} onOpenReservation={onOpenReservation} />

@@ -28,6 +28,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("guest-auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(5), QueueLimit = 0 }));
+    options.AddPolicy("guest-pickup", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(5), QueueLimit = 0 }));
     options.AddPolicy("guest-reservations", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(5), QueueLimit = 0 }));
@@ -45,6 +48,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<SeatMap.Api.Application.Waitlist.ConfirmWaitlistOffer>();
 builder.Services.AddScoped<SeatMap.Api.Application.Waitlist.AdministerWaitlist>();
 builder.Services.AddScoped<SeatMap.Api.Application.Waitlist.GetGuestWaitlistInbox>();
+builder.Services.AddScoped<SeatMap.Api.Application.Pickup.PickupCatalogService>();
+builder.Services.AddScoped<SeatMap.Api.Application.Pickup.PickupOrderService>();
 builder.Services.AddScoped<CurrentTenant>();
 builder.Services.AddScoped<ICurrentTenant>(provider => provider.GetRequiredService<CurrentTenant>());
 builder.Services.AddScoped<TenantDatabaseConnectionResolver>();
