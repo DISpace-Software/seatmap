@@ -6,6 +6,7 @@ import ThemeToggleIcon from "../../../components/layout/ThemeToggleIcon";
 import OliveSprig from "../../../components/home/OliveSprig";
 import CasaDialog from "../../../components/home/CasaDialog";
 import { API_BASE_URL } from "../../../config/api";
+import { reopeningForDate } from "../restaurantClosure.js";
 import {
   defaultGardenTables,
   defaultIndoorTables,
@@ -72,6 +73,15 @@ function localText(language, bg, en, ru = bg) {
   if (language === "en") return en;
   if (language === "ru") return ru;
   return bg;
+}
+
+function closureMessage(language, reopenDate) {
+  const localDate = reopenDate.split("-").reverse().join(".");
+  return localText(language,
+    `Ресторантът е затворен. Резервации се приемат от ${localDate}.`,
+    `The restaurant is closed. Reservations reopen on ${reopenDate}.`,
+    `Ресторан закрыт. Бронирование доступно с ${localDate}.`
+  );
 }
 
 const COOKIE_CONSENT_COOKIE = "casa_cookie_consent";
@@ -948,7 +958,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     const requestedDate = new URLSearchParams(window.location.search).get("date") || "";
     return /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : "";
   });
-  const [restaurantClosure, setRestaurantClosure] = React.useState(null);
+  const [restaurantClosure, setRestaurantClosure] = React.useState();
   const [guestCount, setGuestCount] = React.useState("");
   const [selectedTime, setSelectedTime] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -982,8 +992,9 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     async function loadRestaurantClosure() {
       try {
         const response = await fetch(`${API_BASE_URL}/api/restaurant-closure`);
-        if (response.ok) setRestaurantClosure(await response.json());
+        setRestaurantClosure(response.ok ? await response.json() : null);
       } catch (error) {
+        setRestaurantClosure(null);
         console.warn("Failed to load restaurant closure.", error);
       }
     }
@@ -1063,12 +1074,9 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     }
   }, [reservationDate, selectedTime, branding.publicLeadMinutes]);
 
-  const isDateClosed = Boolean(
-    restaurantClosure?.enabled &&
-    reservationDate &&
-    reservationDate >= restaurantClosure.startDate &&
-    reservationDate <= restaurantClosure.endDate
-  );
+  const reopenDate = reopeningForDate(restaurantClosure, reservationDate);
+  const isDateClosed = Boolean(reopenDate);
+  const dateError = reopenDate ? closureMessage(language, reopenDate) : dateSelectionError;
   const availableReservationTimes = isDateClosed
     ? []
     : reservationDate
@@ -1139,7 +1147,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
   }, [closedAreas, selectedArea, zonesLoaded]);
 
   const requestedGuests = Number(guestCount || 0);
-  const canShowSearchParams = Boolean(zonesLoaded && !closedAreas.includes(selectedArea) && selectedArea && reservationDate && selectedTime && guestCount);
+  const canShowSearchParams = Boolean(!isDateClosed && zonesLoaded && !closedAreas.includes(selectedArea) && selectedArea && reservationDate && selectedTime && guestCount);
 
   const openSelectionControl = (control) => {
     if (!control) return;
@@ -1166,30 +1174,9 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
 
     if (nextDate < today) return;
 
-    if (isDateBeyondReservationWindow(nextDate, branding.publicMaxReservationDaysAhead)) {
+    const closed = reopeningForDate(restaurantClosure, nextDate);
+    if (!closed && isDateBeyondReservationWindow(nextDate, branding.publicMaxReservationDaysAhead)) {
       setDateSelectionError(distantDateMessage);
-      setReservationDate("");
-      setSelectedTime("");
-      setGuestCount("");
-      setSelectedTables([]);
-      return;
-    }
-
-    if (
-      restaurantClosure?.enabled &&
-      nextDate >= restaurantClosure.startDate &&
-      nextDate <= restaurantClosure.endDate
-    ) {
-      const reopenDate = restaurantClosure.reopenDate || restaurantClosure.endDate;
-      const localizedReopenDate = reopenDate.split("-").reverse().join(".");
-      setDateSelectionError(
-        localText(
-          language,
-          `Ресторантът е затворен. Резервации се приемат от ${localizedReopenDate}.`,
-          `The restaurant is closed. Reservations reopen on ${reopenDate}.`,
-          `Ресторан закрыт. Бронирование доступно с ${localizedReopenDate}.`
-        )
-      );
       setReservationDate("");
       setSelectedTime("");
       setGuestCount("");
@@ -1203,7 +1190,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     setSelectedTime("");
     setGuestCount("");
     setSelectedTables([]);
-    openSelectionControl(timeSelectRef.current);
+    if (!closed) openSelectionControl(timeSelectRef.current);
   };
 
   React.useEffect(() => {
@@ -1280,6 +1267,10 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
   const handleSubmit = async (event) => {
     event.preventDefault();
 
+    if (reopenDate) {
+      setSubmitError(closureMessage(language, reopenDate));
+      return;
+    }
     const form = event.currentTarget;
     const formData = new FormData(form);
     const birthDay = String(formData.get("birthDay") || "");
@@ -1335,6 +1326,10 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
       }
 
       if (!response.ok) {
+        if (response.status === 409 && result?.code === "RESTAURANT_CLOSED" && result.reopenDate) {
+          setSubmitError(closureMessage(language, result.reopenDate));
+          return;
+        }
         if (response.status === 429) {
           setSubmitSuccess("");
           setSubmitError("");
@@ -1619,9 +1614,9 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                     ))}
                   </div>
                   <p className="mt-2 text-xs leading-5 text-white/45">{distantDateMessage}</p>
-                  {dateSelectionError && (
+                  {dateError && (
                     <p role="alert" className="mt-2 rounded-xl border border-[#f2d39a]/35 bg-[#c9a56a]/12 px-3 py-2 text-sm leading-5 text-[#f2d39a]">
-                      {dateSelectionError}
+                      {dateError}
                     </p>
                   )}
                 </div>
@@ -1632,7 +1627,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                   </label>
                   <select
                     ref={timeSelectRef}
-                    disabled={!reservationDate || isDateClosed}
+                    disabled={!reservationDate || restaurantClosure === undefined || isDateClosed}
                     value={selectedTime}
                     onChange={(e) => {
                       const nextTime = e.target.value;
@@ -1653,7 +1648,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                       </option>
                     ))}
                   </select>
-                  {reservationDate === today && availableReservationTimes.length === 0 && (
+                  {!isDateClosed && reservationDate === today && availableReservationTimes.length === 0 && (
                     <p className="mt-2 text-xs text-red-200/80">
                       {localText(
                         language,

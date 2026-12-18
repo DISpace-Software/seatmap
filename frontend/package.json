@@ -11,7 +11,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test src/domain/__tests__/*.test.js tests/lunch-ocr.test.js",
+    "test": "node --test src/domain/__tests__/*.test.js tests/lunch-ocr.test.js src/apps/casa/restaurantClosure.test.js",
     "dev:admin": "vite --config vite.admin.config.js --host 127.0.0.1 --port 5176 --strictPort",
     "build:admin": "vite build --config vite.admin.config.js",
     "dev:cofein": "vite --config vite.cofein.config.js --host 127.0.0.1 --port 5175 --strictPort",

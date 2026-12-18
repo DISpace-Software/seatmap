@@ -273,6 +273,13 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [hallBlock, setHallBlock] = React.useState(emptyHallBlock);
   const [unblockingHallId, setUnblockingHallId] = React.useState(null);
   const [restaurantClosure, setRestaurantClosure] = React.useState(defaultRestaurantClosure);
+  const [savingClosure, setSavingClosure] = React.useState(false);
+  const [closureFeedback, setClosureFeedback] = React.useState(null);
+  // Only a server that returns this array can persist more than one period.
+  const supportsClosurePeriods = isCasaTenant && Array.isArray(restaurantClosure.additionalPeriods);
+  const closurePeriods = supportsClosurePeriods ? [restaurantClosure, ...restaurantClosure.additionalPeriods] : [restaurantClosure];
+  const closureDisabled = isCasaTenant && (savingClosure || restaurantClosure === defaultRestaurantClosure);
+  const closureLabel = (bg, en, ru) => adminLocalText(adminLanguage, bg, en, supportsClosurePeriods ? ru : en);
   const [adminNotice, setAdminNotice] = React.useState("");
   const [adminError, setAdminError] = React.useState("");
   const [pushPermission, setPushPermission] = React.useState(() => {
@@ -2078,33 +2085,67 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     }
   }
 
+  function updateClosurePeriod(index, patch) {
+    setRestaurantClosure(current => index === 0 ? { ...current, ...patch } : {
+      ...current, additionalPeriods: current.additionalPeriods.map((period, i) => i === index - 1 ? { ...period, ...patch } : period),
+    });
+  }
+
+  function removeClosurePeriod(index) {
+    setClosureFeedback(null);
+    const remaining = closurePeriods.filter((_, i) => i !== index);
+    // The server can promote the active/next period to the top level on read.
+    setRestaurantClosure({ ...restaurantClosure, ...remaining[0], additionalPeriods: remaining.slice(1) });
+  }
+
   async function saveRestaurantClosure(event) {
     event.preventDefault();
+    if (savingClosure) return;
     setAdminNotice("");
     setAdminError("");
+    setClosureFeedback(null);
+    function report(message, failed = true) {
+      if (supportsClosurePeriods) setClosureFeedback({ message, failed });
+      else if (failed) setAdminError(message);
+      else setAdminNotice(message);
+    }
 
-    if (!restaurantClosure.startDate || !restaurantClosure.endDate || !restaurantClosure.message.trim()) {
-      setAdminError(adminLanguage === "bg" ? "Попълнете датите и текста на уведомлението." : "Complete the dates and notification text.");
+    if (closurePeriods.some(period => !period.startDate || !period.endDate || !period.message?.trim())) {
+      report(closureLabel("Попълнете датите и текста на уведомлението.", "Complete the dates and notification text.", "Укажите даты и текст уведомления."));
       return;
     }
 
-    const response = await adminFetch(`${API_BASE_URL}/api/restaurant-closure`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(restaurantClosure),
-    });
-
-    if (!response.ok) {
-      setAdminError(await readErrorMessage(response, "Failed to save restaurant closure."));
-      return;
+    const fields = ({ startDate, endDate, message }) => ({ startDate, endDate, message });
+    const payload = supportsClosurePeriods ? {
+      enabled: restaurantClosure.enabled, ...fields(restaurantClosure),
+      additionalPeriods: restaurantClosure.additionalPeriods.map(fields),
+    } : restaurantClosure;
+    setSavingClosure(true);
+    try {
+      const response = await adminFetch(`${API_BASE_URL}/api/restaurant-closure`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        report(await readErrorMessage(response, "Failed to save restaurant closure."));
+        return;
+      }
+      const saved = await response.json();
+      if (supportsClosurePeriods && saved.additionalPeriods?.length !== payload.additionalPeriods.length) {
+        report(adminLocalText(adminLanguage, "Проверете периодите. Сървърът не потвърди всички промени.",
+          "Check the periods. The server did not confirm all changes.", "Проверьте периоды. Сервер подтвердил не все изменения."));
+        return;
+      }
+      setRestaurantClosure(saved);
+      report(supportsClosurePeriods
+        ? adminLocalText(adminLanguage, "Периодите и уведомленията са запазени.", "Closure periods and notices saved.", "Периоды закрытия и уведомления сохранены.")
+        : adminLanguage === "bg" ? "Периодът на затваряне и уведомлението са запазени." : "Restaurant closure and notification saved.", false);
+    } catch {
+      report(adminLocalText(adminLanguage, "Проверете връзката и опитайте отново.", "Check your connection and try again.", "Проверьте соединение и повторите попытку."));
+    } finally {
+      setSavingClosure(false);
     }
-
-    setRestaurantClosure(await response.json());
-    setAdminNotice(
-      adminLanguage === "bg"
-        ? "Периодът на затваряне и уведомлението са запазени."
-        : "Restaurant closure and notification saved."
-    );
   }
 
   async function saveBlacklistEntry(event) {
@@ -5169,18 +5210,24 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                 </section>
                 <form
                   onSubmit={saveRestaurantClosure}
+                  onChange={() => setClosureFeedback(null)}
                   className="mb-8 rounded-[28px] border border-[#c9a56a]/30 bg-[#c9a56a]/[0.08] p-5 md:p-6"
                 >
                   <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                     <div>
                       <div className="section-kicker">
-                        {adminLanguage === "bg" ? "Затвори ресторанта" : "Close restaurant"}
+                        {closureLabel("Затвори ресторанта", "Close restaurant", "Закрытие ресторана")}
                       </div>
                       <h3 className="mt-2 text-2xl font-semibold text-[#fff4df]">
-                        {adminLanguage === "bg" ? "Отпуск или временно затваряне" : "Holiday or temporary closure"}
+                        {supportsClosurePeriods ? adminLocalText(adminLanguage, "Периоди на затваряне", "Closure periods", "Периоды закрытия")
+                          : adminLanguage === "bg" ? "Отпуск или временно затваряне" : "Holiday or temporary closure"}
                       </h3>
                       <p className="mt-2 max-w-2xl text-sm leading-6 text-white/55">
-                        {adminLanguage === "bg"
+                        {supportsClosurePeriods ? adminLocalText(adminLanguage,
+                          "Един превключвател за всички периоди. Между тях трябва да има поне един отворен ден.",
+                          "One switch controls all periods. Leave at least one open day between them.",
+                          "Один переключатель для всех периодов. Между ними оставьте хотя бы один рабочий день.")
+                          : adminLanguage === "bg"
                           ? "Показва уведомление на сайта и автоматично спира онлайн резервациите за целия избран период."
                           : "Shows a website notice and automatically stops online reservations throughout the selected period."}
                       </p>
@@ -5188,65 +5235,77 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                     <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
                       <input name="restaurantClosure.enabled"
                         type="checkbox"
+                        disabled={closureDisabled}
                         checked={restaurantClosure.enabled}
                         onChange={(event) => setRestaurantClosure((current) => ({ ...current, enabled: event.target.checked }))}
                         className="h-5 w-5 accent-[#c9a56a]"
                       />
                       <span className="text-sm font-semibold text-[#fff4df]">
-                        {adminLanguage === "bg" ? "Функцията е активна" : "Closure enabled"}
+                        {closureLabel("Функцията е активна", "Closure enabled", "Закрытие включено")}
                       </span>
                     </label>
                   </div>
 
-                  <div className="mt-5 grid gap-4 md:grid-cols-2">
-                    <label className="block">
-                      <span className="mb-2 block text-sm text-stone-400">
-                        {adminLanguage === "bg" ? "Затворено от" : "Closed from"}
-                      </span>
-                      <input name="restaurantClosure.startDate"
-                        type="date"
-                        value={restaurantClosure.startDate || ""}
-                        onChange={(event) => setRestaurantClosure((current) => ({ ...current, startDate: event.target.value }))}
-                        required
-                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="mb-2 block text-sm text-stone-400">
-                        {adminLanguage === "bg" ? "Затворено до (включително)" : "Closed through (inclusive)"}
-                      </span>
-                      <input name="restaurantClosure.endDate"
-                        type="date"
-                        min={restaurantClosure.startDate || undefined}
-                        value={restaurantClosure.endDate || ""}
-                        onChange={(event) => setRestaurantClosure((current) => ({ ...current, endDate: event.target.value }))}
-                        required
-                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="mt-4 block">
-                    <span className="mb-2 block text-sm text-stone-400">
-                      {adminLanguage === "bg" ? "Текст на уведомлението" : "Notification text"}
-                    </span>
-                    <textarea name="restaurantClosure.message"
-                      value={restaurantClosure.message || ""}
-                      onChange={(event) => setRestaurantClosure((current) => ({ ...current, message: event.target.value }))}
-                      rows={8}
-                      required
-                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 leading-7 outline-none focus:border-amber-300"
-                    />
-                  </label>
+                  {closurePeriods.map((period, index) => {
+                    const prefix = index ? `restaurantClosure.additionalPeriods[${index - 1}]` : "restaurantClosure";
+                    return <fieldset key={prefix} disabled={closureDisabled} className="min-w-0">
+                      {supportsClosurePeriods && <div className="mt-4 flex min-h-11 items-center justify-between border-t border-white/10 pt-2">
+                        <strong className="text-[#f2d39a]">{closureLabel("Период", "Period", "Период")} {index + 1}</strong>
+                        {closurePeriods.length > 1 && <button type="button" onClick={() => removeClosurePeriod(index)}
+                          className="min-h-11 px-2 text-sm text-red-200">
+                          {closureLabel("Премахни периода", "Remove period", "Удалить период")}
+                        </button>}
+                      </div>}
+                      <div className={`${supportsClosurePeriods ? "mt-2" : "mt-5"} grid gap-4 md:grid-cols-2`}>
+                        <label className="block">
+                          <span className="mb-2 block text-sm text-stone-400">{closureLabel("Затворено от", "Closed from", "Закрыто с")}</span>
+                          <input name={`${prefix}.startDate`} type="date" value={period.startDate || ""}
+                            onChange={event => updateClosurePeriod(index, { startDate: event.target.value })} required
+                            className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"/>
+                        </label>
+                        <label className="block">
+                          <span className="mb-2 block text-sm text-stone-400">{closureLabel("Затворено до (включително)", "Closed through (inclusive)", "По (включительно)")}</span>
+                          <input name={`${prefix}.endDate`} type="date" min={period.startDate || undefined} value={period.endDate || ""}
+                            onChange={event => updateClosurePeriod(index, { endDate: event.target.value })} required
+                            className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"/>
+                        </label>
+                      </div>
+                      <label className="mt-4 block">
+                        <span className="mb-2 block text-sm text-stone-400">{closureLabel("Текст на уведомлението", "Notification text", "Текст уведомления")}</span>
+                        <textarea name={`${prefix}.message`} value={period.message || ""}
+                          onChange={event => updateClosurePeriod(index, { message: event.target.value })} rows={supportsClosurePeriods ? 4 : 8} required
+                          className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 leading-7 outline-none focus:border-amber-300"/>
+                      </label>
+                    </fieldset>;
+                  })}
+                  {supportsClosurePeriods && <button type="button" disabled={savingClosure}
+                    onClick={() => {
+                      setClosureFeedback(null);
+                      setRestaurantClosure(current => ({ ...current,
+                        additionalPeriods: [...current.additionalPeriods, { startDate: "", endDate: "", message: "" }],
+                      }));
+                    }}
+                    className="ghost-button mt-3 min-h-11 rounded-2xl px-4 py-3 font-semibold">
+                    + {adminLocalText(adminLanguage, "Добави период", "Add period", "Добавить период")}
+                  </button>}
+                  {supportsClosurePeriods && closureFeedback && (
+                    <p role={closureFeedback.failed ? "alert" : "status"} className={`mt-3 text-sm ${closureFeedback.failed ? "text-red-200" : "text-emerald-200"}`}>
+                      {closureFeedback.message}
+                    </p>
+                  )}
 
                   <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/20 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="text-sm text-white/55">
-                      {restaurantClosure.enabled
+                      {supportsClosurePeriods && restaurantClosure.enabled
+                        ? adminLocalText(adminLanguage, "Онлайн резервациите спират само за избраните периоди.",
+                          "Online bookings pause only during the selected periods.", "Онлайн-бронирование приостанавливается только на выбранные даты.")
+                        : restaurantClosure.enabled
                         ? adminLanguage === "bg" ? "Уведомлението ще се показва автоматично през зададения период." : "The notice will appear automatically during this period."
-                        : adminLanguage === "bg" ? "Функцията е изключена — сайтът приема резервации нормално." : "Disabled — the website accepts reservations normally."}
+                        : closureLabel("Функцията е изключена — сайтът приема резервации нормално.", "Disabled — the website accepts reservations normally.", "Закрытие выключено. Сайт принимает брони в обычном режиме.")}
                     </div>
-                    <button type="submit" className="luxury-button shrink-0 rounded-2xl px-6 py-3 font-semibold">
-                      {adminLanguage === "bg" ? "Запази затварянето" : "Save closure"}
+                    <button type="submit" disabled={closureDisabled} className="luxury-button shrink-0 rounded-2xl px-6 py-3 font-semibold">
+                      {supportsClosurePeriods ? adminLocalText(adminLanguage, "Запази периодите", "Save periods", "Сохранить периоды")
+                        : adminLanguage === "bg" ? "Запази затварянето" : "Save closure"}
                     </button>
                   </div>
                 </form>

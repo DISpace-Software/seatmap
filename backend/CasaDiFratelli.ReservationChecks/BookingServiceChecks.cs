@@ -47,11 +47,75 @@ internal static class BookingServiceChecks
         await CreationAndConfirmationAsync();
         await AutomaticConfirmationAsync();
         await RulesAsync();
+        await HolidayClosuresAsync();
         await AdminCapacityOverrideAsync();
         await FailureAndAtomicityAsync();
         await ConfirmationTemplateAsync();
         await DurableMailAsync();
         await HttpAdaptersAsync();
+    }
+
+    private static async Task HolidayClosuresAsync()
+    {
+        await using var restaurant = await Restaurant.CreateAsync("casa-di-fratelli");
+        restaurant.Clock.Now = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+        var christmas = new DateOnly(2026, 12, 24);
+        var newYear = new RestaurantClosurePeriod(new(2026, 12, 31), new(2027, 1, 1), "New Year");
+        var settings = new RestaurantClosureSettings(true, christmas, christmas.AddDays(1), "Christmas")
+        {
+            AdditionalPeriods = [newYear]
+        };
+        var request = Request();
+        request.ReservedDate = newYear.EndDate;
+        Check((await restaurant.Booking.CreateAsync(request)).Kind == ReservationBookingResultKind.Success,
+            "The January visit must be bookable before the closure is announced");
+        var token = restaurant.Notices.Tokens.Single();
+        var controller = new RestaurantClosureController(restaurant.Closures)
+        {
+            ControllerContext = new() { HttpContext = new DefaultHttpContext() }
+        };
+        Check(await controller.Save(settings) is OkObjectResult, "Two separate holiday periods must save together");
+        foreach (var date in new[] { christmas.AddDays(-1), christmas, christmas.AddDays(1), christmas.AddDays(2),
+                     newYear.StartDate, newYear.EndDate, new DateOnly(2027, 2, 1) })
+        {
+            var display = settings.ForDisplay(date);
+            Check(display.StartDate == (date <= settings.EndDate ? christmas : newYear.StartDate) &&
+                display.Periods().Count() == 2, $"Legacy display must retain both closures and show the next or last one on {date}");
+        }
+        // A tab may still be showing the original primary period after the calendar has advanced.
+        var legacy = new RestaurantClosureSettings(true, christmas, christmas.AddDays(1), "Updated Christmas");
+        Check(await controller.Save(legacy) is OkObjectResult, "An older admin must still be able to edit the first period");
+        var saved = await restaurant.Closures.GetAsync();
+        Check(saved.ForDate(christmas)?.Message == legacy.Message && saved.ForDate(newYear.StartDate) == newYear &&
+            newYear.ReopenDate == new DateOnly(2027, 1, 2), "Omitting additionalPeriods must preserve the New Year closure");
+        var wire = JsonSerializer.SerializeToElement(((OkObjectResult)await controller.Get()).Value);
+        var visible = wire.Deserialize<RestaurantClosureSettings>()!;
+        Check(await controller.Save(visible with { AdditionalPeriods = null }) is OkObjectResult,
+            "The primary period returned today must also round-trip through a legacy editor");
+        saved = await restaurant.Closures.GetAsync();
+
+        static void Closed(ReservationBookingResult result, DateOnly reopen)
+        {
+            var body = JsonSerializer.SerializeToElement(result.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Check(result.Kind == ReservationBookingResultKind.Conflict && body.GetProperty("code").GetString() == "RESTAURANT_CLOSED" &&
+                body.GetProperty("reopenDate").Deserialize<DateOnly>() == reopen, $"Expected a closure until {reopen}");
+        }
+        Closed(await restaurant.Booking.ConfirmByEmailAsync(token), newYear.ReopenDate);
+        Check((await restaurant.Db.Reservations.AsNoTracking().SingleAsync()).Status == "AwaitingEmailConfirmation" &&
+            !await restaurant.Db.CustomerProfiles.AnyAsync() && restaurant.Notices.Confirmed == 0,
+            "A pending confirmation link must not approve a visit after a new closure");
+        for (var date = christmas.AddDays(-1); date <= newYear.ReopenDate; date = date.AddDays(1))
+        {
+            var closed = date.Day is 24 or 25 or 31 or 1;
+            Check(RestaurantClosureService.Contains(saved, date) == closed &&
+                !RestaurantClosureService.Contains(saved with { Enabled = false }, date), $"Incorrect holiday coverage on {date}");
+            request.ReservedDate = date;
+            var result = await restaurant.Booking.CreateAsync(request);
+            if (closed) Closed(result, date < newYear.StartDate ? new DateOnly(2026, 12, 26) : newYear.ReopenDate);
+            else Check(result.Kind == ReservationBookingResultKind.Success, $"The open day {date} must remain bookable");
+        }
+        Check(await restaurant.Db.Reservations.CountAsync() == 8, "Only the original request and seven open dates should exist");
+        Console.WriteLine("PASS: disjoint Christmas and New Year closures, reopening dates, old confirmation links and legacy admin saves.");
     }
 
     private static async Task AdminCapacityOverrideAsync()

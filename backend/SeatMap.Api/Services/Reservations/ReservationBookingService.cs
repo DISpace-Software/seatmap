@@ -77,19 +77,8 @@ public sealed class ReservationBookingService(
         if (ReservationTimeRules.IsPast(request.ReservedDate, request.ReservedTime, now))
             return ReservationBookingResult.Invalid("Reservation date or time has already passed.");
 
-        if (!request.CreatedByAdmin)
-        {
-            var closure = await _closures.GetAsync();
-            if (RestaurantClosureService.Contains(closure, request.ReservedDate))
-            {
-                return ReservationBookingResult.Conflict(new
-                {
-                    message = $"Ресторантът е затворен до {closure.EndDate:dd.MM.yyyy}. Резервации се приемат от {closure.ReopenDate:dd.MM.yyyy}.",
-                    code = "RESTAURANT_CLOSED",
-                    closure.ReopenDate
-                });
-            }
-        }
+        if (!request.CreatedByAdmin && (await _closures.GetAsync()).ForDate(request.ReservedDate) is { } closure)
+            return Closed(closure);
 
         if (!ReservationTimeRules.IsAllowed(request.ReservedTime, request.CreatedByAdmin, brand))
             return ReservationBookingResult.Invalid(request.CreatedByAdmin
@@ -309,6 +298,8 @@ public sealed class ReservationBookingService(
 
         if (reservation.Status != ReservationStatusApproved)
         {
+            if (!reservation.CreatedByAdmin && (await _closures.GetAsync()).ForDate(reservation.ReservedDate) is { } closure)
+                return Closed(closure);
             if (ReservationTimeRules.IsPast(reservation.ReservedDate, reservation.ReservedTime,
                     ReservationTimeRules.GetRestaurantNow(await branding.GetAsync(), _time)))
                 return ReservationBookingResult.Invalid(new { message = "This visit time has passed. Please contact the restaurant." });
@@ -351,6 +342,14 @@ public sealed class ReservationBookingService(
             TableIds = reservation.Tables.Select(t => t.TableCode).ToList()
         });
     }
+
+    private static ReservationBookingResult Closed(RestaurantClosurePeriod period) =>
+        ReservationBookingResult.Conflict(new
+        {
+            message = $"Ресторантът е затворен до {period.EndDate:dd.MM.yyyy}. Резервации се приемат от {period.ReopenDate:dd.MM.yyyy}.",
+            code = "RESTAURANT_CLOSED",
+            period.ReopenDate
+        });
 
     private async Task<bool> IsPubliclyHeldAsync(DateOnly date, List<string> tableIds)
     {

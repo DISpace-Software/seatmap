@@ -55,7 +55,7 @@ public sealed class GuestPreorderService(AppDbContext db, PreorderPolicyService 
         if (reservation.Status is not ("Approved" or "Pending" or "AwaitingEmailConfirmation") || reservation.IsArrived || reservation.HasCompletedVisit || reservation.IsNoShow || reservation.IsWalkIn)
             throw new PreorderException(409, "PREORDER_BOOKING_INACTIVE", "Preorders require an upcoming reservation.");
         var closure = await closures.GetAsync();
-        if ((closure.Enabled && reservation.ReservedDate >= closure.StartDate && reservation.ReservedDate <= closure.EndDate) ||
+        if (RestaurantClosureService.Contains(closure, reservation.ReservedDate) ||
             await zones.IsSelectionClosedAsync(reservation.Area, reservation.Tables.Select(x => x.TableCode)))
             throw new PreorderException(409, "PREORDER_RESTAURANT_CLOSED", "The restaurant or your room is closed. Contact the restaurant.");
         var brand = await branding.GetAsync();
