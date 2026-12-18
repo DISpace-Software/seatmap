@@ -69,7 +69,12 @@ public sealed class PickupCatalogService(
         var menu = catalog && settings.PickupEnabled ? await GetMenuAsync(language, ct) : [];
         return new PickupCatalog(date, local.ToString("HH:mm", Invariant), zone.Id,
             utc.UtcDateTime.ToString("O", Invariant), refresh, settings.PickupEnabled, settings.DiscountPercent,
-            settings.PickupStart, settings.PickupEnd, settings.LunchStart, settings.LunchEnd, slots, lunch, menu);
+            settings.PickupStart, settings.PickupEnd, settings.LunchStart, settings.LunchEnd, slots, lunch, menu)
+        {
+            EmailConfirmationEnabled = branding.NotificationsEnabled &&
+                !string.IsNullOrWhiteSpace(branding.GetEmailConfiguration("RESEND_API_KEY")) &&
+                (branding.IsCasa || !string.IsNullOrWhiteSpace(branding.GetEmailConfiguration("FROM_EMAIL")))
+        };
     }
 
     private async Task<PickupDish[]> GetMenuAsync(string language, CancellationToken ct)

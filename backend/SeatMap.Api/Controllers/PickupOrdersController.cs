@@ -30,6 +30,10 @@ public sealed class PickupOrdersController(PickupOrderService orders) : Controll
     public Task<IActionResult> Queue([FromQuery] bool summary, CancellationToken ct) =>
         Respond(orders.QueueAsync(summary, ct));
 
+    [HttpGet("{id:guid}"), AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator, AdminRoleAccess.Waiter)]
+    public Task<IActionResult> StaffOrder(Guid id, CancellationToken ct) =>
+        Respond(orders.StaffOrderAsync(id, ct));
+
     [HttpPatch("{id:guid}"), RequestSizeLimit(8 * 1024)]
     [AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator, AdminRoleAccess.Waiter)]
     public Task<IActionResult> Update(Guid id, [FromBody] PickupUpdate request, CancellationToken ct) =>

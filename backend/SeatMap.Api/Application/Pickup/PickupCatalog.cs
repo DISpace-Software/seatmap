@@ -72,4 +72,7 @@ public sealed record PickupDish(int Id, string Name, string Description, int Pri
 public sealed record PickupCatalog(
     string Date, string Now, string TimeZoneId, string ServerNowUtc, int RefreshInSeconds,
     bool PickupEnabled, int DiscountPercent, string PickupStart, string PickupEnd, string LunchStart, string LunchEnd,
-    IReadOnlyList<string> Slots, LunchMenu? Lunch, IReadOnlyList<PickupDish> Menu);
+    IReadOnlyList<string> Slots, LunchMenu? Lunch, IReadOnlyList<PickupDish> Menu)
+{
+    public bool EmailConfirmationEnabled { get; init; }
+}

@@ -24,11 +24,30 @@ export function changed(line, data) {
   return !data.menu.some(item => line.key === "menu:" + item.id && line.priceMinor === item.priceMinor);
 }
 
-export function requestBody(lines, data, time, guest) {
+export function contactProblem(guest, data) {
+  const name = guest.guestName.trim();
+  const phone = guest.phone.trim();
+  const email = guest.email?.trim() || "";
+  if (name.length < 2 || name.length > 80) return "invalidName";
+  if (!/^\+?[\d\s().-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) return "invalidPhone";
+  if (email && data.emailConfirmationEnabled !== true) return "emailUnavailable";
+  if (email) {
+    const [user, domain] = email.split("@");
+    if (email.length > 254 || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(email) ||
+        user.length > 64 || user.startsWith(".") || user.endsWith(".") || user.includes("..") ||
+        !domain.includes(".") || domain.split(".").some(part => !part || part.length > 63 ||
+          part.startsWith("-") || part.endsWith("-"))) return "invalidEmail";
+  }
+  return "";
+}
+
+export function requestBody(lines, data, time, guest, language) {
   const lunchItems = lines.filter(line => line.priceMinor === null).map(({ name, quantity }) => ({ name, quantity }));
+  const email = guest.email?.trim();
   return {
     requestId: crypto.randomUUID(),
     guestName: guest.guestName.trim(), phone: guest.phone.trim().replace(/[^\S ]/g, ""), note: guest.note.trim(), date: data.date, time,
+    ...(email && data.emailConfirmationEnabled === true ? { email, language } : {}),
     items: lines.filter(line => line.priceMinor !== null).map(({ key, quantity, priceMinor }) => ({ key, quantity, priceMinor })),
     lunchItems, lunchRevision: lines.some(isLunch) ? data.lunch.revision : "",
     discountPercent: data.discountPercent, totalMinor: totals(lines, data.discountPercent).totalMinor,

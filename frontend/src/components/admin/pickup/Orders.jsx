@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { pickupRequest, usePickupData } from './api.js';
 import { asCents, euros, quote } from './logic.js';
 import { Confirm, Loading, Problem } from './shared.jsx';
@@ -11,7 +11,36 @@ const filters = ['active', 'pending', 'accepted', 'ready', 'closed'];
 const matches = (order, filter) => filter === 'active' ? isOpen(order)
   : filter === 'closed' ? !isOpen(order) : filter === order.status;
 
-function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stale }) {
+function Contact({ order, t }) {
+  const mailStatus = order.status === 'pending' ? (order.emailRequested ? 'requested' : null) : order.emailStatus;
+  const mailText = {
+    requested: t('Поискано е потвърждение по имейл', 'Email confirmation requested', 'Гость попросил подтверждение по почте'),
+    queued: t('Потвърждението чака изпращане', 'Confirmation queued', 'Письмо в очереди на отправку'),
+    sent: t('Потвърждението е изпратено', 'Confirmation sent', 'Письмо отправлено'),
+    failed: t('Неуспешно изпращане. Обадете се на госта.', 'Email failed. Call the guest.', 'Не удалось отправить письмо. Позвоните гостю.'),
+    cancelled: t('Изпращането е отменено', 'Email cancelled', 'Отправка письма отменена'),
+  }[mailStatus];
+  return <div className="pk-contact">
+    <strong>{order.guestName}</strong>
+    <a className="pk-phone" href={'tel:'+order.phone.replace(/[^\d+]/g, '')}>
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <path d="M5 3h4l2 5-3 2c1.6 3.2 3.5 5.2 6.5 6.4l2-3 4.5 2V20c0 1-1 1.5-2 1.5C10 20.7 3.3 14 2.5 5.2 2.5 4 3.5 3 5 3Z"/>
+      </svg>
+      {order.phone}
+    </a>
+    {order.email && <div className="pk-email" data-email-status={mailStatus}>
+      <a href={'mailto:' + encodeURIComponent(order.email).replace('%40', '@')}>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>
+        </svg>
+        <span>{order.email}</span>
+      </a>
+      {mailText && <p>{mailText}</p>}
+    </div>}
+  </div>;
+}
+
+function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stale, focusRef }) {
   const [prices, setPrices] = useState({});
   const [confirmed, setConfirmed] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -50,7 +79,8 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
   }
   const invalidPrices = t('Въведете цена от 0,01 до 1 000 € за всяка порция.',
     'Enter a unit price from €0.01 to €1,000 per portion.', 'Укажите цену каждой порции от 0,01 до 1 000 €.');
-  return <article className="pk-order" data-pickup-order={order.id} data-state={order.status} hidden={hidden} aria-busy={busy}>
+  return <article className="pk-order" data-pickup-order={order.id} data-state={order.status} data-pricing={pricing} hidden={hidden} aria-busy={busy}
+    ref={focusRef} data-focused={focusRef ? 'true' : undefined} tabIndex={-1} aria-label={'#'+order.number+' · '+order.guestName}>
     <header className="pk-order-head">
       <div>
         <span className="pk-number">#{order.number}</span>
@@ -59,57 +89,53 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
           {order.time}
         </time>
       </div>
-      <span className="pk-pill">{labels[order.status]}</span>
-      {late && <strong data-pickup-overdue="" className="pk-late">{t('Закъснява', 'Overdue', 'Просрочен')}</strong>}
+      <div className="pk-state">
+        <span className="pk-pill">{labels[order.status]}</span>
+        {late && <strong data-pickup-overdue="" className="pk-late">{t('Закъснява', 'Overdue', 'Просрочен')}</strong>}
+      </div>
     </header>
-    <div className="pk-contact">
-      <strong>{order.guestName}</strong>
-      <a href={'tel:'+order.phone.replace(/[^\d+]/g, '')}>
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          <path d="M5 3h4l2 5-3 2c1.6 3.2 3.5 5.2 6.5 6.4l2-3 4.5 2V20c0 1-1 1.5-2 1.5C10 20.7 3.3 14 2.5 5.2 2.5 4 3.5 3 5 3Z"/>
-        </svg>
-        {order.phone}
-      </a>
-    </div>
+    <Contact order={order} t={t} />
     {order.note && <p className="pk-note">{order.note}</p>}
-    <ul className="pk-items">
-      {order.items.map(item => {
-        const input = pricing && item.priceMinor == null;
-        const value = prices[item.key] ?? '';
-        const price = item.priceMinor ?? asCents(value);
-        return <li key={item.key}>
-          <div className="pk-row">
-            <b>{item.quantity}×</b>
-            <div className="pk-dish">
-              {item.key.startsWith('lunch:') && <small>{t('От снимката', 'From lunch photo', 'С фото обеда')}</small>}
-              {item.name}
+    <div className="pk-check">
+      <ul className="pk-items">
+        {order.items.map(item => {
+          const input = pricing && item.priceMinor == null;
+          const value = prices[item.key] ?? '';
+          const price = item.priceMinor ?? asCents(value);
+          return <li key={item.key}>
+            <div className="pk-row">
+              <b>{item.quantity}×</b>
+              <div className="pk-dish">
+                {item.key.startsWith('lunch:') && <small>{t('От снимката', 'From lunch photo', 'С фото обеда')}</small>}
+                {item.name}
+              </div>
+              <span>{price == null ? '—' : amountText(item.quantity * price)}</span>
             </div>
-            <span>{price == null ? '—' : amountText(item.quantity * price)}</span>
-          </div>
-          {input && <label className="pk-unit">
-            {t('За порция', 'Per portion', 'За порцию')}
-            <input type="text" inputMode="decimal" autoComplete="off" disabled={disabled}
-              data-lunch-price={item.key} aria-label={t('Цена за порция', 'Unit price', 'Цена за порцию')+' · '+item.name}
-              placeholder="0,00" value={value} aria-invalid={Boolean(value) && price == null}
-              onChange={event => {
-                setPrices({...prices, [item.key]: event.target.value});
-                setConfirmed(false);
-                setError('');
-              }} /> €
-          </label>}
-        </li>;
-      })}
-    </ul>
-    <div className="pk-amount">
-      {!!order.discountPercent && <div>
-        <span>{t('Отстъпка', 'Discount', 'Скидка')} · {order.discountPercent}%</span>
-        <span>−{amountText((amount || order).discountMinor)}</span>
-      </div>}
-      <div>
-        <span>{!amount ? t('Без обедните ястия', 'Excluding lunch', 'Без стоимости обеда')
-          : step ? t('За плащане на място', 'Pay at pickup', 'К оплате при выдаче')
-            : t('Общо', 'Total', 'Итого')}</span>
-        <strong data-pickup-total="" data-partial={!amount}>{amountText((amount || order).totalMinor)}</strong>
+            {input && <label className="pk-unit">
+              {t('За порция', 'Per portion', 'За порцию')}
+              <input type="text" inputMode="decimal" autoComplete="off" disabled={disabled}
+                data-lunch-price={item.key} aria-label={t('Цена за порция', 'Unit price', 'Цена за порцию')+' · '+item.name}
+                placeholder="0,00" value={value} aria-invalid={Boolean(value) && price == null}
+                onChange={event => {
+                  setPrices({...prices, [item.key]: event.target.value});
+                  setConfirmed(false);
+                  setError('');
+                }} /> €
+            </label>}
+          </li>;
+        })}
+      </ul>
+      <div className="pk-amount">
+        {!!order.discountPercent && <div>
+          <span>{t('Отстъпка', 'Discount', 'Скидка')} · {order.discountPercent}%</span>
+          <span>−{amountText((amount || order).discountMinor)}</span>
+        </div>}
+        <div>
+          <span>{!amount ? t('Без обедните ястия', 'Excluding lunch', 'Без стоимости обеда')
+            : step ? t('За плащане на място', 'Pay at pickup', 'К оплате при выдаче')
+              : t('Общо', 'Total', 'Итого')}</span>
+          <strong data-pickup-total="" data-partial={!amount}>{amountText((amount || order).totalMinor)}</strong>
+        </div>
       </div>
     </div>
     {pricing && <div className="pk-price-call">
@@ -138,11 +164,28 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
   </article>;
 }
 
-export default function Orders({ adminFetch, t, active, refresh, ...shared }) {
-  const feed = usePickupData(adminFetch, 'orders', { interval: 10000, paused: !active, refresh });
-  const [filter, setFilter] = useState('active');
+export default function Orders({ adminFetch, t, active, refresh, focusId, focusKey, onOrderChanged, ...shared }) {
+  const feed = usePickupData(adminFetch, 'orders', { interval: 10000, paused: !active, refresh: refresh + '/' + focusKey });
+  const [view, setView] = useState({ filter: 'active', query: '', focusKey: '', target: null });
+  const focusRef = useRef(null);
+  const scrolled = useRef('');
   const [notice, setNotice] = useState('');
-  const [query, setQuery] = useState('');
+  if (focusKey && view.focusKey !== focusKey) {
+    setView({ filter: 'active', query: '', focusKey, target: focusId });
+    setNotice('');
+  }
+  const target = feed.data?.find?.(row => row.id === view.target);
+  const filter = target && !isOpen(target) ? 'closed' : view.filter;
+  const { query } = view;
+  const browse = change => setView({ ...view, filter, target: null, ...change });
+  // Wait for the requested card, including a late first response. Polls must not steal focus again.
+  useLayoutEffect(() => {
+    const card = focusRef.current;
+    if (!active || !card || scrolled.current === view.focusKey) return;
+    scrolled.current = view.focusKey;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ behavior: 'instant', block: card.offsetHeight > window.innerHeight * .85 ? 'start' : 'center' });
+  }, [active, target?.id, view.focusKey]);
   const labels = {
     active: t('Активни', 'Open', 'Активные'),
     pending: t('Нови', 'New', 'Новые'),
@@ -155,10 +198,10 @@ export default function Orders({ adminFetch, t, active, refresh, ...shared }) {
   const statusLabels = {
     ...labels, pending: t('Нова','New','Новый'), accepted: t('Приета','Accepted','Принят'), ready: t('Готова','Ready','Готов'),
   };
-  const rows = Array.isArray(feed.data) ? [...feed.data].sort((a, b) => slot(a).localeCompare(slot(b))) : [];
+  const rows = Array.isArray(feed.data) ? [...feed.data].sort((a, b) => slot(a).localeCompare(slot(b)) * (filter === 'closed' ? -1 : 1)) : [];
   const search = query.trim().toLowerCase().replace(/[\s#]/g, '');
-  const match = row => matches(row, filter) && [row.number, row.guestName, row.phone].some(value =>
-    String(value).toLowerCase().replace(/\s/g, '').includes(search));
+  const match = row => matches(row, filter) && [row.number, row.guestName, row.phone, row.email].some(value =>
+    String(value || '').toLowerCase().replace(/\s/g, '').includes(search));
 
   async function update(order, body) {
     setNotice('');
@@ -166,7 +209,9 @@ export default function Orders({ adminFetch, t, active, refresh, ...shared }) {
       const updated = await pickupRequest(adminFetch, 'orders/'+encodeURIComponent(order.id), {method: 'PATCH', body});
       if (updated.id !== order.id || updated.status !== body.status) throw new Error('Invalid order response');
       feed.replace(previous => previous?.map(row => row.id === updated.id && row.status === order.status ? updated : row));
+      setView(previous => previous.target === updated.id ? { ...previous, target: null } : previous);
       setNotice('#'+updated.number+' · '+statusLabels[updated.status]);
+      onOrderChanged?.(updated);
     } catch (error) {
       if (error.status !== 409) throw error;
       setNotice(t('Поръчката вече е променена. Проверете статуса.', 'The order has changed. Check its status.',
@@ -179,11 +224,16 @@ export default function Orders({ adminFetch, t, active, refresh, ...shared }) {
     <div className="pk-queue">
       <div className="pk-filters">
         {filters.map(key => <button key={key} type="button" data-pickup-filter={key} aria-pressed={filter === key}
-          onClick={() => setFilter(key)}>{labels[key]} <b>{rows.filter(row => matches(row, key)).length}</b></button>)}
+          onClick={() => browse({ filter: key })}>{labels[key]} <b>{rows.filter(row => matches(row, key)).length}</b></button>)}
       </div>
-      <input type="search" autoComplete="off" value={query} onChange={event => setQuery(event.target.value)}
-        placeholder={t('Номер, име или телефон', 'Order, name or phone', 'Номер, имя или телефон')}
-        aria-label={t('Търси поръчка', 'Find order', 'Найти заказ')} />
+      <label className="pk-search">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6" />
+        </svg>
+        <input type="search" autoComplete="off" value={query} onChange={event => browse({ query: event.target.value })}
+          placeholder={t('Номер, име, телефон, имейл', 'Order, name, phone or email', 'Номер, имя, телефон, почта')}
+          aria-label={t('Търси поръчка', 'Find order', 'Найти заказ')} />
+      </label>
     </div>
     {notice && <p role="status" className="pk-notice">{notice}</p>}
     {feed.error && <Problem t={t} error={feed.error} retry={feed.reload} />}
@@ -191,12 +241,15 @@ export default function Orders({ adminFetch, t, active, refresh, ...shared }) {
     {feed.data && !rows.some(match) && <div className="pk-empty">
       <strong>{search || filter !== 'active' ? t('Няма съвпадения', 'No matching orders', 'Нет подходящих заказов')
         : t('Няма активни поръчки', 'No open orders', 'Нет активных заказов')}</strong>
-      <p>{t('Новите поръчки се появяват автоматично.', 'New orders appear automatically.', 'Новые заказы появятся автоматически.')}</p>
+      {search || filter !== 'active'
+        ? <button type="button" onClick={() => browse({ filter: 'active', query: '' })}>
+          {t('Покажи активните', 'Show open orders', 'Показать активные')}</button>
+        : <p>{t('Новите поръчки се появяват автоматично.', 'New orders appear automatically.', 'Новые заказы появятся автоматически.')}</p>}
     </div>}
     <div className="pk-cards">
       {rows.filter(row => isOpen(row) || match(row)).map(order =>
         <Order key={order.id+':'+order.status} order={order} labels={statusLabels} t={t} {...shared}
-          hidden={!match(order)} stale={!!feed.error} onUpdate={update} />
+          focusRef={target?.id === order.id ? focusRef : undefined} hidden={!match(order)} stale={!!feed.error} onUpdate={update} />
       )}
     </div>
   </>;

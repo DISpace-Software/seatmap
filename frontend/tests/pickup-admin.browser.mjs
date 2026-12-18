@@ -22,7 +22,7 @@ function fixture(number, time, status, guestName, mixed = false) {
   };
 }
 
-async function check(role, width, tenant='casa-di-fratelli') {
+async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
   const page = await browser.newPage({viewport:{width, height:width < 600 ? 844 : 1180},
     hasTouch:true, isMobile:true, locale:'bg-BG', timezoneId:'Europe/Sofia', serviceWorkers:'block', reducedMotion:'reduce'});
   page.setDefaultTimeout(18000);
@@ -30,10 +30,11 @@ async function check(role, width, tenant='casa-di-fratelli') {
   const api = '/api/pickup/';
   const errors = [], writes = [], reads = [];
   const orders = [
-    fixture('1042','12:00','pending','Анна Петрова',true),
-    fixture('1043','12:15','pending','Иван Марков'),
-    fixture('1044','12:30','accepted','Елена Стоянова'),
+    {...fixture('1042','12:00','pending','Анна Петрова',true),email:'anna@example.test',emailRequested:true},
+    fixture('1043','12:15',alerts?'accepted':'pending','Иван Марков'),
+    {...fixture('1044','12:30','accepted','Елена Стоянова'),email:'elena@example.test',emailRequested:true,emailStatus:'sent'},
   ];
+  if (alerts) orders.push(fixture('1045','13:00','accepted','Ива Стефанова'));
   let settings = {today, now:'12:05', timeZoneId:'Europe/Sofia', lunchEnabled:false, lunchStart:'11:30',
     lunchEnd:'15:00', pickupEnabled:false, pickupStart:'11:00', pickupEnd:'21:30', leadMinutes:30,
     discountPercent:5, revision:'s1'};
@@ -52,7 +53,15 @@ async function check(role, width, tenant='casa-di-fratelli') {
       const resource = p.slice(api.length);
       if (method === 'GET') {
         reads.push(resource+url.search);
-        if (resource === 'orders') return reply(route, url.searchParams.has('summary') ? {pending:2} : orders);
+        if (resource === 'orders') {
+          if (!url.searchParams.has('summary')) return reply(route,orders);
+          const pendingIds = orders.filter(row => row.status === 'pending').map(row => row.id);
+          return reply(route, { pending:pendingIds.length, ...(alerts || role === 'Waiter' ? { pendingIds } : {}) });
+        }
+        if (alerts && resource.startsWith('orders/')) {
+          const found = orders.find(item => resource === 'orders/'+item.id);
+          if (found) return reply(route,found);
+        }
         if (resource === 'settings') return reply(route,settings);
         if (resource === 'lunch-dictionary') return reply(route,{names:['Пилешка супа','Домашна торта']});
         const date = resource.split('/')[1];
@@ -76,6 +85,7 @@ async function check(role, width, tenant='casa-di-fratelli') {
             Object.assign(order, {needsPricing:false, subtotalMinor:2620, discountMinor:262, totalMinor:2358});
           }
           order.status = payload.status;
+          if (order.email && order.status === 'accepted') order.emailStatus = 'queued';
           return reply(route,order);
         }
         if (method === 'PUT' && resource === 'settings') {
@@ -113,13 +123,111 @@ async function check(role, width, tenant='casa-di-fratelli') {
   const tab = key => app.locator('[data-pickup-tab="'+key+'"]');
   const card = i => app.locator('[data-pickup-order="'+orders[i].id+'"]');
   const status = (i,key) => card(i).locator('[data-pickup-status="'+key+'"]');
+  const search = app.getByRole('searchbox');
   const capture = async view => {
-    assert.ok(await app.evaluate(el => el.scrollWidth <= el.clientWidth + 1), view+' overflows');
+    const surface = view === 'alert' ? page.locator('[data-online-alert]') : app;
+    assert.ok(await surface.evaluate(el => el.scrollWidth <= el.clientWidth + 1), view+' overflows');
+    if (view === 'queue') {
+      assert.ok(await page.locator('.admin-hero-panel').evaluate(panel => {
+        const bounds = panel.getBoundingClientRect();
+        return [...panel.querySelectorAll('button')].every(button => {
+          const box = button.getBoundingClientRect();
+          return box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1 && box.left >= bounds.left - 1 && box.right <= bounds.right + 1;
+        });
+      }), 'Pickup header clips controls');
+    }
     assert.equal(await page.getByText('Invalid floor plan response.').count(),0);
     if (!process.env.SEATMAP_SCREENSHOTS) return;
     await page.evaluate(() => window.scrollTo({top:0,behavior:'instant'}));
-    await page.screenshot({path:path.join(process.env.SEATMAP_SCREENSHOTS,'pickup-'+role+'-'+width+'-'+view+'.png'),animations:'disabled',fullPage:true, timeout:45000});
+    await page.screenshot({path:path.join(process.env.SEATMAP_SCREENSHOTS,'pickup-'+role+'-'+width+'-'+view+'.png'),animations:'disabled',fullPage:view !== 'alert', timeout:45000});
   };
+  async function checkQuickAccept() {
+    const alert = page.locator('[data-online-alert]');
+    const accept = alert.locator('[data-alert-accept]');
+    const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await alert.getByText(orders[0].guestName, {exact:true}).waitFor();
+    assert.equal(await accept.count(),0,'A photo quote must be priced first');
+    await alert.locator('[data-alert-later]').click();
+    await alert.waitFor({state:'hidden'});
+    assert.deepEqual(writes,[]);
+    // Replace a pending request without changing the pending count.
+    orders[0].status = 'declined';
+    const first = {...fixture('1061','13:15','pending','Гост 1'), email:'guest@example.test', emailRequested:true,
+      note:'Без лук. Ще взема поръчката от ресторанта.'};
+    orders.push(first);
+    await refresh();
+    await alert.getByText(first.guestName, {exact:true}).waitFor();
+    assert.equal(await alert.locator('a').getAttribute('href'),'tel:'+first.phone);
+    assert.equal(await alert.getByText(first.note,{exact:true}).count(),1);
+    assert.ok(await alert.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+        el.scrollWidth <= el.clientWidth;
+    }));
+    await capture('alert');
+    orders.push(fixture('1062','13:30','pending','Гост 2'));
+    await accept.evaluate(button => {button.click(); button.click();});
+    await alert.getByText('Гост 2',{exact:true}).waitFor();
+    assert.deepEqual(writes,[{resource:'orders/'+first.id,payload:{status:'accepted',expectedStatus:'pending'}}]);
+    assert.equal(first.emailStatus,'queued');
+    concurrentChange = true;
+    await accept.click();
+    await alert.waitFor({state:'hidden'});
+    await page.locator('[data-pickup-pending]').waitFor({state:'hidden'});
+    assert.equal(writes.length,2);
+    assert.equal(orders.at(-1).status,'ready','Concurrent change wins');
+    assert.equal(await page.locator('[data-admin-view=home]').count(),1,'Stay on current workspace');
+  }
+  async function checkAlertFocus() {
+    const alert = page.locator('[data-online-alert]');
+    const open = async i => {
+      await alert.getByText(orders[i].guestName, {exact:true}).waitFor();
+      await alert.locator('[data-alert-open]').click();
+      await app.locator('[data-focused=true][data-pickup-order="'+orders[i].id+'"]').waitFor();
+      assert.equal(await tab('orders').getAttribute('aria-pressed'),'true');
+      assert.equal(await app.locator('[data-pickup-filter=active]').getAttribute('aria-pressed'),'true');
+      assert.equal(await search.inputValue(),'');
+      assert.ok(await card(i).evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return document.activeElement === el && rect.top >= -1 && rect.top < innerHeight;
+      }), 'The linked order should be visible and focused');
+    };
+    // A request for a photo quote opens the queue before it has ever been mounted.
+    await open(0);
+    const price = card(0).locator('[data-lunch-price="lunch:0"]');
+    await price.fill('6,50');
+    await app.locator('[data-pickup-filter=closed]').click();
+    await search.fill('xxxxx');
+    await tab('settings').click();
+    await field('pickupEnabled').check();
+    await field('leadMinutes').fill('45');
+
+    // This order is not yet in the paused queue. The fresh response must drive scrolling.
+    const next = { ...fixture('1046','15:30','pending','Виктор Тодоров'), email:'viktor+pickup@example.test',emailRequested:true };
+    orders.push(next);
+    const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await refresh();
+    await open(4);
+    assert.equal(await price.inputValue(),'6,50');
+    assert.equal(writes.length,0);
+    await capture('linked-order');
+    await status(4,'accepted').click();
+    await card(4).locator('[data-email-status="queued"]').waitFor();
+    assert.equal(writes.length,1);
+    assert.deepEqual(writes[0],{resource:'orders/'+next.id,payload:{status:'accepted',expectedStatus:'pending'}});
+    next.emailStatus = 'failed';
+    await refresh();
+    await card(4).locator('[data-email-status="failed"]').getByText(/Обадете се/).waitFor();
+    assert.equal(await card(4).locator('a[href^="tel:"]').getAttribute('href'),'tel:'+next.phone);
+    await search.fill('viktor+');
+    assert.equal(await app.locator('[data-pickup-order]:visible').count(),1);
+    assert.ok(await card(4).isVisible());
+    await capture('mail-failure');
+    await tab('settings').click();
+    assert.ok(await field('pickupEnabled').isChecked());
+    assert.equal(await field('leadMinutes').inputValue(),'45');
+    assert.match(await tab('orders').locator('[data-pickup-pending]').innerText(),/\b1\s*$/);
+  }
   try {
     await page.addInitScript(id => sessionStorage.setItem('seatmap:'+id+':admin-token','mock-session'),tenant);
     await page.goto(origin+'/r/'+tenant+'/admin'+(role==='Waiter' ? '?tab=pickup' : ''));
@@ -129,6 +237,8 @@ async function check(role, width, tenant='casa-di-fratelli') {
       assert.deepEqual(reads,[]);
       return;
     }
+    if (alerts === 'quick') return await checkQuickAccept();
+    if (alerts) return await checkAlertFocus();
     if (role !== 'Waiter') {
       await page.locator('[data-pickup-pending]').waitFor();
       assert.equal(reads[0],'orders?summary=true');
@@ -176,7 +286,8 @@ async function check(role, width, tenant='casa-di-fratelli') {
     await capture('queue');
     if (role === 'Waiter') {
       assert.equal(await app.locator('[data-pickup-tab]').count(),0);
-      assert.ok(reads.every(r => r === 'orders'));
+      assert.ok(reads.every(r => r === 'orders' || r === 'orders?summary=true'));
+      assert.equal(await page.locator('[data-online-alert]').count(),0);
     }
     const price = i => card(0).locator('[data-lunch-price="lunch:'+i+'"]');
     const confirm = card(0).locator('[name=confirmedByPhone]');
@@ -371,6 +482,10 @@ async function check(role, width, tenant='casa-di-fratelli') {
   }
 }
 try {
+  for (const width of [390,820]) await check('Administrator',width,'casa-di-fratelli','quick');
+  console.log('PASS pickup alert snooze, queue handoff, direct acceptance and concurrent change');
+  await check('Owner',820,'casa-di-fratelli',true);
+  console.log('PASS pickup alert focus, drafts and email');
   for (const [role, width, tenant] of [['Owner',820],['Waiter',390,'cofein'],['Kitchen',820],['Administrator',390,'cofein'],['Developer',1180]]) {
     await check(role,width,tenant);
     console.log('PASS pickup admin',role,width);

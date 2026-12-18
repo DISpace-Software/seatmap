@@ -12,14 +12,14 @@ function Icon({ lunch }) {
 }
 
 const labels = {
-  bg: ["Обедно меню", "Вземи от ресторанта", "Моята поръчка", "Днес", "Виж менюто", "Няма свободен час"],
-  en: ["Lunch menu", "Restaurant pickup", "My order", "Today", "View menu", "No times available"],
-  ru: ["Обеденное меню", "Забрать в ресторане", "Мой заказ", "Сегодня", "Смотреть меню", "Нет доступного времени"],
+  bg: ["Обедно меню", "Вземи от ресторанта", "Моята поръчка", "Днес", "от", "Няма свободен час"],
+  en: ["Lunch menu", "Restaurant pickup", "My order", "Today", "from", "No times available"],
+  ru: ["Обеденное меню", "Забрать в ресторане", "Мой заказ", "Сегодня", "с", "Нет доступного времени"],
 };
 
 export function PickupEntry({ pickup, placement }) {
   const { catalog, language, endpoint, order, open } = pickup;
-  const [lunch, title, status, today, see, closed] = labels[language] || labels.bg;
+  const [lunch, title, status, today, earliest, closed] = labels[language] || labels.bg;
   const showLunch = placement !== "hero" && placement !== "delivery" && catalog?.lunch;
   if (!endpoint || (!showLunch && !catalog?.pickupEnabled && !order)) return null;
   const discount = catalog?.discountPercent;
@@ -30,8 +30,9 @@ export function PickupEntry({ pickup, placement }) {
       <span aria-hidden="true">↗</span>
     </button>}
     {catalog?.pickupEnabled && <button type="button" data-pickup-open="menu" onClick={() => open("menu")}>
-      <Icon /><span><strong>{title}</strong><small>{catalog.slots.length ? see : closed} · {catalog.pickupStart} – {catalog.pickupEnd}</small></span>
-      {discount > 0 ? <b>−{discount}%</b> : <span aria-hidden="true">→</span>}
+      <Icon /><span><strong>{title}</strong><small>{today} · {catalog.slots.length ? earliest + " " + catalog.slots[0] : closed}</small></span>
+      {discount > 0 && <b>−{discount}%</b>}
+      <span aria-hidden="true">→</span>
     </button>}
     {order && <button type="button" data-pickup-open="status" onClick={() => open("status")}>
       <Icon lunch /><strong>{status}</strong><span aria-hidden="true">→</span>
