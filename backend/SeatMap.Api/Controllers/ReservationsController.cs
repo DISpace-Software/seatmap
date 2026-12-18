@@ -195,6 +195,22 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             IsPublicHold = true
         }));
 
+        // Installed mobile clients only understand a single closure. Publish every
+        // closed day as unavailable on the current plan within the booking window.
+        var closure = await new RestaurantClosureService(_db, _currentTenant).GetAsync();
+        if (closure.Enabled && closure.Periods().Any(p => p.StartDate <= lastPublicReservationDate && p.EndDate >= today))
+        {
+            var plan = await _seasonalZones.Plans.GetAsync();
+            var tables = plan.Tables.Where(t => t.IsActive).Select(t => t.Id).ToArray();
+            var closedDays = Enumerable.Range(0, PublicMaxReservationDaysAhead + 1)
+                .Select(today.AddDays).Where(day => RestaurantClosureService.Contains(closure, day));
+            blocked = blocked.Concat(closedDays.Select(day => (object)new
+            {
+                ReservedDate = day, ReservedTime = "00:00 - 23:59", TableIds = tables,
+                IsPublicHold = true, IsRestaurantClosure = true
+            }));
+        }
+
         var offerNow = DateTime.UtcNow;
         var offers = await _db.WaitlistEntries.AsNoTracking().Where(x => x.Status == "offered" && x.ExpiresAtUtc > offerNow && x.Date >= today && x.Date <= lastPublicReservationDate).ToListAsync();
         return Ok(blocked.Concat(offers.Select(x => (object)new {

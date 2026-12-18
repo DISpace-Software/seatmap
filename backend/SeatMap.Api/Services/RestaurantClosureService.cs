@@ -1,10 +1,16 @@
 using System.Text.Json;
 using SeatMap.Api.Data;
 using SeatMap.Api.Models;
+using SeatMap.Api.Services.Reservations;
 using SeatMap.Api.Services.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace SeatMap.Api.Services;
+
+public sealed record RestaurantClosurePeriod(DateOnly StartDate, DateOnly EndDate, string Message)
+{
+    public DateOnly ReopenDate => EndDate.AddDays(1);
+}
 
 public sealed record RestaurantClosureSettings(
     bool Enabled,
@@ -13,6 +19,25 @@ public sealed record RestaurantClosureSettings(
     string Message)
 {
     public DateOnly ReopenDate => EndDate.AddDays(1);
+    // Omitted by older clients. An explicit empty list removes the extra periods.
+    public List<RestaurantClosurePeriod>? AdditionalPeriods { get; init; }
+
+    public IEnumerable<RestaurantClosurePeriod> Periods() =>
+        (AdditionalPeriods ?? []).Prepend(new RestaurantClosurePeriod(StartDate, EndDate, Message));
+
+    public RestaurantClosurePeriod? ForDate(DateOnly date) => Enabled
+        ? Periods().FirstOrDefault(p => p.StartDate <= date && date <= p.EndDate)
+        : null;
+
+    // Older clients and the home page announcement read only the top-level period.
+    public RestaurantClosureSettings ForDisplay(DateOnly today)
+    {
+        if (AdditionalPeriods is not { Count: > 0 }) return this;
+        var periods = Periods().OrderBy(p => p.StartDate).ToList();
+        var current = periods.FirstOrDefault(p => p.EndDate >= today) ?? periods[^1];
+        periods.Remove(current);
+        return new(Enabled, current.StartDate, current.EndDate, current.Message) { AdditionalPeriods = periods };
+    }
 }
 
 public sealed class RestaurantClosureService
@@ -71,6 +96,34 @@ public sealed class RestaurantClosureService
 
     public async Task<RestaurantClosureSettings> SaveAsync(RestaurantClosureSettings settings)
     {
+        await using var transaction = _db.Database.CurrentTransaction == null
+            ? await RestaurantWriteTransaction.BeginAsync(_db) : null;
+        if (settings.AdditionalPeriods == null)
+        {
+            var current = await GetAsync();
+            if (current.AdditionalPeriods is { Count: > 0 })
+            {
+                var previous = current.Periods().FirstOrDefault(p =>
+                    p.StartDate == settings.StartDate && p.EndDate == settings.EndDate);
+                var otherPeriods = previous != null
+                    ? current.Periods().Where(p => p != previous).ToList()
+                    : current.ForDisplay(GetRestaurantToday()).AdditionalPeriods;
+                settings = settings with { AdditionalPeriods = otherPeriods };
+            }
+        }
+        if (settings.EndDate == DateOnly.MaxValue)
+            throw new ArgumentException("Изберете валидна крайна дата.");
+        if (settings.AdditionalPeriods is { Count: > 0 } extra)
+        {
+            if (extra.Any(p => p == null || p.StartDate == default || p.EndDate < p.StartDate ||
+                p.EndDate == DateOnly.MaxValue || string.IsNullOrWhiteSpace(p.Message)))
+                throw new ArgumentException("Въведете валидни дати и текст за всеки период.");
+            var sorted = settings.Periods().OrderBy(p => p.StartDate).ToArray();
+            for (var i = 1; i < sorted.Length; i++)
+                if (sorted[i].StartDate <= sorted[i - 1].ReopenDate)
+                    throw new ArgumentException("Обединете застъпващите се или последователните периоди.");
+            settings = settings with { AdditionalPeriods = extra.Select(p => p with { Message = p.Message.Trim() }).ToList() };
+        }
         var normalized = Normalize(settings);
         var entity = await _db.AppSettings.FirstOrDefaultAsync(x => x.Key == SettingsKey);
         var json = JsonSerializer.Serialize(normalized);
@@ -84,11 +137,12 @@ public sealed class RestaurantClosureService
         entity.Value = json;
         entity.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        if (transaction != null) await transaction.CommitAsync();
         return normalized;
     }
 
     public static bool Contains(RestaurantClosureSettings settings, DateOnly date) =>
-        settings.Enabled && date >= settings.StartDate && date <= settings.EndDate;
+        settings.ForDate(date) != null;
 
     public static bool IsCurrentlyActive(RestaurantClosureSettings settings)
     {
@@ -106,7 +160,7 @@ public sealed class RestaurantClosureService
         return settings with { StartDate = start, EndDate = end, Message = message };
     }
 
-    private static DateOnly GetRestaurantToday()
+    internal static DateOnly GetRestaurantToday()
     {
         try
         {
