@@ -2,6 +2,7 @@ import { useTenantBranding } from "../../context/TenantBrandingContext";
 import React from "react";
 import OliveSprig from "./OliveSprig";
 import CasaDialog from "./CasaDialog";
+import { casaDeliveryLinks } from "./casaDelivery";
 
 function localText(language, bg, en, ru = bg) {
   if (language === "en") return en;
@@ -14,8 +15,6 @@ export default function HeroSection({ t, language }) {
   const [deliveryOpen, setDeliveryOpen] = React.useState(false);
   const deliveryTitle = localText(language, "Casa di Fratelli у дома", "Casa di Fratelli at home", "Casa di Fratelli дома");
   const directPhone = branding.phone;
-  const takeawayUrl = "https://www.takeaway.com/bg/menu/jorjio-grill-pizzadzordzio-gril-pica?serviceType=delivery&utm_source=google&utm_medium=organic&utm_campaign=foodorder";
-  const glovoUrl = "https://glovoapp.com/en/bg/plovdiv/stores/jorjio-grill-pizza-pdv";
 
   return (
     <section className="site-hero relative min-h-[calc(100vh-92px)] overflow-hidden">
@@ -117,12 +116,17 @@ export default function HeroSection({ t, language }) {
               </button>
             </div>
             <div className="mt-6 grid gap-3">
-              <a href={takeawayUrl} target="_blank" rel="noreferrer" className="delivery-card rounded-[22px] border border-[#c9a56a]/20 bg-[#f2d39a]/10 p-4 font-semibold text-[#fff4df] transition hover:border-[#c9a56a]/45">
-                Takeaway
-              </a>
-              <a href={glovoUrl} target="_blank" rel="noreferrer" className="delivery-card rounded-[22px] border border-[#c9a56a]/20 bg-[#f2d39a]/10 p-4 font-semibold text-[#fff4df] transition hover:border-[#c9a56a]/45">
-                Glovo
-              </a>
+              {casaDeliveryLinks(language).map((link) => (
+                <a
+                  key={link.name}
+                  href={link.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="delivery-card rounded-[22px] border border-[#c9a56a]/20 bg-[#f2d39a]/10 p-4 font-semibold text-[#fff4df] transition hover:border-[#c9a56a]/45"
+                >
+                  {link.name}
+                </a>
+              ))}
               <a href={`tel:${directPhone}`} className="rounded-[22px] border border-emerald-300/25 bg-emerald-400/12 p-4 font-semibold text-emerald-100 transition hover:border-emerald-200/45">
                 {localText(language, "Поръчай директно и вземи от ресторанта · 10% отстъпка", "Order direct and pick up · 10% discount", "Заказать напрямую и забрать из ресторана · скидка 10%")}
                 <span className="mt-1 block text-sm font-normal text-emerald-100/65">088 821 8318</span>

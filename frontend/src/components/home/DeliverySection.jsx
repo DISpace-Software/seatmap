@@ -1,18 +1,5 @@
 import { useTenantBranding } from "../../context/TenantBrandingContext";
-const deliveryLinks = [
-  {
-    key: "takeaway",
-    name: "Takeaway.com",
-    tone: "bg-[#ff7a1a]",
-    href: "https://www.takeaway.com/bg/menu/jorjio-grill-pizzadzordzio-gril-pica?serviceType=delivery&utm_source=google&utm_medium=organic&utm_campaign=foodorder",
-  },
-  {
-    key: "glovo",
-    name: "Glovo",
-    tone: "bg-[#ffc244]",
-    href: "https://glovoapp.com/en/bg/plovdiv/stores/jorjio-grill-pizza-pdv",
-  },
-];
+import { casaDeliveryLinks } from "./casaDelivery";
 
 function ExternalIcon() {
   return (
@@ -45,24 +32,24 @@ export default function DeliverySection({ language }) {
           <p className="mt-6 max-w-xl text-base leading-8 text-stone-400">
             {localText(
               language,
-              "Поръчайте през Takeaway или Glovo - за обяд, вечеря или спокойна вечер с любимия вкус.",
-              "Order through Takeaway or Glovo for lunch, dinner, or an easy evening with your favorite flavors.",
-              "Закажите через Takeaway или Glovo - для обеда, ужина или спокойного вечера с любимым вкусом."
+              "Поръчайте любимите си ястия за вкъщи през Wolt или Glovo.",
+              "Order your favorite dishes for delivery with Wolt or Glovo.",
+              "Закажите любимые блюда с доставкой на дом через Wolt или Glovo."
             )}
           </p>
         </div>
 
         <div className="grid gap-4">
-          {deliveryLinks.map((link) => (
+          {casaDeliveryLinks(language).map((link) => (
             <a
-              key={link.key}
+              key={link.name}
               href={link.href}
               target="_blank"
               rel="noreferrer"
               className="delivery-card group flex items-center justify-between gap-4 rounded-[22px] border border-[#c9a56a]/18 bg-[#f2d39a]/10 p-5 transition hover:-translate-y-1 hover:border-[#c9a56a]/42"
             >
               <span className="flex min-w-0 items-center gap-4">
-                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${link.tone} text-sm font-black text-stone-950 shadow-lg shadow-black/10`}>
+                <span aria-hidden="true" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${link.tone} text-sm font-black text-stone-950 shadow-lg shadow-black/10`}>
                   {link.name[0]}
                 </span>
                 <span className="min-w-0">

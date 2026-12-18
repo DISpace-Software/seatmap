@@ -46,6 +46,15 @@ try {
     const delivery = page.locator(".site-hero .luxury-button");
     await delivery.press("Enter");
     await page.getByRole("dialog").waitFor();
+    for (const section of [page.locator("#delivery"), page.getByRole("dialog")]) {
+      const providers = section.locator("a.delivery-card");
+      assert.deepEqual(await providers.evaluateAll(links => links.map(a => a.href)), [
+        "https://wolt.com/bg/bgr/plovdiv/restaurant/casa-di-fratelli",
+        "https://glovoapp.com/en/bg/plovdiv/stores/jorjio-grill-pizza-pdv",
+      ]);
+      assert.equal(await section.getByRole("link", { name: /^Wolt/ }).count(), 1);
+    }
+    assert.equal(await page.getByRole("dialog").locator('a[href^="tel:"]').getAttribute("href"), "tel:" + CASA_BRANDING.phone);
     assert.ok(await page.getByRole("dialog").evaluate(el => el.contains(document.activeElement)));
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
