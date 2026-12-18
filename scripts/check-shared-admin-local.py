@@ -131,7 +131,8 @@ def main():
         queue = '/api/pickup/orders'
         catalog = '/api/v1/restaurants/cofein/pickup'
         checkout = catalog + '/orders'
-        for path in (settings, queue, queue + '?summary=true'):
+        dictionary = '/api/pickup/lunch-dictionary'
+        for path in (settings, queue, queue + '?summary=true', dictionary):
             expect(path, expected=401)
             expect(path, token=ca, expected=401)
         original = expect(settings, token=cf)
@@ -173,6 +174,33 @@ def main():
         check('lost checkout responses can be recovered with the secret alone',
               expect(checkout + '/current', headers=header) == receipt)
         expect(url.replace(COFEIN, CASA), tenant=CASA, headers=header, expected=404)
+        path = '/api/pickup/lunch/' + day
+        dish = dict(id=1, name='Морковена супа', category='Супи', description='С джинджифил',
+                    weightGrams=300, priceMinor=295)
+        draft = expect(path, token=cf, method='PUT', data=dict(lunch, published=False, dishes=[dish]))
+        check('an unreviewed list remains private and teaches no names',
+              expect(catalog)['lunch'] is None and expect(dictionary, token=cf) == {'names': []})
+        expect(path, token=cf, method='PUT', data=dict(draft, published=True), expected=400)
+        reviewed = expect(path, token=cf, method='PUT', data=dict(draft, reviewed=True, published=True))
+        check('reviewed names are scoped to one restaurant and not part of the public dictionary',
+              expect(dictionary, token=cf) == {'names': [dish['name']]} and
+              expect(dictionary, token=ca, tenant=CASA) == {'names': []} and
+              expect(catalog)['lunch']['dishes'] == [dish] and 'names' not in expect(catalog))
+        expect(path, token=cf, method='PUT', expected=409,
+               data=dict(date=day, photo=photo, published=False, revision=reviewed['revision']))
+        line2 = dict(key='lunch:1', quantity=1, priceMinor=295)
+        amount = subtotal + line2['priceMinor']
+        ordered = dict(payload, requestId=str(uuid.uuid4()), items=[line, line2], lunchItems=[],
+                       totalMinor=amount - (amount * 10 + 50) // 100)
+        expect(checkout, method='POST', expected=409, data=ordered)
+        ordered['lunchRevision'] = reviewed['revision']
+        expect(checkout, method='POST', expected=409, data=dict(ordered, items=[line, dict(line2, priceMinor=1)]))
+        priced = expect(checkout, method='POST', data=ordered)
+        check('reviewed lunch and regular dishes share one verified discount',
+              priced['totalMinor'] == ordered['totalMinor'] and not priced['needsPricing'] and
+              priced['hasLunch'] and priced['items'][1]['name'] == dish['name'])
+        expect(queue + '/' + priced['id'], method='PATCH', token=cf,
+               data=dict(expectedStatus='pending', status='declined'))
         expect(settings, token=cf, method='PUT', data=dict(original, revision=current['revision']))
         expect(checkout, method='POST', data=dict(payload, requestId=str(uuid.uuid4())), expected=409)
         approve = dict(expectedStatus='pending', status='accepted', confirmedByPhone=True,

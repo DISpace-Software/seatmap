@@ -54,8 +54,9 @@ async function check(role, width, tenant='casa-di-fratelli') {
         reads.push(resource+url.search);
         if (resource === 'orders') return reply(route, url.searchParams.has('summary') ? {pending:2} : orders);
         if (resource === 'settings') return reply(route,settings);
+        if (resource === 'lunch-dictionary') return reply(route,{names:['Пилешка супа','Домашна торта']});
         const date = resource.split('/')[1];
-        if (resource.startsWith('lunch/')) return reply(route,menus[date] || {date,photo:'',published:false,revision:''});
+        if (resource.startsWith('lunch/')) return reply(route,menus[date] || {date,photo:'',published:false,revision:'',dishes:[],reviewed:false});
       } else {
         const payload = req.postDataJSON();
         writes.push({resource,payload});
@@ -108,6 +109,7 @@ async function check(role, width, tenant='casa-di-fratelli') {
   const app = page.locator('.pk-admin');
   const field = name => app.locator('[name="'+name+'"]');
   const action = key => app.locator('[data-pickup-action="'+key+'"]:visible');
+  const dish = (key, index=1) => app.locator('[data-lunch-row="'+index+'"] [data-dish-field="'+key+'"]');
   const tab = key => app.locator('[data-pickup-tab="'+key+'"]');
   const card = i => app.locator('[data-pickup-order="'+orders[i].id+'"]');
   const status = (i,key) => card(i).locator('[data-pickup-status="'+key+'"]');
@@ -148,8 +150,24 @@ async function check(role, width, tenant='casa-di-fratelli') {
       await action('reload').waitFor();
       assert.equal(await action('save-settings').isDisabled(),true);
       assert.equal(await field('pickupEnabled').isChecked(),true);
+      menus[today] = {
+        date:today,photo:await page.evaluate(() => {
+          const sheet = document.createElement('canvas');
+          sheet.width = 600; sheet.height = 850;
+          const ctx = sheet.getContext('2d');
+          ctx.fillStyle = '#fff6db'; ctx.fillRect(0,0,600,850);
+          ctx.fillStyle = '#192326'; ctx.font = 'bold 42px Georgia'; ctx.fillText('Обедно меню',140,140);
+          ctx.font = '22px Georgia'; ctx.fillText('Пилешка пържола с картофки и кетчуп    6,30 €',42,272);
+          return sheet.toDataURL('image/jpeg');
+        }),
+        dishes:[{id:1,name:'Пилешка пържола с картофки и кетчуп',category:'Аламинути',description:'',
+          weightGrams:350,priceMinor:630}],reviewed:false,published:false,revision:'saved-draft',
+      };
       await tab('lunch').click();
-      await field('lunchPhoto').waitFor();
+      await dish('name').waitFor();
+      assert.equal(await dish('price').inputValue(),russian ? '6,30' : '6.30');
+      assert.equal(await field('lunchReviewed').isChecked(),false);
+      assert.equal(await action('publish').isDisabled(),true);
       await capture('lunch');
       await tab('settings').click();
       assert.equal(await field('pickupEnabled').isChecked(),true);
@@ -247,14 +265,78 @@ async function check(role, width, tenant='casa-di-fratelli') {
     assert.match(first.photo,/^data:image\/jpeg;base64,/);
     assert.ok(Buffer.from(first.photo.split(',')[1],'base64').length <= 1048576);
     assert.equal(first.published,true);
+    assert.deepEqual(first.dishes,[]);
+    assert.equal(first.reviewed,false);
     await capture('lunch');
     await action('hide').click();
     await action('publish').waitFor();
     assert.equal(menus[today].published,false);
     assert.equal(writes.at(-1).payload.revision,first.revision);
+
+    // A verified name is an opt-in suggestion only, never a source of prices.
+    await action('recognize').waitFor();
+    await action('add-dish').click();
+    await dish('name').fill('Пилешка супь');
+    await action('suggest-name').waitFor();
+    assert.equal(await dish('name').inputValue(),'Пилешка супь');
+    await dish('price').fill('6,51');
+    await action('suggest-name').click();
+    assert.equal(await dish('name').inputValue(),'Пилешка супа');
+    assert.equal(await dish('price').inputValue(),'6,51');
+    await dish('category').fill('Супи');
+    await dish('weight').fill('0');
+    assert.equal(await action('hide').isDisabled(),true);
+    await dish('weight').fill('10000');
+    assert.equal(await action('hide').isDisabled(),true);
+    await dish('weight').fill('250');
+    await dish('price').fill('1.234');
+    assert.equal(await field('lunchReviewed').isDisabled(),true);
+    await dish('price').fill('6,50');
+    await app.locator('[data-lunch-row="1"] summary').click();
+    await dish('description').fill('С моркови');
+    assert.equal(await action('publish').isDisabled(),true);
+    await action('add-dish').click();
+    await dish('name',2).fill('Печени зеленчуци');
+    await dish('price',2).fill('8.25');
+    await capture('lunch-editor');
+    await action('hide').click();
+    await app.locator('.pk-lunch .pk-notice').waitFor();
+    assert.deepEqual(menus[today].dishes,[
+      {id:1,name:'Пилешка супа',category:'Супи',description:'С моркови',weightGrams:250,priceMinor:650},
+      {id:2,name:'Печени зеленчуци',category:'',description:'',weightGrams:null,priceMinor:825},
+    ]);
+    assert.equal(menus[today].reviewed,false);
+    assert.equal(menus[today].published,false);
+    await field('lunchDate').fill('2026-12-19');
+    await action('preview').waitFor({state:'hidden'});
+    await field('lunchDate').fill(today);
+    await dish('name').waitFor();
+    assert.equal(await dish('name').inputValue(),'Пилешка супа');
+    await field('lunchReviewed').check();
+    assert.equal(await action('publish').isEnabled(),true);
+    await dish('price').fill('10000.01');
+    assert.equal(await field('lunchReviewed').isChecked(),false);
+    assert.equal(await action('hide').isDisabled(),true);
+    await dish('price').fill('6,50');
+    await field('lunchReviewed').check();
+    await action('remove-dish').last().click();
+    await action('confirm').click();
+    assert.equal(await field('lunchReviewed').isChecked(),false);
+    assert.equal(await app.locator('[data-lunch-row]').count(),1);
+    await field('lunchReviewed').check();
+    await action('publish').click();
+    await action('publish').waitFor({state:'hidden'});
+    assert.ok(menus[today].reviewed && menus[today].published && menus[today].dishes.length === 1);
+    assert.ok(reads.includes('lunch-dictionary'));
+    page.once('dialog', dialog => dialog.accept());
+    await field('lunchPhoto').setInputFiles({name:'new.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+    await field('lunchReviewed').waitFor({state:'hidden'});
+    assert.equal(await app.locator('[data-lunch-row]').count(),0);
+    page.once('dialog', dialog => dialog.accept());
     await field('lunchDate').fill('2026-12-19');
     await action('copy').click();
     await action('preview').waitFor();
+    assert.equal(await app.locator('[data-lunch-row]').count(),0);
     conflict=true;
     await action('publish').click();
     await action('reload').waitFor();
@@ -270,6 +352,18 @@ async function check(role, width, tenant='casa-di-fratelli') {
     await action('preview').waitFor({state:'hidden'});
     assert.equal(menus[today].published,false);
     assert.equal(menus[today].photo,'');
+    assert.deepEqual(menus[today].dishes,[]);
+    assert.equal(menus[today].reviewed,false);
+
+    // Older servers only understand the photograph. Never offer an editor that would drop all lines.
+    menus['2026-12-20'] = {date:'2026-12-20',photo:first.photo,published:false,revision:'legacy'};
+    await field('lunchDate').fill('2026-12-20');
+    await action('preview').waitFor();
+    assert.equal(await action('recognize').count(),0);
+    assert.equal(await action('add-dish').count(),0);
+    await action('publish').click();
+    await action('publish').waitFor({state:'hidden'});
+    assert.equal('dishes' in writes.at(-1).payload,false);
   } finally {
     await page.close();
     assert.deepEqual(errors,[]);

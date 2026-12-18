@@ -8,6 +8,7 @@ html:has(.pk-dialog[open]) { overflow:hidden; }
   font:inherit; font-size:15px; line-height:1.55; text-align:left; color-scheme:dark;
 }
 .pk-dialog[open] { display:flex; flex-direction:column; }
+.pk-pages:not([hidden]) { display:contents; }
 .pk-dialog.pk-cofein, html[data-theme="light"] .pk-dialog {
   --bg:#fcf9f2; --surface:#f2ecdf; --ink:#31241b; --mute:#736052; --line:#d9cebb;
   --primary:#2b4939; --on-primary:#fffdf4; --tone:#e3eddf; --accent:#254936; --alert:#8c3812; color-scheme:light;
@@ -42,8 +43,13 @@ html:has(.pk-dialog[open]) { overflow:hidden; }
 .pk-tabs b { margin-left:5px; border-radius:6px; background:var(--tone); color:var(--accent); padding:2px 6px; }
 .pk-scroll, .pk-enlarged { overflow:auto; min-height:0; overscroll-behavior:contain; scrollbar-width:thin; }
 .pk-scroll { padding:16px 26px 10px; }
-.pk-window { justify-content:flex-start; margin-bottom:13px; color:var(--mute); font-size:14px; font-weight:600; }
+.pk-window { margin-bottom:13px; color:var(--mute); font-size:14px; font-weight:600; }
+.pk-hours { display:flex; min-width:0; align-items:center; flex-wrap:wrap; gap:4px 12px; }
+.pk-hours time { flex-basis:100%; color:var(--ink); font-weight:650; }
 .pk-window b { color:var(--accent); background:var(--tone); padding:3px 11px; border-radius:20px; font-variant-numeric:tabular-nums; }
+.pk-dialog button.pk-original { display:flex; flex:none; align-items:center; gap:11px; color:var(--ink); font-size:14px; background:var(--surface); padding:7px 14px; border-radius:14px; }
+.pk-original img { width:32px; height:43px; flex:none; object-fit:cover; object-position:top; border:1px solid var(--line); border-radius:3px; transform:rotate(-5deg); }
+.pk-original span { white-space:nowrap; }
 .pk-footer { border-top:1px solid var(--line); flex-wrap:wrap-reverse; gap:8px; padding-block:13px; }
 .pk-footer a { display:inline-flex; align-items:center; min-height:44px; gap:9px; color:var(--ink); font-size:14px; font-weight:600; text-decoration:none; }
 .pk-footer a span { font-size:20px; }
@@ -57,6 +63,7 @@ html:has(.pk-dialog[open]) { overflow:hidden; }
 .pk-photo > span span { padding-left:6px; }
 .pk-enlarged { position:relative; }
 .pk-enlarged img { display:block; max-width:none; width:max(130%,850px); height:auto; }
+.pk-enlarged.pk-fit img { width:auto; margin:auto; max-width:100%; max-height:calc(100dvh - 170px); object-fit:contain; }
 .pk-enlarged button.pk-link { position:sticky; top:0; left:0; width:100%; background:var(--surface); }
 .pk-lunch-form, .pk-details { display:grid; align-content:start; gap:16px; }
 .pk-portions { align-items:end; }
@@ -71,6 +78,11 @@ html:has(.pk-dialog[open]) { overflow:hidden; }
 .pk-empty { padding:40px 20px; display:grid; gap:12px; justify-items:center; text-align:center; }
 .pk-empty p { font:500 22px/1.4 Georgia,serif; }
 .pk-list { list-style:none; }
+.pk-category { display:flex; align-items:center; gap:16px; padding:16px 0 2px; color:var(--accent); }
+.pk-category:first-child { padding-top:5px; }
+.pk-category h3 { font:500 25px/1.2 Georgia,serif; overflow-wrap:anywhere; }
+.pk-category::after { content:""; height:1px; background:var(--line); flex:1; }
+.pk-dish:has(+ .pk-category) { border-bottom:none; }
 .pk-dish { border-bottom:1px solid var(--line); padding-block:15px; }
 .pk-dish:last-child { border-bottom:0; }
 .pk-info { flex:1; min-width:0; overflow-wrap:anywhere; }
@@ -103,6 +115,11 @@ html:has(.pk-dialog[open]) { overflow:hidden; }
   .pk-top h2 { font-size:25px; }
   .pk-scroll { padding:13px 17px; }
   .pk-window { margin-bottom:8px; }
+  .pk-hours { gap:3px 6px; font-size:13px; }
+  .pk-window b { padding:2px 6px; }
+  .pk-dialog button.pk-original { padding:6px 10px; gap:8px; font-size:13px; }
+  .pk-original img { width:25px; height:36px; }
+  .pk-category h3 { font-size:22px; }
   .pk-footer { padding:8px 17px max(8px,env(safe-area-inset-bottom)); gap:4px; }
   .pk-footer button.pk-primary { flex:1; padding-inline:10px; min-width:145px; }
   .pk-footer a { font-size:13px; }
@@ -121,6 +138,10 @@ html:has(.pk-dialog[open]) { overflow:hidden; }
   .pk-info h3 { font-size:15px; }
   .pk-summary > div[data-pickup-total] { font-size:16px; }
   .pk-warning { padding:8px 17px; }
+}
+@media (max-width:369px) {
+  .pk-original img { display:none; }
+  .pk-window { gap:8px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .pk-dialog[open] { animation:pk-arrive .2s ease-out; }

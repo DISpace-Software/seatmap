@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { changed, lunchTimes, terminal } from "./model";
 
-function Quantity({ line, t, onChange }) {
+function Quantity({ line, t, onChange, disabled = false }) {
   return <div className="pk-quantity">
     <button type="button" aria-label={t.less + " · " + line.name} onClick={() => onChange(line.quantity - 1)}>−</button>
     <output>{line.quantity}</output>
-    <button type="button" aria-label={t.more + " · " + line.name} disabled={line.quantity >= 20} onClick={() => onChange(line.quantity + 1)}>+</button>
+    <button type="button" aria-label={t.more + " · " + line.name} disabled={disabled || line.quantity >= 20} onClick={() => onChange(line.quantity + 1)}>+</button>
   </div>;
 }
 
@@ -23,41 +23,56 @@ function Summary({ t, quote, declined = false }) {
   </div>;
 }
 
-export function Catalog({ t, data, lines, change, add }) {
+function Dish({ item, itemKey, line, data, t, lunch, available, add, change }) {
+  const weight = lunch ? item.weightGrams && item.weightGrams + " " + t.grams : item.weight;
+  const outdated = line && changed(line, data);
+  return <li className="pk-dish" data-pickup-lunch-dish={lunch ? item.id : undefined}>
+    <div className="pk-info">
+      <h3>{item.name}</h3>
+      {item.description && <p>{item.description}</p>}
+      <div className="pk-price"><b>{t.money(item.priceMinor)}</b>{weight && <small>{weight}</small>}</div>
+    </div>
+    {data.pickupEnabled && (outdated ?
+      <button type="button" className="pk-link" onClick={() => change(line, 0)}>{t.remove}</button>
+      : line ? <Quantity t={t} line={line} onChange={quantity => change(line, quantity)} disabled={!available} />
+      : <button type="button" className="pk-add" aria-label={t.add + " · " + item.name}
+          disabled={!available} data-pickup-add={lunch ? itemKey : item.id}
+          onClick={() => add({ key: itemKey, name: item.name, quantity: 1, priceMinor: item.priceMinor,
+            date: data.date, revision: lunch ? data.lunch.revision : undefined })}>+</button>)}
+  </li>;
+}
+
+export function Catalog({ t, data, lines, change, add, lunch = false }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const categories = [...new Set(data.menu.map(item => item.category).filter(value => typeof value === "string" && value))];
+  const menu = lunch ? data.lunch.dishes : data.menu;
+  const available = (lunch ? lunchTimes(data) : data.slots).length > 0;
+  const categories = [...new Set(menu.map(item => item.category).filter(value => typeof value === "string" && value))];
   const terms = query.toLowerCase().trim().split(/\s+/);
-  const items = data.menu.filter(row => (!category || category === row.category) &&
+  const items = menu.filter(row => (!category || category === row.category) &&
     terms.every(term => (row.name + " " + (row.description || "")).toLowerCase().includes(term)));
+  const selected = new Map(lines.map(line => [line.key, line]));
   return <>
     <div className="pk-search">
-      <input type="search" autoComplete="off" placeholder={t.search} aria-label={t.search}
+      <input type="search" autoComplete="off" placeholder={t.findDish} aria-label={t.search} title={t.search}
         value={query} onChange={event => setQuery(event.target.value)} />
       {categories.length > 1 && <select value={category} aria-label={t.category} onChange={event => setCategory(event.target.value)}>
         <option value="">{t.all}</option>
-        {categories.map(category => <option key={category} value={category}>{t.categoryName(category)}</option>)}
+        {categories.map(category => <option key={category} value={category}>{lunch ? category : t.categoryName(category)}</option>)}
       </select>}
     </div>
-    {!data.slots.length && <p className="pk-note">{t.noSlots}</p>}
-    {!items.length && <div className="pk-empty"><p>{t.noDishes}</p>
+    {data.pickupEnabled && !available && <p className="pk-note">{lunch ? t.noLunchTime : t.noSlots}</p>}
+    {!items.length && <div className="pk-empty"><p role="status">{t.noDishes}</p>
       {(category || query) && <button type="button" className="pk-link" onClick={() => { setCategory(""); setQuery(""); }}>{t.clear}</button>}
     </div>}
     <ul className="pk-list">
-      {items.map(item => {
-        const key = "menu:" + item.id;
-        const line = lines.find(line => line.key === key);
-        return <li key={key} className="pk-dish">
-          <div className="pk-info">
-            <h3>{item.name}</h3>
-            {item.description && <p>{item.description}</p>}
-            <div className="pk-price"><b>{t.money(item.priceMinor)}</b>{item.weight && <small>{item.weight}</small>}</div>
-          </div>
-          {line ? <Quantity t={t} line={line} onChange={quantity => change(line, quantity)} /> :
-            <button type="button" className="pk-add" aria-label={t.add + " · " + item.name}
-              disabled={!data.slots.length} data-pickup-add={item.id}
-              onClick={() => add({ key, name: item.name, quantity: 1, priceMinor: item.priceMinor, date: data.date })}>+</button>}
-        </li>;
+      {items.map((item, index) => {
+        const key = (lunch ? "lunch:" : "menu:") + item.id;
+        const heading = lunch && item.category && items[index - 1]?.category !== item.category;
+        return <Fragment key={key}>
+          {heading && <li className="pk-category"><h3>{item.category}</h3></li>}
+          <Dish {...{ item, data, t, lunch, available, add, change }} itemKey={key} line={selected.get(key)} />
+        </Fragment>;
       })}
     </ul>
   </>;
@@ -74,7 +89,7 @@ export function Lunch({ t, data, add, enlarge, warn }) {
       return;
     }
     const accepted = add({
-      key: "lunch:" + dish.toLowerCase(), name: dish, quantity: +quantity,
+      key: "lunch:photo:" + dish.toLowerCase(), name: dish, quantity: +quantity,
       priceMinor: null, date: data.date, revision: data.lunch.revision,
     });
     if (accepted) { setName(""); setQuantity("1"); }
@@ -85,7 +100,7 @@ export function Lunch({ t, data, add, enlarge, warn }) {
       <img src={data.lunch.photo} alt={t.lunch} />
       <span>{t.zoom} <span aria-hidden="true">↗</span></span>
     </button>
-    {data.pickupEnabled && (lunchTimes(data).length ?
+    {data.pickupEnabled && data.lunch.photoOnly && (lunchTimes(data).length ?
       <form className="pk-lunch-form" onSubmit={submit}>
         <p className="pk-note">{t.lunchNote} {data.discountPercent > 0 && t.lunchDiscount}</p>
         <label>{t.lunchName}
@@ -104,7 +119,7 @@ export function Lunch({ t, data, add, enlarge, warn }) {
 }
 
 export function Cart({ t, data, lines, quote, change, time, selectTime, guest, setGuest, disabled, submit, open, busy }) {
-  const slots = quote.needsPricing ? lunchTimes(data) : data.slots;
+  const slots = quote.hasLunch ? lunchTimes(data) : data.slots;
   const stale = lines.some(line => changed(line, data));
   const formAttr = name => ({
     name, value: guest[name], onChange: event => setGuest({ ...guest, [name]: event.target.value }),
@@ -129,7 +144,7 @@ export function Cart({ t, data, lines, quote, change, time, selectTime, guest, s
         })}
       </ul>
       {stale && <p className="pk-note" role="alert">{t.stale}</p>}
-      <Summary t={t} quote={quote} />
+      {!stale && <Summary t={t} quote={quote} />}
     </fieldset>
     <fieldset className="pk-details" disabled={busy}>
       <label>{t.pickupTime} · {t.today}
@@ -138,7 +153,7 @@ export function Cart({ t, data, lines, quote, change, time, selectTime, guest, s
           {slots.map(slot => <option key={slot} value={slot}>{slot}</option>)}
         </select>
       </label>
-      {!slots.length && <p className="pk-note">{quote.needsPricing ? t.noLunchTime : t.noSlots}</p>}
+      {!slots.length && <p className="pk-note">{quote.hasLunch ? t.noLunchTime : t.noSlots}</p>}
       <label>{t.guestName}<input {...formAttr("guestName")} autoComplete="name" required minLength={2} maxLength={80}/></label>
       <label>{t.phone}<input {...formAttr("phone")} autoComplete="tel" type="tel" inputMode="tel" required maxLength={30}/></label>
       <label>{t.note}<textarea {...formAttr("note")} rows={2} maxLength={400} /></label>

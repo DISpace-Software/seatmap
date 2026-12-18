@@ -6,9 +6,12 @@ const text = {
   status: ["Моята поръчка", "My order", "Мой заказ"],
   close: ["Затвори", "Close", "Закрыть"],
   zoom: ["Увеличи снимката", "Enlarge photo", "Увеличить фото"],
+  photo: ["Виж снимката", "View photo", "Открыть фото"],
+  grams: ["г", "g", "г"],
   fit: ["Покажи цялата снимка", "Fit photo", "Показать фото целиком"],
   today: ["Днес", "Today", "Сегодня"],
   search: ["Ястие или съставка", "Dish or ingredient", "Блюдо или продукт"],
+  findDish: ["Търси ястие", "Find a dish", "Поиск блюда"],
   category: ["Категория", "Category", "Категория"],
   all: ["Всички", "All", "Все"],
   noDishes: ["Няма намерени ястия.", "No dishes found.", "Блюд не найдено."],
@@ -89,5 +92,7 @@ export function messages(language) {
   labels.categoryName = key => food[key]?.[index] || key.replaceAll("-", " ");
   const money = new Intl.NumberFormat(language, { style: "currency", currency: "EUR", minimumFractionDigits: 2 });
   labels.money = cents => money.format(cents / 100);
+  const date = new Intl.DateTimeFormat(language, { day: "numeric", month: "long", timeZone: "UTC" });
+  labels.day = value => date.format(new Date(value + "T00:00:00Z"));
   return labels;
 }

@@ -40,6 +40,8 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
     private static Guid ReceiptId(string token) =>
         new(SHA256.HashData(Encoding.ASCII.GetBytes("pickup:" + token)).AsSpan(0, 16));
 
+    private static bool IsLunch(PickupItem item) => item.Key.StartsWith("lunch:", StringComparison.Ordinal);
+
     private static PickupRequest Validate(PickupRequest input)
     {
         var name = input.GuestName?.Trim();
@@ -63,7 +65,7 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         {
             GuestName = name, Phone = phone, Note = note,
             LunchItems = lunch.Select(x => x with { Name = x.Name.Trim() }).ToArray(),
-            LunchRevision = lunch.Length == 0 ? null : input.LunchRevision
+            LunchRevision = lunch.Length > 0 || input.Items.Any(IsLunch) ? input.LunchRevision : null
         };
     }
 
@@ -73,7 +75,22 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         if (current.Date != request.Date || !current.Slots.Contains(request.Time)) throw Conflict("SLOT_UNAVAILABLE");
         if (current.DiscountPercent != request.DiscountPercent) throw Conflict("PRICE_CHANGED");
 
-        var dishes = current.Menu.ToDictionary(x => $"menu:{x.Id}");
+        var dishes = current.Menu.ToDictionary(x => $"menu:{x.Id}", x => (x.Name, x.PriceMinor));
+        var fromList = request.Items.Any(IsLunch);
+        var fromPhoto = request.LunchItems is { Length: > 0 };
+        if (fromList || fromPhoto)
+        {
+            // A revision identifies both the prices and the order mode. Never
+            // accept a free-text substitute for a reviewed dish, or vice versa.
+            if (current.Lunch is not { Revision.Length: > 0 } lunch || lunch.Revision != request.LunchRevision ||
+                (fromList && lunch.Dishes.Length == 0) || (fromPhoto && lunch.Dishes.Length > 0))
+                throw Conflict("ITEM_UNAVAILABLE");
+            if (string.CompareOrdinal(request.Time, current.LunchStart) < 0 ||
+                string.CompareOrdinal(request.Time, current.LunchEnd) >= 0) throw Conflict("SLOT_UNAVAILABLE");
+            foreach (var dish in lunch.Dishes)
+                dishes.Add($"lunch:{dish.Id}", (dish.Name, dish.PriceMinor));
+        }
+
         var lines = new List<OrderLine>();
         foreach (var item in request.Items)
         {
@@ -81,14 +98,8 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             if (item.PriceMinor != dish.PriceMinor) throw Conflict("PRICE_CHANGED");
             lines.Add(new(item.Key, dish.Name, dish.PriceMinor, item.Quantity));
         }
-        if (request.LunchItems is { Length: > 0 } lunch)
-        {
-            if (current.Lunch == null || current.Lunch.Revision != request.LunchRevision)
-                throw Conflict("ITEM_UNAVAILABLE");
-            if (string.CompareOrdinal(request.Time, current.LunchStart) < 0 ||
-                string.CompareOrdinal(request.Time, current.LunchEnd) >= 0) throw Conflict("SLOT_UNAVAILABLE");
-            lines.AddRange(lunch.Select((x, i) => new OrderLine($"lunch:{i}", x.Name, null, x.Quantity)));
-        }
+        if (request.LunchItems is { Length: > 0 } photoItems)
+            lines.AddRange(photoItems.Select((x, i) => new OrderLine($"lunch:{i}", x.Name, null, x.Quantity)));
         return lines.ToArray();
     }
 
@@ -192,7 +203,11 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             throw Conflict("ORDER_CHANGED");
 
         var result = receipt with { Status = update.Status };
-        if (update.Status != "accepted" || !receipt.NeedsPricing) return result;
+        if (update.Status != "accepted" || !receipt.NeedsPricing)
+        {
+            if (update.LunchPrices is { Length: > 0 }) throw Invalid("INVALID_PRICES");
+            return result;
+        }
         var prices = update.LunchPrices;
         if (!update.ConfirmedByPhone || prices == null || prices.Length != receipt.Items.Count(x => x.PriceMinor == null) ||
             prices.Any(x => x == null || string.IsNullOrEmpty(x.Key) || x.PriceMinor is < 1 or > 100000) ||

@@ -40,7 +40,8 @@ for name in public_assets:
     ]}],
 }, indent=2) + '\n')
 files = [file for file in destination.rglob('*') if file.is_file()]
-assert all(file.suffix in ('.html', '.js', '.css', '.svg', '.png', '.jpeg', '.txt', '.json') for file in files)
+assert all(file.suffix in ('.html', '.js', '.css', '.svg', '.png', '.jpeg', '.txt', '.json') or
+           file.relative_to(destination).match('assets/lunch-ocr-*/bul.traineddata.gz') for file in files)
 print(json.dumps({'directory': str(destination), 'files': [
     {'path': str(file.relative_to(destination)), 'bytes': file.stat().st_size,
      'sha256': hashlib.sha256(file.read_bytes()).hexdigest()} for file in sorted(files)
