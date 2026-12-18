@@ -78,6 +78,13 @@ public class AppDbContext : DbContext
             entity.HasIndex(x => x.ReservationPreorderId).IsUnique(); entity.HasIndex(x => x.PaidAtUtc);
             entity.HasOne(x => x.Preorder).WithMany().HasForeignKey(x => x.ReservationPreorderId).OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<CustomerProfile>(entity =>
+        {
+            entity.Property(x => x.IsVip).HasDefaultValue(false);
+            entity.Property(x => x.StaffNote).HasMaxLength(1000).HasDefaultValue(string.Empty);
+            entity.Property(x => x.CrmRevision).HasDefaultValue(0);
+        });
+
         modelBuilder.Entity<Reservation>(entity =>
         {
             entity.Property(x => x.GuestName).IsRequired().HasMaxLength(120);
@@ -91,6 +98,7 @@ public class AppDbContext : DbContext
             entity.Property(x => x.GuestManagementTokenHash).HasMaxLength(64);
             entity.Property(x => x.CreatedByAdminName).HasMaxLength(120);
             entity.Property(x => x.DeletedByAdminName).HasMaxLength(120);
+            entity.HasIndex(x => x.CustomerProfileId);
             entity.HasIndex(x => x.OrderAccessToken);
             entity.HasIndex(x => x.EmailConfirmationTokenHash);
             entity.HasIndex(x => x.IsDeleted);

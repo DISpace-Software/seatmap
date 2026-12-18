@@ -48,6 +48,10 @@ async function check(width, tenant) {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     if (p.startsWith('/api/')) {
       if (req.method() === 'OPTIONS') return respond(route, {});
+      if (req.method() === 'POST' && p === '/api/customers/lookup') {
+        assert.equal(url.search, '');
+        return respond(route, {matched:true, frequentNoShow:true, recentNoShows:3});
+      }
       if (req.method() === 'POST' && p === '/api/reservations') {
         const payload = req.postDataJSON();
         creates.push(payload);
@@ -105,6 +109,7 @@ async function check(width, tenant) {
     assert.equal(await field('reservedDate').inputValue(), today);
     await field('guestName').fill('Никола Иванов');
     await field('phone').fill('+359000000008');
+    assert.match(await form.locator('[data-guest-flag=noShow]').innerText(), /90.*3/);
     await field('reservedTime').selectOption('19:00');
     await field('guestCount').fill('2');
     await button(form, 'Запази').click();

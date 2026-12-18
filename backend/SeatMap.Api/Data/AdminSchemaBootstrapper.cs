@@ -7,6 +7,8 @@ public static class AdminSchemaBootstrapper
     public static async Task EnsureAsync(AppDbContext db)
     {
         await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE "Reservations" ADD COLUMN IF NOT EXISTS "CustomerProfileId" integer NULL;
+            CREATE INDEX IF NOT EXISTS "IX_Reservations_CustomerProfileId" ON "Reservations" ("CustomerProfileId");
             ALTER TABLE "Reservations" ADD COLUMN IF NOT EXISTS "BirthDate" date NULL;
             ALTER TABLE "Reservations" ADD COLUMN IF NOT EXISTS "CreatedByAdmin" boolean NOT NULL DEFAULT false;
             ALTER TABLE "Reservations" ADD COLUMN IF NOT EXISTS "CreatedByAdminUserId" integer NULL;
@@ -277,6 +279,9 @@ public static class AdminSchemaBootstrapper
             ALTER TABLE "BlacklistEntries" ADD COLUMN IF NOT EXISTS "Notes" text NULL;
             ALTER TABLE "BlacklistEntries" ADD COLUMN IF NOT EXISTS "CreatedAtUtc" timestamp with time zone NOT NULL DEFAULT now();
 
+            ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "IsVip" boolean NOT NULL DEFAULT false;
+            ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "StaffNote" varchar(1000) NOT NULL DEFAULT '';
+            ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "CrmRevision" integer NOT NULL DEFAULT 0;
             ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "GuestName" text NULL;
             ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "Phone" text NULL;
             ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "Email" text NULL;

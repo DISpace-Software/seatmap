@@ -144,6 +144,23 @@ namespace SeatMap.Api.Migrations
                     b.Property<string>("Phone")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsVip")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("StaffNote")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("");
+
+                    b.Property<int>("CrmRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("ReservationCount")
                         .HasColumnType("INTEGER");
 
@@ -212,6 +229,9 @@ namespace SeatMap.Api.Migrations
 
             modelBuilder.Entity("SeatMap.Api.Models.Reservation", b =>
                 {
+                    b.Property<int?>("CustomerProfileId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("GuestManagementTokenHash")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -289,6 +309,8 @@ namespace SeatMap.Api.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CustomerProfileId");
 
                     b.ToTable("Reservations");
                 });

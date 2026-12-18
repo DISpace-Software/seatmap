@@ -9,6 +9,11 @@ public class Reservation
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public int Id { get; set; }
 
+    // Deliberately not a cascading relationship. The saved ID prevents a deleted
+    // profile's history being reassigned when someone reuses its contact details.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? CustomerProfileId { get; set; }
+
     public string GuestName { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     public string? Email { get; set; }

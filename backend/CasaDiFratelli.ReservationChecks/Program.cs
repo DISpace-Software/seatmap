@@ -15,6 +15,8 @@ using Microsoft.Data.Sqlite;
 static void Check(bool result, string message) { if (!result) throw new Exception(message); }
 await MenuStartupChecks.RunAsync();
 await AdminListChecks.RunAsync();
+await CustomerIdentityChecks.RunAsync();
+await CustomerDirectoryChecks.RunAsync();
 await FloorPlanChecks.RunAsync();
 await GuestCancellationChecks.RunAsync();
 await PreorderChecks.RunAsync();

@@ -2,6 +2,9 @@ using SeatMap.Api.Data;
 using SeatMap.Api.Filters;
 using SeatMap.Api.Models;
 using SeatMap.Api.Services;
+using SeatMap.Api.Services.Customers;
+using SeatMap.Api.Services.Reservations;
+using SeatMap.Api.Services.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,99 +13,81 @@ namespace SeatMap.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [AdminAuthorize(AdminRoleAccess.Administrator, AdminRoleAccess.Owner, AdminRoleAccess.Developer)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class CustomersController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly AuditService _audit;
+    private readonly TenantBrandingService _branding;
+    private readonly TimeProvider _clock;
 
-    public CustomersController(AppDbContext db, AuditService audit)
+    public CustomersController(AppDbContext db, AuditService audit, TenantBrandingService branding, TimeProvider clock)
     {
         _db = db;
         _audit = audit;
+        _branding = branding;
+        _clock = clock;
     }
 
+    private async Task<DateTime> RestaurantNowAsync() =>
+        ReservationTimeRules.GetRestaurantNow(await _branding.GetAsync(), _clock);
+
     [HttpGet]
-    public async Task<IActionResult> Get()
+    public async Task<IActionResult> Get() =>
+        Ok(await CustomerDirectory.LoadAsync(_db, await RestaurantNowAsync(), HttpContext.RequestAborted));
+
+    // Keep contact data out of URLs, and staff notes out of the reservation form.
+    [HttpPost("lookup")]
+    public async Task<IActionResult> Lookup([FromBody] CustomerLookupRequest request)
     {
-        var customers = await _db.CustomerProfiles
-            .OrderByDescending(x => x.LastReservationAtUtc)
-            .ThenBy(x => x.GuestName)
-            .ToListAsync();
+        if (request.Phone?.Length > 50 || request.Email?.Length > 120)
+            return BadRequest(new { code = "INVALID_CONTACT" });
+        if (CustomerIdentity.NormalizePhone(request.Phone).Length == 0 &&
+            CustomerIdentity.NormalizeEmail(request.Email).Length == 0)
+            return Ok(new { Matched = false });
 
-        var reservations = await _db.Reservations
-            .AsNoTracking()
-            .Include(x => x.Tables)
-            .Where(x =>
-                !x.IsDeleted &&
-                !x.IsWalkIn &&
-                !x.IsNoShow &&
-                x.Status != "Cancelled" &&
-                !(x.CreatedByAdmin && (x.Phone == "admin" || x.GuestName == "Admin block")))
-            .OrderByDescending(x => x.ReservedDate)
-            .ThenByDescending(x => x.ReservedTime)
-            .ToListAsync();
-        var birthdayLogs = await _db.MarketingMessageLogs
-            .AsNoTracking()
-            .Where(x => x.CampaignKey == "birthday")
-            .OrderByDescending(x => x.SentAtUtc)
-            .ToListAsync();
+        var result = await CustomerDirectory.LookupAsync(_db, request.Phone, request.Email,
+            DateOnly.FromDateTime(await RestaurantNowAsync()), HttpContext.RequestAborted);
 
-        var result = customers.Select(customer =>
+        if (result == null) return Ok(new { Matched = false });
+        return Ok(new
         {
-            var email = (customer.Email ?? string.Empty).Trim().ToLowerInvariant();
-            var phone = (customer.Phone ?? string.Empty).Trim().ToLowerInvariant();
-            var birthdayEmailLastSentAtUtc = birthdayLogs
-                .Where(log => !string.IsNullOrWhiteSpace(email) && log.CustomerKey == email)
-                .Select(log => (DateTime?)log.SentAtUtc)
-                .FirstOrDefault();
-            var history = reservations
-                .Where(reservation =>
-                {
-                    var reservationEmail = (reservation.Email ?? string.Empty).Trim().ToLowerInvariant();
-                    var reservationPhone = (reservation.Phone ?? string.Empty).Trim().ToLowerInvariant();
-
-                    return (!string.IsNullOrWhiteSpace(email) && reservationEmail == email) ||
-                           (!string.IsNullOrWhiteSpace(phone) && reservationPhone == phone);
-                })
-                .Select(reservation => new
-                {
-                    reservation.Id,
-                    reservation.GuestName,
-                    reservation.Phone,
-                    reservation.Email,
-                    reservation.GuestCount,
-                    reservation.Area,
-                    reservation.ReservedDate,
-                    reservation.ReservedTime,
-                    reservation.Status,
-                    reservation.CreatedByAdmin,
-                    reservation.MarketingConsent,
-                    reservation.IsRegularCustomer,
-                    TableIds = reservation.Tables
-                        .Select(table => table.TableCode)
-                        .OrderBy(table => table)
-                        .ToList()
-                })
-                .ToList();
-
-            return new
-            {
-                customer.Id,
-                customer.GuestName,
-                customer.Phone,
-                customer.Email,
-                ReservationCount = Math.Max(customer.ReservationCount, history.Count),
-                customer.IsRegularCustomer,
-                customer.BirthDate,
-                customer.MarketingConsent,
-                customer.FirstReservationAtUtc,
-                customer.LastReservationAtUtc,
-                BirthdayEmailLastSentAtUtc = birthdayEmailLastSentAtUtc,
-                Reservations = history
-            };
+            Matched = true, result.Visits, result.NoShows, result.RecentNoShows,
+            result.IsVip, result.IsRegularCustomer, result.FrequentNoShow
         });
+    }
 
-        return Ok(result);
+    [HttpPatch("{id:int}/crm")]
+    public async Task<IActionResult> UpdateCrm(int id, [FromBody] UpdateCustomerCrmRequest request)
+    {
+        if (request.CrmRevision is null or < 0 || request.CrmRevision == int.MaxValue ||
+            (request.IsVip == null && request.StaffNote == null))
+            return BadRequest(new { code = "INVALID_CUSTOMER_UPDATE" });
+        if (request.StaffNote?.Length > 1000 || request.StaffNote?.Contains('\0') == true)
+            return BadRequest(new { code = "INVALID_STAFF_NOTE" });
+
+        var ct = HttpContext.RequestAborted;
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var current = await _db.CustomerProfiles.AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new { x.IsVip, x.StaffNote, x.CrmRevision }).SingleOrDefaultAsync(ct);
+        if (current == null) return NotFound(new { code = "CUSTOMER_NOT_FOUND" });
+        if (current.CrmRevision != request.CrmRevision) return Conflict(new { code = "CUSTOMER_CHANGED" });
+
+        var isVip = request.IsVip ?? current.IsVip;
+        var note = request.StaffNote?.Trim() ?? current.StaffNote;
+        var next = current.CrmRevision + 1;
+        // The revision predicate covers another device writing after our read.
+        // Couple the write and audit record, never copy internal free text to logs.
+        var changed = await _db.CustomerProfiles.Where(x => x.Id == id && x.CrmRevision == current.CrmRevision)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.IsVip, isVip)
+                .SetProperty(x => x.StaffNote, note).SetProperty(x => x.CrmRevision, next), ct);
+        if (changed != 1) return Conflict(new { code = "CUSTOMER_CHANGED" });
+        await _audit.RecordAsync(HttpContext, "update-crm", "CustomerProfile", id.ToString(),
+            before: new { current.IsVip, current.CrmRevision },
+            after: new { IsVip = isVip, NoteChanged = note != current.StaffNote, CrmRevision = next });
+        await tx.CommitAsync(ct);
+
+        return Ok(new { Id = id, IsVip = isVip, StaffNote = note, CrmRevision = next });
     }
 
     [HttpPost]
@@ -111,80 +96,69 @@ public class CustomersController : ControllerBase
         var guestName = request.GuestName?.Trim();
         var phone = request.Phone?.Trim();
         var email = request.Email?.Trim();
-
-        if (string.IsNullOrWhiteSpace(guestName))
-            return BadRequest(new { message = "Guest name is required." });
-
-        if (string.IsNullOrWhiteSpace(phone) && string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(guestName) || guestName.Length > 120)
+            return BadRequest(new { message = "Guest name is required and must be at most 120 characters." });
+        var phoneKey = CustomerIdentity.NormalizePhone(phone);
+        var emailKey = CustomerIdentity.NormalizeEmail(email);
+        if (phone?.Length > 50 || email?.Length > 120 || (phoneKey.Length == 0 && emailKey.Length == 0))
             return BadRequest(new { message = "Phone or email is required." });
 
-        var existing = await _db.CustomerProfiles.FirstOrDefaultAsync(x =>
-            (!string.IsNullOrWhiteSpace(email) && x.Email == email) ||
-            (!string.IsNullOrWhiteSpace(phone) && x.Phone == phone));
+        var ct = HttpContext.RequestAborted;
+        await using var tx = await RestaurantWriteTransaction.BeginAsync(_db);
+        var identity = await CustomerIdentity.LoadAsync(_db, ct);
+        var profileId = identity.Resolve(phone, email);
+        if (profileId == null && identity.IsAmbiguous(phone, email))
+            return Conflict(new { code = "AMBIGUOUS_CONTACT" });
 
-        if (existing != null)
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var customer = profileId is int id
+            ? await _db.CustomerProfiles.SingleAsync(x => x.Id == id, ct)
+            : new CustomerProfile { FirstReservationAtUtc = now };
+        customer.GuestName = guestName;
+        if (phoneKey.Length > 0 && string.IsNullOrWhiteSpace(customer.Phone)) customer.Phone = phone;
+        if (emailKey.Length > 0 && string.IsNullOrWhiteSpace(customer.Email))
         {
-            existing.GuestName = guestName;
-            existing.Phone = string.IsNullOrWhiteSpace(existing.Phone) ? phone : existing.Phone;
-            existing.Email = string.IsNullOrWhiteSpace(existing.Email) ? email : existing.Email;
-            existing.BirthDate = request.BirthDate ?? existing.BirthDate;
-            existing.MarketingConsent = existing.MarketingConsent || request.MarketingConsent;
-            existing.LastReservationAtUtc = DateTime.UtcNow;
-
-            await _db.SaveChangesAsync();
-            await _audit.RecordAsync(HttpContext, "update-manual", "CustomerProfile", existing.Id.ToString(), after: existing);
-
-            return Ok(existing);
+            customer.Email = email;
+            customer.MarketingConsent = request.MarketingConsent;
         }
-
-        var customer = new CustomerProfile
+        else if (emailKey.Length > 0 && emailKey == CustomerIdentity.NormalizeEmail(customer.Email))
+            customer.MarketingConsent |= request.MarketingConsent;
+        customer.BirthDate = request.BirthDate ?? customer.BirthDate;
+        customer.LastReservationAtUtc = now;
+        if (profileId == null) _db.CustomerProfiles.Add(customer);
+        await _db.SaveChangesAsync(ct);
+        await _audit.RecordAsync(HttpContext, profileId == null ? "create-manual" : "update-manual",
+            "CustomerProfile", customer.Id.ToString(), after: new { customer.Id, customer.MarketingConsent });
+        await tx.CommitAsync(ct);
+        return Ok(new
         {
-            GuestName = guestName,
-            Phone = phone,
-            Email = email,
-            BirthDate = request.BirthDate,
-            MarketingConsent = request.MarketingConsent,
-            ReservationCount = 0,
-            IsRegularCustomer = false,
-            FirstReservationAtUtc = DateTime.UtcNow,
-            LastReservationAtUtc = DateTime.UtcNow
-        };
-
-        _db.CustomerProfiles.Add(customer);
-        await _db.SaveChangesAsync();
-        await _audit.RecordAsync(HttpContext, "create-manual", "CustomerProfile", customer.Id.ToString(), after: customer);
-
-        return Ok(customer);
+            customer.Id, customer.GuestName, customer.Phone, customer.Email, customer.BirthDate,
+            customer.MarketingConsent, customer.FirstReservationAtUtc, customer.LastReservationAtUtc
+        });
     }
 
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var customer = await _db.CustomerProfiles.FirstOrDefaultAsync(x => x.Id == id);
-        if (customer == null)
-            return NotFound(new { message = "Customer not found." });
+        var ct = HttpContext.RequestAborted;
+        await using var tx = await RestaurantWriteTransaction.BeginAsync(_db);
+        var customer = await _db.CustomerProfiles.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (customer == null) return NotFound(new { message = "Customer not found." });
 
-        var before = new
-        {
-            customer.Id,
-            customer.GuestName,
-            customer.Phone,
-            customer.Email,
-            customer.ReservationCount,
-            customer.IsRegularCustomer,
-            customer.BirthDate,
-            customer.MarketingConsent,
-            customer.FirstReservationAtUtc,
-            customer.LastReservationAtUtc
-        };
-
+        // Pin legacy matches to this ID before removing it. A new customer
+        // receiving a recycled number must not inherit the deleted profile.
+        await CustomerIdentityWriter.BindHistoryAsync(_db, id, await CustomerIdentity.LoadAsync(_db, ct), ct);
         _db.CustomerProfiles.Remove(customer);
-        await _db.SaveChangesAsync();
-        await _audit.RecordAsync(HttpContext, "delete", "CustomerProfile", id.ToString(), before: before);
-
+        await _db.SaveChangesAsync(ct);
+        await _audit.RecordAsync(HttpContext, "delete", "CustomerProfile", id.ToString(),
+            before: new { customer.Id, customer.CrmRevision, customer.IsVip });
+        await tx.CommitAsync(ct);
         return NoContent();
     }
 }
+
+public sealed record UpdateCustomerCrmRequest(bool? IsVip, string? StaffNote, int? CrmRevision);
+public sealed record CustomerLookupRequest(string? Phone, string? Email);
 
 public sealed class CreateCustomerRequest
 {
