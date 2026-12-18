@@ -18,7 +18,7 @@ using SeatMap.Api.Models;
 using SeatMap.Api.Services;
 using SeatMap.Api.Services.Tenancy;
 
-internal static class PickupChecks
+internal static partial class PickupChecks
 {
     private const string Date = "2027-01-21";
     private const string Tomorrow = "2027-01-22";
@@ -82,6 +82,10 @@ internal static class PickupChecks
 
     private static JsonElement Ok(IActionResult result) => JsonSerializer.SerializeToElement(Value<object>(result), Json);
 
+    // The dishes array is recreated by each DB read. Compare the full wire value, not array identity.
+    private static bool SameLunch(LunchMenu? actual, LunchMenu expected) =>
+        JsonSerializer.Serialize(actual, Json) == JsonSerializer.Serialize(expected, Json);
+
     private static void Error(IActionResult result, int status, string code)
     {
         Check(result is ObjectResult response && response.StatusCode == status &&
@@ -99,7 +103,8 @@ internal static class PickupChecks
         await CatalogAsync(casa);
         await OrdersAsync(casa, other);
         await TimeZonesAsync(other);
-        Console.WriteLine($"PASS: {count} pickup checks covering permissions, tenant clocks, menu photos, revisions, prices, orders and privacy.");
+        await StructuredLunchAsync(other);
+        Console.WriteLine($"PASS: {count} pickup checks covering permissions, tenant clocks, menu photos, reviewed dishes, dictionary isolation, revisions, prices, orders and privacy.");
     }
 
     private static async Task RolesAsync(Restaurant r)
@@ -121,6 +126,7 @@ internal static class PickupChecks
             (typeof(PickupCatalogController), nameof(PickupCatalogController.Settings)),
             (typeof(PickupCatalogController), nameof(PickupCatalogController.SaveSettings)),
             (typeof(PickupCatalogController), nameof(PickupCatalogController.Lunch)),
+            (typeof(PickupCatalogController), nameof(PickupCatalogController.LunchDictionary)),
             (typeof(PickupCatalogController), nameof(PickupCatalogController.SaveLunch)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.Queue)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.Update))
@@ -153,10 +159,10 @@ internal static class PickupChecks
         var orders = r.Orders;
         var photo = (await r.PublicAsync()).Lunch!;
         r.Admin.Request.Headers["X-Lunch-Revision"] = photo.Revision;
-        Check(Value<PickupCatalog>(await r.Admin.Get()).Lunch == photo with { Photo = "" },
+        Check(SameLunch(Value<PickupCatalog>(await r.Admin.Get()).Lunch, photo with { Photo = "" }),
             "an exact revision avoids retransmitting the menu photo");
         r.Admin.Request.Headers["X-Lunch-Revision"] = "stale";
-        Check(Value<PickupCatalog>(await r.Admin.Get()).Lunch == photo, "stale client gets a fresh photo");
+        Check(SameLunch(Value<PickupCatalog>(await r.Admin.Get()).Lunch, photo), "stale client gets a fresh photo");
         var dish = new PickupItem("menu:1", 1, 1005);
         var guest = new PickupRequest(Guid.NewGuid(), "Example Guest", "+359 888 123 456", "Pickup test note",
             Date, "12:45", [dish], null, null, 10, 904);
@@ -351,7 +357,7 @@ internal static class PickupChecks
         Error(await r.Admin.SaveLunch(Date, draft, Ct), 409, "VERSION_CONFLICT");
         Check((await r.Catalog.GetLunchAsync(Tomorrow, Ct)) == new LunchMenu(Tomorrow, false, "", ""), "no carry-over between dates");
         await r.SaveAsync(publish with { Date = Tomorrow, Published = false });
-        Check((await r.Catalog.GetLunchAsync(Date, Ct)) == published, "editing tomorrow must preserve today's snapshot");
+        Check(SameLunch(await r.Catalog.GetLunchAsync(Date, Ct), published), "editing tomorrow must preserve today's snapshot");
         Check(await r.Db.AppSettings.CountAsync() == 3 && await r.Db.AuditLogs.CountAsync() == 4 &&
             await r.Db.AuditLogs.AllAsync(a => a.AdminUserId == 1 && a.BeforeJson == null && a.AfterJson == null),
             "one setting per date, single config and content-free audit for successful writes only");

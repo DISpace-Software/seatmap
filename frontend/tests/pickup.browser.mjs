@@ -15,7 +15,13 @@ const base = "http://127.0.0.1:39147";
 const endpoint = "/api/v1/restaurants/" + tenant + "/pickup";
 const storage = "seatmap.pickup." + tenant;
 const id = "1559f9e9-2daa-4394-affe-f57261ff94cb";
+const secondId = "5345e257-d836-4478-b66f-44f155df2db9";
 const date = "2026-12-18";
+const lunchDishes = [
+  { id: 1, category: "Супи", name: "Крем супа от тиква", description: "Печена тиква и джинджифил", weightGrams: 250, priceMinor: 350 },
+  { id: 2, category: "Дневни обедни предложения", name: "Пилешко филе с ориз", description: "", weightGrams: 350, priceMinor: 650 },
+  { id: 3, category: "Десерти", name: "Домашен крем карамел", description: "", weightGrams: null, priceMinor: 300 },
+];
 const dishes = [
   { id: 123, name: "Салата Капрезе", description: "Домати, моцарела, пресен босилек и зехтин", weight: "320 г", category: "salads", priceMinor: 1055 },
   { id: 125, name: "Ризото с манатарки", description: "Ориз арборио, манатарки, пармезан и мащерка", weight: "350 г", category: "mains", priceMinor: 1220 },
@@ -59,6 +65,7 @@ try {
     const errors = [], posts = [], reads = [];
     const photo = await page.evaluate(lunchPhoto);
     const lunch = { date, photo, revision: "r1", published: true };
+    const reviewed = { ...lunch, revision: "r3", reviewed: true, dishes: lunchDishes };
     const catalog = { date, now: "12:00", timeZoneId: "Europe/Sofia", serverNowUtc: "2026-12-18T10:00:00Z",
       refreshInSeconds: 240, pickupEnabled: false, pickupStart: "11:00", pickupEnd: "21:30", discountPercent: 15,
       lunchStart: "11:30", lunchEnd: "15:00", slots: [], lunch: null };
@@ -94,6 +101,13 @@ try {
         if (url.pathname === endpoint + "/orders" && req.method() === "POST") {
           const body = req.postDataJSON();
           posts.push(body);
+          if (posts.length > 1) {
+            receipt = { id: secondId, number: "0043", date, time: body.time, status: "pending", discountPercent: 15,
+              needsPricing: false, hasLunch: true, subtotalMinor: mixed ? 2055 : 1000, discountMinor: mixed ? 308 : 150,
+              totalMinor: mixed ? 1747 : 850, items: body.items.map(row => ({ ...row, name: row.key === "menu:123" ?
+                dishes[0].name : lunchDishes.find(d => row.key === "lunch:" + d.id)?.name })) };
+            return reply(receipt);
+          }
           receipt = { id, number: "0042", date, time: body.time, status: "pending", discountPercent: 15, needsPricing: true,
             hasLunch: true, subtotalMinor: mixed ? 1055 : 0, discountMinor: mixed ? 158 : 0, totalMinor: mixed ? 897 : 0,
             items: [...body.items.map(row => ({ ...row, name: dishes[0].name })),
@@ -101,8 +115,8 @@ try {
           if (!mixed) return route.abort(); // Server succeeded, but client never saw its response.
           return reply(receipt);
         }
-        if (req.method() === "GET" && [endpoint + "/orders/current", endpoint + "/orders/" + id].includes(url.pathname)) {
-          if (!posts[0] || headers["x-pickup-token"] !== posts[0].requestId || url.search) errors.push("token");
+        if (req.method() === "GET" && [endpoint + "/orders/current", endpoint + "/orders/" + receipt?.id].includes(url.pathname)) {
+          if (!posts.length || headers["x-pickup-token"] !== posts.at(-1).requestId || url.search) errors.push("token");
           reads.push(url.pathname);
           return canRecover ? reply(receipt) : reply({ code: "ORDER_NOT_FOUND" }, 404);
         }
@@ -118,10 +132,14 @@ try {
     const dialog = page.locator("dialog[data-pickup-dialog]");
     const launch = (view, placement = "home") => page.locator(`[data-pickup-entry="${placement}"] [data-pickup-open="${view}"]`);
     const tab = view => dialog.locator(`[data-pickup-tab="${view}"]`).click();
-    const update = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+    const update = async () => {
+      const fetched = page.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname === endpoint);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await fetched;
+    };
     const snap = async name => {
       if (!process.env.SEATMAP_SCREENSHOTS) return;
-      await page.screenshot({ path: path.join(process.env.SEATMAP_SCREENSHOTS, [site, "pickup", name, width].join("-") + ".png"),
+      await page.screenshot({ path: path.join(process.env.SEATMAP_SCREENSHOTS, [site, "pickup", name, page.viewportSize().width].join("-") + ".png"),
         animations: "disabled" });
     };
     async function delivery(enabled) {
@@ -158,6 +176,15 @@ try {
     await page.keyboard.press("Escape");
     await zoom.waitFor();
     assert.equal(await dialog.locator("[name=lunchName]").count(), 0);
+    // The reviewed lunch list must also work as a stand-alone read-only menu.
+    const rows = dialog.locator("[data-pickup-lunch-dish]");
+    catalog.lunch = reviewed;
+    await update();
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.locator("h3").allTextContents(), lunchDishes.map(d => d.name));
+    assert.equal(await dialog.locator("[data-pickup-add], [data-pickup-add-lunch]").count(), 0);
+    assert.equal(await rows.last().locator("small").count(), 0);
+    await snap("lunch-list");
     catalog.now = "15:00";
     await update();
     await zoom.waitFor({ state: "hidden" });
@@ -227,6 +254,102 @@ try {
     await dialog.locator(`[data-pickup-total="${receipt.totalMinor}"]`).waitFor();
     await snap("accepted");
     assert.ok(reads.includes(endpoint + "/orders/" + id));
+
+    // A second, fully priced order. Close the first receipt before adding dishes.
+    receipt = { ...receipt, status: "completed" };
+    await dialog.locator("[data-pickup-refresh]").click();
+    await dialog.locator("[data-pickup-status=completed]").waitFor();
+    await dialog.locator(".pk-receipt button").click();
+    if (!mixed) await page.setViewportSize({ width: 820, height: 1024 });
+    const slots = catalog.slots;
+    catalog.lunch = { ...reviewed, reviewed: false, revision: "draft" };
+    catalog.slots = ["15:00", "18:30"];
+    await update();
+    await tab("lunch");
+    await zoom.waitFor();
+    await dialog.locator("[name=lunchName]").waitFor({ state: "hidden" });
+    assert.equal(await rows.count(), 0);
+    catalog.lunch = reviewed;
+    await update();
+    const soup = dialog.locator('[data-pickup-add="lunch:1"]');
+    await soup.waitFor();
+    assert.equal(await soup.isEnabled(), false);
+    catalog.slots = slots;
+    await update();
+    await soup.click();
+    await tab("cart");
+    await dialog.locator('[data-pickup-total="297"]').waitFor(); // 52.5 cent discount rounds up.
+    // A changed price alone must invalidate the cart, even with a reused revision.
+    catalog.lunch = { ...reviewed, dishes: [{ ...lunchDishes[0], priceMinor: 445 }] };
+    await update();
+    await dialog.locator(".pk-stale").waitFor();
+    assert.equal(await dialog.locator("[data-pickup-total]").count(), 0);
+    catalog.lunch = reviewed;
+    await update();
+    await dialog.locator('[data-pickup-total="297"]').waitFor();
+    // Even unchanged prices are invalid if the menu was republished.
+    catalog.lunch = { ...reviewed, revision: "r4" };
+    await update();
+    await dialog.locator(".pk-stale").waitFor();
+    assert.equal(await dialog.locator("[data-pickup-submit]").isEnabled(), false);
+    await dialog.locator(".pk-stale button").click();
+    await tab("lunch");
+    await snap("reviewed");
+    const search = dialog.locator("[type=search]");
+    await search.fill("джинджифил");
+    assert.equal(await rows.count(), 1);
+    await zoom.click();
+    await dialog.locator(".pk-enlarged img").waitFor();
+    await dialog.locator(".pk-enlarged button").click();
+    await page.keyboard.press("Escape");
+    await search.waitFor();
+    assert.ok(await zoom.evaluate(button => button === document.activeElement));
+    assert.equal(await search.inputValue(), "джинджифил");
+    await search.fill("");
+    assert.equal(await search.inputValue(), "");
+    assert.ok(await search.evaluate(input => input === document.activeElement));
+    await rows.nth(2).waitFor();
+    const category = dialog.locator(".pk-search select");
+    await category.selectOption("Супи");
+    assert.equal(await rows.count(), 1);
+    await soup.click();
+    const quantity = rows.first().locator(".pk-quantity");
+    await quantity.locator("button").last().click();
+    assert.equal(await quantity.locator("output").innerText(), "2");
+    await quantity.locator("button").first().click();
+    await category.selectOption({ index: 0 });
+    assert.equal(await category.inputValue(), "");
+    await rows.nth(2).waitFor();
+    await dialog.locator('[data-pickup-add="lunch:2"]').click();
+    assert.ok(await dialog.locator(".pk-scroll").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await snap("reviewed-selected");
+    if (mixed) {
+      await tab("menu");
+      await dialog.locator('[data-pickup-add="123"]').click();
+    }
+    await tab("cart");
+    const total = mixed ? 1747 : 850;
+    assert.equal(await dialog.locator("[data-pickup-total]").getAttribute("data-pickup-total"), String(total));
+    assert.equal(await dialog.locator("[data-pickup-partial]").count(), 0);
+    assert.deepEqual(await dialog.locator("[name=time] option").evaluateAll(options => options.map(o => o.value)), ["", "12:30", "13:15"]);
+    await dialog.locator("[name=time]").selectOption("12:30");
+    await dialog.locator("[name=guestName]").fill("Тест Гост");
+    await dialog.locator("[name=phone]").fill("+359000000000");
+    await snap("reviewed-cart");
+    await dialog.locator("[data-pickup-submit]").evaluate(button => { button.click(); button.click(); });
+    await dialog.locator("[data-pickup-status=pending]").waitFor();
+    assert.equal(posts.length, 2);
+    assert.notEqual(posts[1].requestId, posts[0].requestId);
+    assert.deepEqual(posts[1], { requestId: posts[1].requestId, date, time: "12:30", guestName: "Тест Гост", note: "",
+      phone: "+359000000000", discountPercent: 15, totalMinor: total, lunchRevision: "r4", lunchItems: [],
+      items: [{ key: "lunch:1", quantity: 1, priceMinor: 350 }, { key: "lunch:2", quantity: 1, priceMinor: 650 },
+        ...(mixed ? [{ key: "menu:123", quantity: 1, priceMinor: 1055 }] : [])] });
+    receipt = { ...receipt, status: "accepted" };
+    await dialog.locator("[data-pickup-refresh]").click();
+    await dialog.locator("[data-pickup-status=accepted]").waitFor();
+    assert.equal(await dialog.locator("[data-pickup-total]").getAttribute("data-pickup-total"), String(total));
+    assert.equal(await dialog.locator("[data-pickup-partial]").count(), 0);
+    assert.ok(reads.includes(endpoint + "/orders/" + secondId));
     assert.deepEqual(errors, []);
     await page.close();
   }

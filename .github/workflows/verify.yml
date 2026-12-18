@@ -47,6 +47,7 @@ jobs:
               node frontend/tests/shift-map.browser.mjs .vercel/output/static
               node frontend/tests/map-density.browser.mjs .vercel/output/static
               node frontend/tests/pickup-admin.browser.mjs .vercel/output/static
+              node frontend/tests/lunch-ocr.browser.mjs .vercel/output/static
               node frontend/tests/sommelier-admin.browser.mjs .vercel/output/static
             fi
             if [[ "$target" == casa ]]; then

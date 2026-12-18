@@ -66,6 +66,17 @@ function Frame({ t, close, title, busy, tenant, children }) {
   </dialog>, document.body);
 }
 
+function LunchPhoto({ lunch, t, reviewed, close }) {
+  const [large, setLarge] = useState(!reviewed);
+  return <div className={"pk-enlarged" + (large ? "" : " pk-fit")} tabIndex={0} role="region" aria-label={t.photo}>
+    <button type="button" className="pk-link" autoFocus
+      onClick={reviewed ? () => setLarge(!large) : close}>
+      {large ? t.fit + " −" : t.zoom + " +"}
+    </button>
+    <img src={lunch.photo} alt={t.lunch}/>
+  </div>;
+}
+
 export default function PickupDialog({ pickup }) {
   const { language, endpoint, phone, catalog: data, order, remember, view, open } = pickup;
   const t = useMemo(() => messages(language), [language]);
@@ -76,6 +87,16 @@ export default function PickupDialog({ pickup }) {
   const [busy, setBusy] = useState(false);
   const [warning, warn] = useState("");
   const [zoom, setZoom] = useState(false);
+  const pages = useRef(null);
+  const restoreFocus = useRef(false);
+  // Restore focus in the same commit that makes the list visible. A later
+  // animation frame can steal focus from the guest's next search or tap.
+  useLayoutEffect(() => {
+    if (!zoom && restoreFocus.current) {
+      restoreFocus.current = false;
+      pages.current?.querySelector("[data-pickup-zoom]")?.focus({ preventScroll: true });
+    }
+  }, [zoom]);
   const inFlight = useRef(false);
   const [attempt, setAttempt] = useState(null);
   const status = useReceipt(order && { ...order, endpoint }, view === "status" && !busy, initial, (token, receipt) => {
@@ -84,10 +105,13 @@ export default function PickupDialog({ pickup }) {
   });
   if (!view) return null;
   const quote = totals(lines, data?.discountPercent ?? 0);
-  const slots = quote.needsPricing ? lunchTimes(data) : data?.slots;
+  const slots = quote.hasLunch ? lunchTimes(data) : data?.slots;
   const time = slot && slot.date === data?.date && slot.discountPercent === data?.discountPercent ? slot.time : "";
   const selectTime = time => setSlot(time ? { time, date: data.date, discountPercent: data.discountPercent } : null);
-  const showPhoto = zoom && view === "lunch" && data?.lunch;
+  const showPhoto = zoom && view === "lunch" && data?.lunch?.revision === zoom;
+  const reviewed = view === "lunch" && Boolean(data?.lunch?.dishes.length);
+  const lunchWindow = view === "lunch" || (view === "cart" && quote.hasLunch);
+  const stale = lines.some(line => changed(line, data));
   const lunchOnly = data?.lunch && !data.pickupEnabled;
   const title = view === "status" ? t.status : lunchOnly ? t.lunch : t.title;
 
@@ -99,7 +123,11 @@ export default function PickupDialog({ pickup }) {
   }
   function close() {
     if (inFlight.current) return;
-    if (showPhoto) { setZoom(false); return; }
+    if (showPhoto) {
+      restoreFocus.current = true;
+      setZoom(false);
+      return;
+    }
     warn("");
     setZoom(false);
     pickup.close();
@@ -190,7 +218,8 @@ export default function PickupDialog({ pickup }) {
     if (pickup.error) return <div className="pk-empty"><p role="alert">{t.failure}</p>
       <button type="button" className="pk-link" onClick={pickup.refresh}>{t.retry}</button></div>;
     if (!data || (!data.full && data.pickupEnabled)) return <p className="pk-empty" role="status">{t.loading}</p>;
-    if (view === "lunch") return <Lunch {...{ t, data, add, warn }} enlarge={() => setZoom(true)} />;
+    if (reviewed) return <Catalog key={data.lunch.revision} lunch {...{ t, data, lines, change, add }} />;
+    if (view === "lunch") return <Lunch key={data.lunch?.revision} {...{ t, data, add, warn }} enlarge={() => setZoom(data.lunch.revision)} />;
     if (!data.pickupEnabled) return <p className="pk-empty" role="status">{t.unavailable}</p>;
     if (view === "cart") return <Cart {...{ t, data, lines, quote, change, time, selectTime, guest, setGuest, busy, submit }}
       open={navigate} disabled={Boolean(order) && !busy} />;
@@ -198,10 +227,8 @@ export default function PickupDialog({ pickup }) {
   }
 
   return <Frame {...{ t, title, busy }} close={close} tenant={pickup.tenant}>
-    {showPhoto ? <div className="pk-enlarged" tabIndex={0} role="region" aria-label={t.zoom}>
-      <button type="button" className="pk-link" onClick={() => setZoom(false)}>{t.fit} −</button>
-      <img src={data.lunch.photo} alt={t.lunch}/>
-    </div> : <>
+    {showPhoto && <LunchPhoto lunch={data.lunch} {...{ t, reviewed, close }} />}
+    <div ref={pages} className="pk-pages" hidden={showPhoto}>
       {(data?.pickupEnabled || order) && <div className="pk-tabs">
         {[data?.pickupEnabled && "menu", data?.lunch && "lunch", data?.pickupEnabled && "cart", order && !busy && "status"].filter(Boolean).map(page =>
           <button type="button" disabled={busy} key={page} data-pickup-tab={page} aria-pressed={page === view} onClick={() => navigate(page)}>
@@ -210,8 +237,15 @@ export default function PickupDialog({ pickup }) {
       </div>}
       <div className="pk-scroll" key={view}>
         {view !== "status" && data && <div className="pk-window">
-          <span>{t.today} · {view === "lunch" ? data.lunchStart + "–" + data.lunchEnd : data.pickupStart + "–" + data.pickupEnd}</span>
-          {data.pickupEnabled && data.discountPercent > 0 && <b>−{data.discountPercent}%</b>}
+          <div className="pk-hours">
+            {reviewed && <time dateTime={data.date}>{t.today} · {t.day(data.date)}</time>}
+            <span>{!reviewed && t.today + " · "}{lunchWindow ? data.lunchStart + "–" + data.lunchEnd : data.pickupStart + "–" + data.pickupEnd}</span>
+            {data.pickupEnabled && data.discountPercent > 0 && <b>−{data.discountPercent}%</b>}
+          </div>
+          {reviewed && <button type="button" className="pk-original" data-pickup-zoom="" onClick={() => setZoom(data.lunch.revision)}>
+            <img src={data.lunch.photo} alt="" />
+            <span>{t.photo} <span aria-hidden="true">↗</span></span>
+          </button>}
         </div>}
         {content()}
       </div>
@@ -220,9 +254,9 @@ export default function PickupDialog({ pickup }) {
         {phone && <a href={"tel:" + phone} aria-label={t.call + " " + phone}><span aria-hidden="true">☎</span> {phone}</a>}
         {view !== "status" && view !== "cart" && data?.pickupEnabled && lines.length > 0 &&
           <button type="button" className="pk-primary" onClick={() => navigate("cart")}>
-            {t.openCart} · {count(lines)}{!quote.needsPricing && " · " + t.money(quote.totalMinor)}
+            {t.openCart} · {count(lines)}{!stale && !quote.needsPricing && " · " + t.money(quote.totalMinor)}
           </button>}
       </div>
-    </>}
+    </div>
   </Frame>;
 }

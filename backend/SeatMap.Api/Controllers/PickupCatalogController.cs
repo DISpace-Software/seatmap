@@ -42,6 +42,10 @@ public sealed class PickupCatalogController(PickupCatalogService service, AuditS
         return Ok(await service.GetLunchAsync(date, ct));
     }
 
+    [HttpGet("lunch-dictionary"), AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator)]
+    public async Task<IActionResult> LunchDictionary(CancellationToken ct) =>
+        Ok(await service.GetLunchDictionaryAsync(ct));
+
     [HttpPut("lunch/{date}"), AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator)]
     [RequestSizeLimit(2 * 1024 * 1024)]
     public async Task<IActionResult> SaveLunch(string date, [FromBody] LunchMenu request, CancellationToken ct)

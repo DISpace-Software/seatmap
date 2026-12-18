@@ -1,9 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { lunchOcrAssets } from "./lunch-ocr-assets.js";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), {
+  plugins: [react(), tailwindcss(), lunchOcrAssets(), {
     name: "shared-admin-entry",
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {

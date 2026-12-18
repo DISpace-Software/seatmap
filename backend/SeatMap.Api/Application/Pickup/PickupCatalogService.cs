@@ -12,6 +12,7 @@ public sealed class PickupCatalogService(
     AppDbContext db, TenantBrandingService branding, RestaurantClosureService closures, TimeProvider time)
 {
     private const string SettingsKey = "pickup:settings:v1";
+    private const string DictionaryKey = "pickup:lunch-dictionary:v1";
     private static string LunchKey(string date) => $"pickup:lunch:v1:{date}";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -111,6 +112,9 @@ public sealed class PickupCatalogService(
     public async Task<LunchMenu> GetLunchAsync(string date, CancellationToken ct) =>
         await ReadAsync<LunchMenu>(LunchKey(date), ct) ?? new LunchMenu(date, false, "", "");
 
+    public async Task<LunchDictionary> GetLunchDictionaryAsync(CancellationToken ct) =>
+        await ReadAsync<LunchDictionary>(DictionaryKey, ct) ?? new LunchDictionary([]);
+
     private async Task<T?> ReadAsync<T>(string key, CancellationToken ct) where T : class
     {
         var json = await db.AppSettings.AsNoTracking().Where(x => x.Key == key)
@@ -128,30 +132,49 @@ public sealed class PickupCatalogService(
     }
 
     internal Task<LunchMenu?> SaveLunchAsync(LunchMenu request, HttpContext context, AuditService audit, CancellationToken ct) =>
-        SaveAsync(LunchKey(request.Date), request.Revision, request with { Revision = Guid.NewGuid().ToString("N") },
-            context, audit, ct);
+        SaveAsync(LunchKey(request.Date), request.Revision, request with
+        {
+            Revision = Guid.NewGuid().ToString("N"),
+            Dishes = request.Dishes.Select(x => x.Clean()).ToArray(),
+            Reviewed = request.Reviewed && request.Dishes.Length != 0
+        }, context, audit, ct, request.DishesSupplied);
 
-    private sealed record StoredVersion(string Revision);
+    private sealed record StoredVersion(string Revision, LunchDish[]? Dishes);
 
     private async Task<T?> SaveAsync<T>(string key, string expectedRevision, T next,
-        HttpContext context, AuditService audit, CancellationToken ct) where T : class
+        HttpContext context, AuditService audit, CancellationToken ct, bool dishesSupplied = true) where T : class
     {
         var json = JsonSerializer.Serialize(next, Json);
         await using var transaction = await PickupWrite.BeginAsync(db, ct);
         var current = await ReadAsync<StoredVersion>(key, ct);
-        if ((current?.Revision ?? "") != expectedRevision) return null;
+        if ((current?.Revision ?? "") != expectedRevision || (!dishesSupplied && current?.Dishes is { Length: > 0 }))
+            return null;
 
         var now = time.GetUtcNow().UtcDateTime;
-        if (current == null)
-            db.AppSettings.Add(new AppSetting { Key = key, Value = json, UpdatedAtUtc = now });
-        else
-            await db.AppSettings.Where(x => x.Key == key).ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.Value, json).SetProperty(x => x.UpdatedAtUtc, now), ct);
+        await StoreAsync(key, json, now, current == null, ct);
+        if (next is LunchMenu { Published: true, Reviewed: true, Dishes.Length: > 0 } lunch)
+        {
+            // Inside the same tenant transaction as the publication. Only the
+            // verified spelling is reused; every price remains date-specific.
+            var previous = await ReadAsync<LunchDictionary>(DictionaryKey, ct);
+            var names = lunch.Dishes.Select(x => x.Name).Concat(previous?.Names ?? [])
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(500).ToArray();
+            await StoreAsync(DictionaryKey, JsonSerializer.Serialize(new LunchDictionary(names), Json), now, previous == null, ct);
+        }
 
         // RecordAsync saves the setting and audit entry together. No photo or request
         // content is copied to the audit log.
         await audit.RecordAsync(context, "pickup-update", typeof(T).Name, key);
         await transaction.CommitAsync(ct);
         return next;
+    }
+
+    private async Task StoreAsync(string key, string json, DateTime now, bool create, CancellationToken ct)
+    {
+        if (create)
+            db.AppSettings.Add(new AppSetting { Key = key, Value = json, UpdatedAtUtc = now });
+        else
+            await db.AppSettings.Where(x => x.Key == key).ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.Value, json).SetProperty(x => x.UpdatedAtUtc, now), ct);
     }
 }

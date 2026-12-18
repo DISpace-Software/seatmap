@@ -3,11 +3,29 @@ import { useEffect, useRef, useState } from "react";
 const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const minutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+const validDish = row => Number.isSafeInteger(row?.id) && row.id > 0 &&
+  typeof row.name === "string" && row.name.trim() &&
+  Number.isSafeInteger(row.priceMinor) && row.priceMinor > 0;
+
+function readLunch(lunch, photo) {
+  const rows = lunch.dishes;
+  const photoOnly = rows == null || (Array.isArray(rows) && rows.length === 0);
+  // An unreviewed list or an ambiguous price must never become a guest quote
+  // or silently switch to a free-text order for a different version.
+  const reviewed = lunch.reviewed === true && Array.isArray(rows) && rows.length > 0 && rows.length <= 80 &&
+    rows.every(row => validDish(row) && row.id <= 80 && row.priceMinor <= 1000000 &&
+      row.name.trim().length >= 2 && row.name.length <= 150 &&
+      typeof row.description === "string" && row.description.length <= 400 &&
+      typeof row.category === "string" && row.category.length <= 80 &&
+      (row.weightGrams == null || (Number.isSafeInteger(row.weightGrams) && row.weightGrams > 0 && row.weightGrams <= 9999))) &&
+    new Set(rows.map(row => row.id)).size === rows.length;
+  return { ...lunch, photo, photoOnly, dishes: reviewed ? rows : [] };
+}
 
 // The server owns local opening times. Never use the visitor's time zone to
 // decide whether an old photo or a pickup slot is still available.
 function readCatalog(data, full, savedLunch) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data?.date) || !time.test(data.now) ||
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data?.date) || !Number.isFinite(Date.parse(data.date)) || !time.test(data.now) ||
       typeof data.pickupEnabled !== "boolean" || !Array.isArray(data.slots) ||
       !Number.isInteger(data.discountPercent) || data.discountPercent < 0 || data.discountPercent > 50) {
     throw new Error("Invalid pickup schedule");
@@ -21,10 +39,8 @@ function readCatalog(data, full, savedLunch) {
     typeof data.lunch.revision === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(data.lunch.revision) &&
     time.test(data.lunchStart) && time.test(data.lunchEnd) && data.now >= data.lunchStart && data.now < data.lunchEnd &&
     typeof photo === "string" && photo.length < 1500000 && photo.startsWith("data:image/jpeg;base64,") ?
-      { ...data.lunch, photo } : null;
-  const menu = full && enabled && Array.isArray(data.menu) ? data.menu.filter(row =>
-    Number.isSafeInteger(row?.id) && row.id > 0 && typeof row.name === "string" && row.name.trim() &&
-    Number.isSafeInteger(row.priceMinor) && row.priceMinor > 0) : [];
+      readLunch(data.lunch, photo) : null;
+  const menu = full && enabled && Array.isArray(data.menu) ? data.menu.filter(validDish) : [];
   return { ...data, slots, lunch, menu, full };
 }
 

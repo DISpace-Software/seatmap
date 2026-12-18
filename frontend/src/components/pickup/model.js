@@ -1,11 +1,12 @@
 export const count = lines => lines.reduce((total, line) => total + line.quantity, 0);
 export const terminal = status => status === "completed" || status === "declined";
+const isLunch = line => line.key.startsWith("lunch:");
 
 export function totals(lines, discountPercent) {
   const subtotalMinor = lines.reduce((sum, item) => sum + (item.priceMinor ?? 0) * item.quantity, 0);
   const discountMinor = Math.floor((subtotalMinor * discountPercent + 50) / 100);
   return { subtotalMinor, discountMinor, totalMinor: subtotalMinor - discountMinor, discountPercent,
-    needsPricing: lines.some(item => item.priceMinor === null) };
+    hasLunch: lines.some(isLunch), needsPricing: lines.some(item => item.priceMinor === null) };
 }
 
 export function lunchTimes(data) {
@@ -14,7 +15,12 @@ export function lunchTimes(data) {
 
 export function changed(line, data) {
   if (!data?.pickupEnabled || line.date !== data.date) return true;
-  if (line.priceMinor === null) return line.revision !== data.lunch?.revision;
+  if (isLunch(line)) {
+    if (!data.lunch || line.revision !== data.lunch.revision) return true;
+    if (line.priceMinor === null) return !data.lunch.photoOnly;
+    return !data.lunch.dishes.some(item => line.key === "lunch:" + item.id &&
+      line.priceMinor === item.priceMinor && line.name === item.name);
+  }
   return !data.menu.some(item => line.key === "menu:" + item.id && line.priceMinor === item.priceMinor);
 }
 
@@ -24,7 +30,7 @@ export function requestBody(lines, data, time, guest) {
     requestId: crypto.randomUUID(),
     guestName: guest.guestName.trim(), phone: guest.phone.trim().replace(/[^\S ]/g, ""), note: guest.note.trim(), date: data.date, time,
     items: lines.filter(line => line.priceMinor !== null).map(({ key, quantity, priceMinor }) => ({ key, quantity, priceMinor })),
-    lunchItems, lunchRevision: lunchItems.length ? data.lunch.revision : "",
+    lunchItems, lunchRevision: lines.some(isLunch) ? data.lunch.revision : "",
     discountPercent: data.discountPercent, totalMinor: totals(lines, data.discountPercent).totalMinor,
   };
 }

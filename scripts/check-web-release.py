@@ -53,6 +53,13 @@ tags = [value.lower() for route in routes if route.get('src') in ('/(.*)', '/.*'
 if args.target == 'casa':
     private = next(r['headers'] for r in routes if 'reservation-confirm' in r.get('src', ''))
     assert 'no-store' in private['Cache-Control'] and 'noindex' in private['X-Robots-Tag']
+models = list(static.glob('assets/lunch-ocr-*/bul.traineddata.gz'))
+if args.target == 'admin':
+    assert len(models) == 1, 'One local OCR model is required'
+    for name in ('worker.min.js', 'tesseract-core-simd-lstm.wasm.js', 'tesseract-core-lstm.wasm.js', 'licenses.txt'):
+        assert (models[0].parent / name).is_file()
+else:
+    assert not list(static.glob('assets/lunch-ocr-*')), 'Staff OCR is only for the admin site'
 if args.target == 'admin' or not args.production:
     assert 'Disallow: /' in robots and any('noindex' in value for value in tags)
     if args.target == 'cofein':
