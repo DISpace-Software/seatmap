@@ -87,6 +87,16 @@ export default function PickupDialog({ pickup }) {
   const [busy, setBusy] = useState(false);
   const [warning, warn] = useState("");
   const [zoom, setZoom] = useState(false);
+  const pages = useRef(null);
+  const restoreFocus = useRef(false);
+  // Restore focus in the same commit that makes the list visible. A later
+  // animation frame can steal focus from the guest's next search or tap.
+  useLayoutEffect(() => {
+    if (!zoom && restoreFocus.current) {
+      restoreFocus.current = false;
+      pages.current?.querySelector("[data-pickup-zoom]")?.focus({ preventScroll: true });
+    }
+  }, [zoom]);
   const inFlight = useRef(false);
   const [attempt, setAttempt] = useState(null);
   const status = useReceipt(order && { ...order, endpoint }, view === "status" && !busy, initial, (token, receipt) => {
@@ -114,8 +124,8 @@ export default function PickupDialog({ pickup }) {
   function close() {
     if (inFlight.current) return;
     if (showPhoto) {
+      restoreFocus.current = true;
       setZoom(false);
-      requestAnimationFrame(() => document.querySelector("[data-pickup-zoom]")?.focus({ preventScroll: true }));
       return;
     }
     warn("");
@@ -218,7 +228,7 @@ export default function PickupDialog({ pickup }) {
 
   return <Frame {...{ t, title, busy }} close={close} tenant={pickup.tenant}>
     {showPhoto && <LunchPhoto lunch={data.lunch} {...{ t, reviewed, close }} />}
-    <div className="pk-pages" hidden={showPhoto}>
+    <div ref={pages} className="pk-pages" hidden={showPhoto}>
       {(data?.pickupEnabled || order) && <div className="pk-tabs">
         {[data?.pickupEnabled && "menu", data?.lunch && "lunch", data?.pickupEnabled && "cart", order && !busy && "status"].filter(Boolean).map(page =>
           <button type="button" disabled={busy} key={page} data-pickup-tab={page} aria-pressed={page === view} onClick={() => navigate(page)}>

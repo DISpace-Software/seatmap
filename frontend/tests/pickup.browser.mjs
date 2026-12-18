@@ -303,8 +303,12 @@ try {
     await dialog.locator(".pk-enlarged button").click();
     await page.keyboard.press("Escape");
     await search.waitFor();
+    assert.ok(await zoom.evaluate(button => button === document.activeElement));
     assert.equal(await search.inputValue(), "джинджифил");
     await search.fill("");
+    assert.equal(await search.inputValue(), "");
+    assert.ok(await search.evaluate(input => input === document.activeElement));
+    await rows.nth(2).waitFor();
     const category = dialog.locator(".pk-search select");
     await category.selectOption("Супи");
     assert.equal(await rows.count(), 1);
@@ -313,7 +317,9 @@ try {
     await quantity.locator("button").last().click();
     assert.equal(await quantity.locator("output").innerText(), "2");
     await quantity.locator("button").first().click();
-    await category.selectOption("");
+    await category.selectOption({ index: 0 });
+    assert.equal(await category.inputValue(), "");
+    await rows.nth(2).waitFor();
     await dialog.locator('[data-pickup-add="lunch:2"]').click();
     assert.ok(await dialog.locator(".pk-scroll").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await snap("reviewed-selected");
