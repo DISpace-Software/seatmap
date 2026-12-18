@@ -61,7 +61,7 @@ export default function HomePage({
         onOpenMenu={onOpenMenu}
         cmsMenuItems={cmsMenuItems}
       />
-      {branding.isCasa && <DeliverySection pickup={pickup} language={language} />}
+      {branding.isCasa && <DeliverySection language={language} />}
       {branding.isCasa && <GallerySection t={t} />}
       {branding.isCasa && <AwardsSection language={language} />}
       <ReservationPreviewSection t={t} onOpenReservation={onOpenReservation} />

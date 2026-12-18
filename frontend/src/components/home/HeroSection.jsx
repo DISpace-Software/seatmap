@@ -2,7 +2,6 @@ import { useTenantBranding } from "../../context/TenantBrandingContext";
 import React from "react";
 import OliveSprig from "./OliveSprig";
 import CasaDialog from "./CasaDialog";
-import { PickupEntry } from "../pickup/Pickup";
 import { casaDeliveryLinks } from "./casaDelivery";
 
 function localText(language, bg, en, ru = bg) {
@@ -16,8 +15,13 @@ export default function HeroSection({ t, language, pickup }) {
   const [deliveryOpen, setDeliveryOpen] = React.useState(false);
   const deliveryTitle = localText(language, "Casa di Fratelli у дома", "Casa di Fratelli at home", "Casa di Fratelli дома");
   const directPhone = branding.phone;
-  const rate = pickup.catalog?.pickupEnabled ? pickup.catalog.discountPercent : 10;
-  const rateText = rate > 0 ? localText(language, ` · ${rate}% отстъпка`, ` · ${rate}% discount`, ` · скидка ${rate}%`) : "";
+  const directPickup = branding.isCasa && pickup.catalog?.pickupEnabled;
+
+  function order() {
+    if (directPickup) pickup.open("menu");
+    else if (branding.isCasa) setDeliveryOpen(true);
+    else window.location.assign(`tel:${directPhone}`);
+  }
 
   return (
     <section className="site-hero relative min-h-[calc(100vh-92px)] overflow-hidden">
@@ -62,11 +66,14 @@ export default function HeroSection({ t, language, pickup }) {
           <div className="mt-8 flex flex-wrap gap-4">
             <button
               type="button"
-              onClick={() => branding.isCasa ? setDeliveryOpen(true) : window.location.assign(`tel:${branding.phone}`)}
+              onClick={order}
               className="luxury-button rounded-full px-7 py-3 font-semibold"
             >
-              {deliveryTitle}
+              {directPickup ? localText(language, "Поръчай за вземане", "Order for pickup", "Заказать самовывоз") : deliveryTitle}
             </button>
+            {directPickup && <a className="ghost-button rounded-full px-6 py-3 font-semibold" href={`tel:${directPhone}`}>
+              {localText(language, "Поръчай по телефона", "Order by phone", "Заказать по телефону")}
+            </a>}
           </div>
 
           <div className="mt-12 grid max-w-xl grid-cols-3 gap-3 text-center sm:gap-4">
@@ -106,12 +113,7 @@ export default function HeroSection({ t, language, pickup }) {
                   {deliveryTitle}
                 </h2>
                 <p className="mt-3 text-sm leading-6 text-stone-200">
-                  {pickup.catalog?.pickupEnabled ? localText(
-                    language,
-                    "Изберете доставка или вземане на място.",
-                    "Choose delivery or restaurant pickup.",
-                    "Выберите доставку или самовывоз."
-                  ) : localText(
+                  {localText(
                     language,
                     "Изберете най-удобния начин за поръчка. При директна поръчка и взимане от ресторанта получавате 10% отстъпка.",
                     "Choose the easiest way to order. Direct pickup from the restaurant includes 10% discount.",
@@ -124,7 +126,6 @@ export default function HeroSection({ t, language, pickup }) {
               </button>
             </div>
             <div className="mt-6 grid gap-3">
-              <PickupEntry pickup={pickup} placement="hero" />
               {casaDeliveryLinks(language).map((link) => (
                 <a
                   key={link.name}
@@ -137,9 +138,7 @@ export default function HeroSection({ t, language, pickup }) {
                 </a>
               ))}
               <a href={`tel:${directPhone}`} className="rounded-[22px] border border-emerald-300/25 bg-emerald-400/12 p-4 font-semibold text-emerald-100 transition hover:border-emerald-200/45">
-                {pickup.catalog?.pickupEnabled
-                  ? localText(language, "Поръчай по телефона и вземи от ресторанта", "Call to order for pickup", "Заказать самовывоз по телефону")
-                  : localText(language, "Поръчай директно и вземи от ресторанта", "Order direct and pick up", "Заказать напрямую и забрать из ресторана")}{rateText}
+                {localText(language, "Поръчай директно и вземи от ресторанта · 10% отстъпка", "Order direct and pick up · 10% discount", "Заказать напрямую и забрать из ресторана · скидка 10%")}
                 <span className="mt-1 block text-sm font-normal text-emerald-100/65">088 821 8318</span>
               </a>
             </div>

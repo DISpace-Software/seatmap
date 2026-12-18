@@ -20,7 +20,7 @@ const labels = {
 export function PickupEntry({ pickup, placement }) {
   const { catalog, language, endpoint, order, open } = pickup;
   const [lunch, title, status, today, earliest, closed] = labels[language] || labels.bg;
-  const showLunch = placement !== "hero" && placement !== "delivery" && catalog?.lunch;
+  const showLunch = catalog?.lunch;
   if (!endpoint || (!showLunch && !catalog?.pickupEnabled && !order)) return null;
   const discount = catalog?.discountPercent;
   return <div data-pickup-entry={placement} className={"pk-entry pk-" + pickup.tenant}>

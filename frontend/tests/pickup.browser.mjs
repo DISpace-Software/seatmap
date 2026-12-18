@@ -151,13 +151,27 @@ try {
     };
     async function delivery(enabled) {
       if (!casa) return;
-      await page.locator(".site-hero button").first().click();
+      const action = page.locator(".site-hero .luxury-button");
+      assert.equal(await page.locator("#delivery [data-pickup-entry]").count(), 0);
+      assert.equal(await page.locator("#delivery .delivery-card").count(), 2);
+      if (enabled) {
+        assert.match(await action.innerText(), /Поръчай за вземане|Order for pickup/i);
+        assert.match(await launch("menu").innerText(), /−15%/);
+        assert.equal(await page.locator('.site-hero a[href^="tel:"]').count(), 1);
+        await action.click();
+        await dialog.locator("[data-pickup-add]").first().waitFor();
+        assert.equal(await page.locator("dialog.casa-dialog[open]").count(), 0);
+        assert.equal(await dialog.locator("a.delivery-card").count(), 0);
+        await dialog.locator("[data-pickup-close]").click();
+        await dialog.waitFor({ state: "hidden" });
+        return;
+      }
+      await action.click();
       const popup = page.locator("dialog.casa-dialog[open]");
       for (const prefix of ["https://glovoapp.com/", "https://wolt.com/", "tel:+359888218318"]) {
         await popup.locator(`a[href^="${prefix}"]`).waitFor();
       }
-      assert.match(await popup.locator('a[href^="tel:"]').innerText(), enabled ? /15%/ : /10%/);
-      assert.equal(await launch("menu", "hero").count(), Number(enabled));
+      assert.match(await popup.locator('a[href^="tel:"]').innerText(), /10%/);
       await page.keyboard.press("Escape");
       await popup.waitFor({ state: "hidden" });
     }
