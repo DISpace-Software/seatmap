@@ -276,6 +276,7 @@ async function check(role, width, tenant='casa-di-fratelli') {
     // A verified name is an opt-in suggestion only, never a source of prices.
     await action('recognize').waitFor();
     await action('add-dish').click();
+    assert.equal(await page.locator('[data-back-to-top]').isVisible(), false, 'keep prices unobstructed');
     await dish('name').fill('Пилешка супь');
     await action('suggest-name').waitFor();
     assert.equal(await dish('name').inputValue(),'Пилешка супь');

@@ -1,3 +1,5 @@
+/* Use an in-flow shortcut here. The floating shortcut overlaps the price column. */
+body:has(.pk-admin > div:not([hidden]) .pk-lunch) [data-back-to-top] { display:none; }
 /* Keep the original in view while a long list is checked on a tablet. */
 .pk-dates .pk-time-link { margin-left:auto; color:var(--gold); background:var(--tint); }
 .pk-lunch .pk-photo { gap:10px; grid-template-columns:minmax(0,1fr); }

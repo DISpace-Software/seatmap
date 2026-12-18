@@ -325,6 +325,10 @@ export default function Lunch({ now, config, t, adminFetch, drafts, discard, onS
             </button> : photo && <button type="button" className="pk-cancel" data-pickup-action="remove-photo" disabled={disabled}
               onClick={() => setModal('remove')}>{remove}</button>}
           </div>
+          {rows.length > 3 && <button type="button" className="pk-review-link"
+            onClick={() => editor.current?.closest('.pk-admin')?.scrollIntoView({ block: 'start' })}>
+            ↑ {t('Към началото на менюто', 'Back to the top of the menu', 'К началу меню')}
+          </button>}
         </div>
         {modal === 'preview' && <Preview {...{ photo, title, mark, t }} onClose={() => setModal('')} />}
         {modal === 'remove' && <Confirm t={t} title={remove+'?'} onCancel={() => setModal('')} confirmLabel={remove}
