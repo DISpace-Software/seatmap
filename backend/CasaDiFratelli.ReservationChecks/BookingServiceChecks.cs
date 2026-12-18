@@ -559,6 +559,7 @@ internal static class BookingServiceChecks
             Check((await client.PostAsJsonAsync("/api/v1/restaurants/beta/reservations", Request("replacement@example.test"))).IsSuccessStatusCode,
                 "Guest cancellation must release the table for a new real booking through HTTP");
             Check((await client.PostAsJsonAsync("/api/v1/restaurants/unknown/reservations", Request())).StatusCode == HttpStatusCode.NotFound, "Unknown restaurant must fail before booking service");
+            await HallCalendarChecks.RunAsync(client, alpha.Db, beta.Db);
         }
         finally { await app.StopAsync(); }
         Console.WriteLine("PASS: real legacy/v1 HTTP booking and confirmation share responses and rules, isolate databases, and reject forged admin fields.");

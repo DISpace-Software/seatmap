@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using SeatMap.Api.Data;
 using SeatMap.Api.Models;
 using SeatMap.Api.Services.Reservations;
@@ -6,6 +8,8 @@ using SeatMap.Api.Services.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
 namespace SeatMap.Api.Services;
+
+internal sealed class RestaurantClosureChangedException : Exception;
 
 public sealed record RestaurantClosurePeriod(DateOnly StartDate, DateOnly EndDate, string Message)
 {
@@ -21,6 +25,10 @@ public sealed record RestaurantClosureSettings(
     public DateOnly ReopenDate => EndDate.AddDays(1);
     // Omitted by older clients. An explicit empty list removes the extra periods.
     public List<RestaurantClosurePeriod>? AdditionalPeriods { get; init; }
+
+    // Client precondition only. The server derives the current value from the calendar.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Revision { get; init; }
 
     public IEnumerable<RestaurantClosurePeriod> Periods() =>
         (AdditionalPeriods ?? []).Prepend(new RestaurantClosurePeriod(StartDate, EndDate, Message));
@@ -54,12 +62,24 @@ public sealed class RestaurantClosureService
 
     private readonly AppDbContext _db;
     private readonly bool _useCasaDefaults;
+    private readonly string _tenantId;
 
     public RestaurantClosureService(AppDbContext db, ICurrentTenant tenant)
     {
         _db = db;
+        _tenantId = tenant.TenantId;
         _useCasaDefaults = tenant.IsResolved && tenant.TenantId.Equals("casa-di-fratelli", StringComparison.OrdinalIgnoreCase);
     }
+
+    // The primary period shown to older clients moves with the date. Hash all
+    // periods in calendar order so midnight alone never invalidates an editor.
+    internal string RevisionFor(RestaurantClosureSettings settings) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Tenant = _tenantId,
+            settings.Enabled,
+            Periods = settings.Periods().OrderBy(p => p.StartDate).Select(p => new { p.StartDate, p.EndDate, p.Message })
+        })));
 
     public async Task<RestaurantClosureSettings> GetAsync()
     {
@@ -98,10 +118,12 @@ public sealed class RestaurantClosureService
     {
         await using var transaction = _db.Database.CurrentTransaction == null
             ? await RestaurantWriteTransaction.BeginAsync(_db) : null;
-        if (settings.AdditionalPeriods == null)
+        if (settings.Revision != null || settings.AdditionalPeriods == null)
         {
             var current = await GetAsync();
-            if (current.AdditionalPeriods is { Count: > 0 })
+            if (settings.Revision != null && settings.Revision != RevisionFor(current))
+                throw new RestaurantClosureChangedException();
+            if (settings.AdditionalPeriods == null && current.AdditionalPeriods is { Count: > 0 })
             {
                 var previous = current.Periods().FirstOrDefault(p =>
                     p.StartDate == settings.StartDate && p.EndDate == settings.EndDate);
@@ -157,7 +179,7 @@ public sealed class RestaurantClosureService
         var message = string.IsNullOrWhiteSpace(settings.Message)
             ? (_useCasaDefaults ? DefaultMessage : string.Empty)
             : settings.Message.Trim();
-        return settings with { StartDate = start, EndDate = end, Message = message };
+        return settings with { StartDate = start, EndDate = end, Message = message, Revision = null };
     }
 
     internal static DateOnly GetRestaurantToday()

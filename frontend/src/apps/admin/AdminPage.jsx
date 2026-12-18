@@ -36,7 +36,7 @@ import { useSeasonalZones } from '../../context/SeasonalZonesContext';
 import { createLayoutSession } from '../../domain/adminMap/layoutSession';
 import { nextTablePosition } from '../../domain/adminMap/layoutDraft';
 import FloorPlanZonesEditor from '../../components/admin/FloorPlanZonesEditor';
-import { buildTimeRange, isHallBlock } from '../../domain/reservations/hallBlockRules';
+import { isHallBlock } from '../../domain/reservations/hallBlockRules';
 import { getReservationMinutesFromNow, formatLocalDate } from '../../domain/adminMap/liveReservations';
 import PreorderSettings from '../../components/admin/PreorderSettings';
 import DeveloperManagement, { DeveloperDataTools, DeveloperServiceSettings } from '../../components/admin/DeveloperManagement';
@@ -58,6 +58,7 @@ import { resolveAdminMapViewMode } from '../../domain/adminMap/mapViewMode';
 const InventoryModule = React.lazy(() => import('../../components/admin/InventoryModule.jsx').then(m => ({ default: m.InventoryModule })));
 const MaintenanceModule = React.lazy(() => import('../../components/admin/MaintenanceModule.jsx').then(m => ({ default: m.MaintenanceModule })));
 const MarketingModule = React.lazy(() => import('../../components/admin/MarketingModule.jsx').then(m => ({ default: m.MarketingModule })));
+const AvailabilityWorkspace = React.lazy(() => import('../../components/admin/closures/AvailabilityWorkspace.jsx'));
 const PickupModule = React.lazy(() => import('../../components/admin/pickup/PickupModule.jsx'));
 
 const adminMapViewStorageKey = () => tenantStorageKey(tenantContext.tenantId === "cofein" ? "cofein-admin-map-view-mode-v1" : "casa-admin-map-view-mode");
@@ -142,23 +143,6 @@ const emptyManualCustomer = {
   marketingConsent: false,
 };
 
-const emptyHallBlock = {
-  area: "",
-  reservedDate: "",
-  startTime: "10:00",
-  endTime: "22:00",
-  note: "",
-};
-
-const defaultRestaurantClosure = {
-  enabled: true,
-  startDate: "2026-07-27",
-  endDate: "2026-08-02",
-  reopenDate: "2026-08-03",
-  message: "Уважаеми клиенти и приятели,\nОт 27.07.2026г. до 02.08.2026г.\nРесторантът ще бъде в\nГОДИШЕН ОТПУСК.\nОчакваме ви отново на\n03.08.2026г.\nБлагодарим ви за разбирането!",
-  isActive: true,
-};
-
 function isInteractiveSwipeTarget(target) {
   return Boolean(target?.closest?.(
     "input, textarea, select, button, a, [role='button'], [data-admin-swipe-lock='true']"
@@ -177,12 +161,12 @@ export default function AdminPage(props) {
 function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged, onEventsChanged, theme, onToggleTheme, layoutSession, layoutSync }) {
   const adminFormId = React.useId();
   const { plan } = useFloorPlan();
-  const { closedAreas, loaded: zonesLoaded, error: zonesError, updateZones, reloadZones } = useSeasonalZones();
-  const [savingSeasonalArea, setSavingSeasonalArea] = React.useState("");
-
+  const { closedAreas, loaded: zonesLoaded, reloadZones } = useSeasonalZones();
   const { branding } = useTenantBranding();
   const [activeTab, setActiveTab] = React.useState(() => {
     const requestedTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    if (requestedTab === "block" && ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"]
+      .includes(String(adminUser?.role || "").toLowerCase())) return "block";
     return ["feedback", "dev", "pickup"].includes(requestedTab) ? requestedTab : "home";
   });
   const [pickupRefresh, setPickupRefresh] = React.useState(0);
@@ -270,16 +254,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [reservationMapDate, setReservationMapDate] = React.useState("");
   const [noteEdits, setNoteEdits] = React.useState({});
   const [orderMenuSearches, setOrderMenuSearches] = React.useState({});
-  const [hallBlock, setHallBlock] = React.useState(emptyHallBlock);
-  const [unblockingHallId, setUnblockingHallId] = React.useState(null);
-  const [restaurantClosure, setRestaurantClosure] = React.useState(defaultRestaurantClosure);
-  const [savingClosure, setSavingClosure] = React.useState(false);
-  const [closureFeedback, setClosureFeedback] = React.useState(null);
-  // Only a server that returns this array can persist more than one period.
-  const supportsClosurePeriods = isCasaTenant && Array.isArray(restaurantClosure.additionalPeriods);
-  const closurePeriods = supportsClosurePeriods ? [restaurantClosure, ...restaurantClosure.additionalPeriods] : [restaurantClosure];
-  const closureDisabled = isCasaTenant && (savingClosure || restaurantClosure === defaultRestaurantClosure);
-  const closureLabel = (bg, en, ru) => adminLocalText(adminLanguage, bg, en, supportsClosurePeriods ? ru : en);
+  const [closureRefresh, setClosureRefresh] = React.useState(0);
   const [adminNotice, setAdminNotice] = React.useState("");
   const [adminError, setAdminError] = React.useState("");
   const [pushPermission, setPushPermission] = React.useState(() => {
@@ -404,18 +379,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     (url, options = {}) => fetch(url, withAdminToken(options)),
     [withAdminToken]
   );
-
-  React.useEffect(() => {
-    async function loadRestaurantClosure() {
-      try {
-        const response = await adminFetch(`${API_BASE_URL}/api/restaurant-closure`);
-        if (response.ok) setRestaurantClosure(await response.json());
-      } catch (error) {
-        console.warn("Failed to load restaurant closure.", error);
-      }
-    }
-    loadRestaurantClosure();
-  }, [adminFetch]);
 
   React.useEffect(() => {
     let isMounted = true;
@@ -2010,144 +1973,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     setShowCreateReservation(false);
   }
 
-  async function setSeasonalZone(area, closed) {
-    if (savingSeasonalArea) return;
-    setSavingSeasonalArea(area);
-    setAdminError("");
-    try {
-      const response = await adminFetch(`${API_BASE_URL}/api/seasonal-zones/${area}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ closed }),
-      });
-      if (!response.ok) throw new Error(await readErrorMessage(response, "Failed to save seasonal closure."));
-      updateZones(await response.json());
-      setAdminNotice(closed
-        ? adminLocalText(adminLanguage, "Зоната е затворена за сезона и скрита от сайта и картата. Резервациите са запазени.", "Area closed for the season and hidden from the website and map. Reservations are preserved.", "Зона закрыта на сезон и скрыта с сайта и карты. Резервации сохранены.")
-        : adminLocalText(adminLanguage, "Зоната е отворена отново.", "Area reopened.", "Зона снова открыта."));
-    } catch (error) { setAdminError(error.message); }
-    finally { setSavingSeasonalArea(""); }
-  }
-
-  async function createHallBlock(event) {
-    event.preventDefault();
-
-    const times = buildTimeRange(hallBlock.startTime, hallBlock.endTime);
-
-    setAdminNotice("");
-    setAdminError("");
-
-    if (!hallBlock.reservedDate || times.length === 0) {
-      setAdminError(adminLocalText(adminLanguage, "Изберете дата, начален и краен час.", "Choose a date, start time and end time.", "Выберите дату, время начала и окончания."));
-      return;
-    }
-
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/block`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        reservedDate: hallBlock.reservedDate,
-        area: hallBlock.area,
-        times,
-        tableIds: activeTableIdsByArea[hallBlock.area] || [],
-        note: hallBlock.note,
-      }),
-    });
-
-    if (!response.ok) {
-      setAdminError(await readErrorMessage(response, "Failed to block tables."));
-      return;
-    }
-
-    setHallBlock(emptyHallBlock);
-    setAdminNotice(
-      adminLanguage === "bg"
-        ? `Блокирани са ${times.length} часови слота.`
-        : `Blocked ${times.length} time slots.`
-    );
-    await loadReservations();
-  }
-
-  async function unblockHall(id) {
-    setUnblockingHallId(id);
-    setAdminError("");
-    setAdminNotice("");
-    try {
-      const response = await adminFetch(`${API_BASE_URL}/api/reservations/blocks/${id}/unblock`, { method: "PATCH" });
-      if (!response.ok) {
-        setAdminError(await readErrorMessage(response, "Failed to unblock hall."));
-        return;
-      }
-      await loadReservations();
-      setAdminNotice(adminLocalText(adminLanguage, "Блокировката е премахната. Съществуващите резервации са запазени.", "Block removed. Existing reservations are preserved.", "Блокировка снята. Существующие брони сохранены."));
-    } catch (error) {
-      setAdminError(error?.message || "Failed to unblock hall.");
-    } finally {
-      setUnblockingHallId(null);
-    }
-  }
-
-  function updateClosurePeriod(index, patch) {
-    setRestaurantClosure(current => index === 0 ? { ...current, ...patch } : {
-      ...current, additionalPeriods: current.additionalPeriods.map((period, i) => i === index - 1 ? { ...period, ...patch } : period),
-    });
-  }
-
-  function removeClosurePeriod(index) {
-    setClosureFeedback(null);
-    const remaining = closurePeriods.filter((_, i) => i !== index);
-    // The server can promote the active/next period to the top level on read.
-    setRestaurantClosure({ ...restaurantClosure, ...remaining[0], additionalPeriods: remaining.slice(1) });
-  }
-
-  async function saveRestaurantClosure(event) {
-    event.preventDefault();
-    if (savingClosure) return;
-    setAdminNotice("");
-    setAdminError("");
-    setClosureFeedback(null);
-    function report(message, failed = true) {
-      if (supportsClosurePeriods) setClosureFeedback({ message, failed });
-      else if (failed) setAdminError(message);
-      else setAdminNotice(message);
-    }
-
-    if (closurePeriods.some(period => !period.startDate || !period.endDate || !period.message?.trim())) {
-      report(closureLabel("Попълнете датите и текста на уведомлението.", "Complete the dates and notification text.", "Укажите даты и текст уведомления."));
-      return;
-    }
-
-    const fields = ({ startDate, endDate, message }) => ({ startDate, endDate, message });
-    const payload = supportsClosurePeriods ? {
-      enabled: restaurantClosure.enabled, ...fields(restaurantClosure),
-      additionalPeriods: restaurantClosure.additionalPeriods.map(fields),
-    } : restaurantClosure;
-    setSavingClosure(true);
-    try {
-      const response = await adminFetch(`${API_BASE_URL}/api/restaurant-closure`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        report(await readErrorMessage(response, "Failed to save restaurant closure."));
-        return;
-      }
-      const saved = await response.json();
-      if (supportsClosurePeriods && saved.additionalPeriods?.length !== payload.additionalPeriods.length) {
-        report(adminLocalText(adminLanguage, "Проверете периодите. Сървърът не потвърди всички промени.",
-          "Check the periods. The server did not confirm all changes.", "Проверьте периоды. Сервер подтвердил не все изменения."));
-        return;
-      }
-      setRestaurantClosure(saved);
-      report(supportsClosurePeriods
-        ? adminLocalText(adminLanguage, "Периодите и уведомленията са запазени.", "Closure periods and notices saved.", "Периоды закрытия и уведомления сохранены.")
-        : adminLanguage === "bg" ? "Периодът на затваряне и уведомлението са запазени." : "Restaurant closure and notification saved.", false);
-    } catch {
-      report(adminLocalText(adminLanguage, "Проверете връзката и опитайте отново.", "Check your connection and try again.", "Проверьте соединение и повторите попытку."));
-    } finally {
-      setSavingClosure(false);
-    }
-  }
-
   async function saveBlacklistEntry(event) {
     event.preventDefault();
 
@@ -3004,7 +2829,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     () => getAvailableReservationTimesForDate(adminReservationTimes, adminReservation.reservedDate),
     [adminReservation.reservedDate]
   );
-  const availableHallBlockTimes = adminReservationTimes;
 
   React.useEffect(() => {
     if (!adminReservation.reservedTime) return;
@@ -3048,15 +2872,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       ? casaReservationAreaOptions.find(option => option.value === zone.id)
       : { value: zone.id, title: getZoneName(zone, adminLanguage), subtitle: "", meta: `${(activeTableIdsByArea[zone.id] || []).length} ${adminLanguage === "bg" ? "маси" : "tables"}` }
   ).filter(Boolean);
-  const hallBlockAreaOptions = [
-    {
-      value: "all",
-      title: adminLanguage === "bg" ? "Целият ресторант" : "Whole restaurant",
-      subtitle: adminLanguage === "bg" ? "Всички зали и тераси" : "All halls and terraces",
-      meta: `${activeTableIdsByArea.all.length} ${adminLanguage === "bg" ? "маси" : "tables"}`,
-    },
-    ...reservationAreaOptions,
-  ];
   const existingOptions = menuCategories.length
     ? menuCategories
     : (isCasaTenant ? Object.keys(categoryDisplayNames[adminLanguage]) : tenantCategoryOptions(tenantContext.tenantId, selectedMenuDepartment)).map((category) => ({
@@ -3163,6 +2978,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const refreshActiveTab = React.useCallback(async ({ silent = false } = {}) => {
     if (activeTab === "pickup" || activeTab === "home") setPickupRefresh(value => value + 1);
     if (activeTab === "pickup") return;
+    if (activeTab === "block") {
+      setClosureRefresh(value => value + 1);
+      await Promise.all([loadReservations({ silent: true }), reloadZones(), loadTableLayout()]);
+      return;
+    }
     if (activeTab === "home") {
       await Promise.all([
         ...(isWaiterRole || isProductionRole ? [] : [loadReservations({ silent }), loadBlacklist()]),
@@ -3253,6 +3073,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     loadPublicTableHolds,
     loadReservations,
     loadTableLayout,
+    reloadZones,
   ]);
 
   const refreshLiveData = React.useCallback(async (poll) => {
@@ -3274,7 +3095,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   React.useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return undefined;
-    if (shouldPauseLiveDataRefresh || (!isCasaTenant && !["home", "liveMap", "reservations", "orders"].includes(activeTab))) return;
+    if (shouldPauseLiveDataRefresh || (!isCasaTenant && !["home", "liveMap", "reservations", "orders", "block"].includes(activeTab))) return;
     const refresh = (poll) => {
       if (document.visibilityState === "visible") void refreshLiveData(poll);
     };
@@ -3608,7 +3429,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
           <div
             className={`admin-header-controls absolute bottom-5 right-5 flex w-auto items-center justify-end gap-3 ${
-              isDashboard
+              activeTab === "block" ? "" : isDashboard
                 ? "md:bottom-7 md:right-7"
                 : "md:bottom-auto md:right-32 md:top-1/2 md:-translate-y-1/2"
             }`}
@@ -3901,7 +3722,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               </div>}
             </div>
           </>
-        ) : (
+        ) : activeTab === "block" ? null : (
           <div className="admin-backbar mb-8 flex flex-col gap-3 rounded-[22px] border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
             <button
               type="button"
@@ -5181,325 +5002,18 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               </Panel>
             )}
 
-            {activeTab === "block" && (
-              <Panel
-                title={adminLanguage === "bg" ? "Блокирай зала" : "Block hall"}
-                subtitle={
-                  adminLanguage === "bg"
-                    ? "Спира новите онлайн резервации за избраната зона, дата и часове. Съществуващите резервации остават без промяна."
-                    : adminLanguage === "ru"
-                    ? "Закрывает выбранный зал, дату и время для новых онлайн-бронирований. Существующие брони сохраняются."
-                    : "Stop new online bookings for the selected area, date and times. Existing reservations stay unchanged."
-                }
-              >
-                <section className="mb-8 rounded-[28px] border border-[#c9a56a]/30 bg-[#c9a56a]/[0.08] p-5 md:p-6" aria-labelledby="seasonal-zones-heading">
-                  <h3 id="seasonal-zones-heading" className="text-2xl font-semibold text-[#fff4df]">{adminLocalText(adminLanguage, "Сезонно затваряне на зони", "Seasonal area closure", "Сезонное закрытие зон")}</h3>
-                  <p className="mt-2 max-w-3xl text-sm leading-6 text-white/65">{adminLocalText(adminLanguage, "Затворената зона изчезва от сайта и картата с резервации, докато не я отворите отново. Съществуващите резервации остават в списъка; масите и разположението им се запазват.", "A closed area disappears from the website and reservation map until you reopen it. Existing bookings remain in the list; tables and layout are preserved.", "Закрытая зона исчезает с сайта и карты резерваций, пока вы её не откроете. Существующие брони остаются в списке; столы и расстановка сохраняются.")}</p>
-                  {zonesError && <p role="alert" className="mt-3 text-red-200">{adminLocalText(adminLanguage, "Неуспешно зареждане на зоните.", "Failed to load areas.", "Не удалось загрузить зоны.")} <button type="button" onClick={reloadZones} className="underline">{adminLocalText(adminLanguage, "Опитай отново", "Retry", "Повторить")}</button></p>}
-                  <div className="mt-5 grid gap-3 lg:grid-cols-3">
-                    {plan.zones.map(zone => [zone.id, getAdminZoneLabel(zone, adminLanguage)]).map(([area, name]) => {
-                      const closed = closedAreas.includes(area);
-                      return <article key={area} className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-black/25 p-4">
-                        <div><h4 className="font-semibold text-[#fff4df]">{name}</h4><p role="status" className={`mt-2 text-sm ${closed ? "text-amber-200" : "text-emerald-200"}`}>{!zonesLoaded ? "…" : closed ? adminLocalText(adminLanguage, "Затворена за сезона · скрита", "Seasonally closed · hidden", "Закрыта на сезон · скрыта") : adminLocalText(adminLanguage, "Отворена · видима", "Open · visible", "Открыта · видна")}</p></div>
-                        <button type="button" disabled={!zonesLoaded || Boolean(savingSeasonalArea)} aria-busy={savingSeasonalArea === area} onClick={() => setSeasonalZone(area, !closed)} className={`${closed ? "luxury-button" : "ghost-button"} mt-auto min-h-[44px] rounded-2xl px-4 py-3 text-sm font-semibold disabled:opacity-50`}>
-                          {savingSeasonalArea === area ? "…" : closed ? adminLocalText(adminLanguage, "Отвори зоната", "Reopen area", "Открыть зону") : adminLocalText(adminLanguage, "Затвори за сезона", "Close for the season", "Закрыть на сезон")}
-                        </button>
-                      </article>;
-                    })}
-                  </div>
-                </section>
-                <form
-                  onSubmit={saveRestaurantClosure}
-                  onChange={() => setClosureFeedback(null)}
-                  className="mb-8 rounded-[28px] border border-[#c9a56a]/30 bg-[#c9a56a]/[0.08] p-5 md:p-6"
-                >
-                  <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-                    <div>
-                      <div className="section-kicker">
-                        {closureLabel("Затвори ресторанта", "Close restaurant", "Закрытие ресторана")}
-                      </div>
-                      <h3 className="mt-2 text-2xl font-semibold text-[#fff4df]">
-                        {supportsClosurePeriods ? adminLocalText(adminLanguage, "Периоди на затваряне", "Closure periods", "Периоды закрытия")
-                          : adminLanguage === "bg" ? "Отпуск или временно затваряне" : "Holiday or temporary closure"}
-                      </h3>
-                      <p className="mt-2 max-w-2xl text-sm leading-6 text-white/55">
-                        {supportsClosurePeriods ? adminLocalText(adminLanguage,
-                          "Един превключвател за всички периоди. Между тях трябва да има поне един отворен ден.",
-                          "One switch controls all periods. Leave at least one open day between them.",
-                          "Один переключатель для всех периодов. Между ними оставьте хотя бы один рабочий день.")
-                          : adminLanguage === "bg"
-                          ? "Показва уведомление на сайта и автоматично спира онлайн резервациите за целия избран период."
-                          : "Shows a website notice and automatically stops online reservations throughout the selected period."}
-                      </p>
-                    </div>
-                    <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-white/10 bg-black/20 px-4 py-3">
-                      <input name="restaurantClosure.enabled"
-                        type="checkbox"
-                        disabled={closureDisabled}
-                        checked={restaurantClosure.enabled}
-                        onChange={(event) => setRestaurantClosure((current) => ({ ...current, enabled: event.target.checked }))}
-                        className="h-5 w-5 accent-[#c9a56a]"
-                      />
-                      <span className="text-sm font-semibold text-[#fff4df]">
-                        {closureLabel("Функцията е активна", "Closure enabled", "Закрытие включено")}
-                      </span>
-                    </label>
-                  </div>
-
-                  {closurePeriods.map((period, index) => {
-                    const prefix = index ? `restaurantClosure.additionalPeriods[${index - 1}]` : "restaurantClosure";
-                    return <fieldset key={prefix} disabled={closureDisabled} className="min-w-0">
-                      {supportsClosurePeriods && <div className="mt-4 flex min-h-11 items-center justify-between border-t border-white/10 pt-2">
-                        <strong className="text-[#f2d39a]">{closureLabel("Период", "Period", "Период")} {index + 1}</strong>
-                        {closurePeriods.length > 1 && <button type="button" onClick={() => removeClosurePeriod(index)}
-                          className="min-h-11 px-2 text-sm text-red-200">
-                          {closureLabel("Премахни периода", "Remove period", "Удалить период")}
-                        </button>}
-                      </div>}
-                      <div className={`${supportsClosurePeriods ? "mt-2" : "mt-5"} grid gap-4 md:grid-cols-2`}>
-                        <label className="block">
-                          <span className="mb-2 block text-sm text-stone-400">{closureLabel("Затворено от", "Closed from", "Закрыто с")}</span>
-                          <input name={`${prefix}.startDate`} type="date" value={period.startDate || ""}
-                            onChange={event => updateClosurePeriod(index, { startDate: event.target.value })} required
-                            className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"/>
-                        </label>
-                        <label className="block">
-                          <span className="mb-2 block text-sm text-stone-400">{closureLabel("Затворено до (включително)", "Closed through (inclusive)", "По (включительно)")}</span>
-                          <input name={`${prefix}.endDate`} type="date" min={period.startDate || undefined} value={period.endDate || ""}
-                            onChange={event => updateClosurePeriod(index, { endDate: event.target.value })} required
-                            className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"/>
-                        </label>
-                      </div>
-                      <label className="mt-4 block">
-                        <span className="mb-2 block text-sm text-stone-400">{closureLabel("Текст на уведомлението", "Notification text", "Текст уведомления")}</span>
-                        <textarea name={`${prefix}.message`} value={period.message || ""}
-                          onChange={event => updateClosurePeriod(index, { message: event.target.value })} rows={supportsClosurePeriods ? 4 : 8} required
-                          className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 leading-7 outline-none focus:border-amber-300"/>
-                      </label>
-                    </fieldset>;
-                  })}
-                  {supportsClosurePeriods && <button type="button" disabled={savingClosure}
-                    onClick={() => {
-                      setClosureFeedback(null);
-                      setRestaurantClosure(current => ({ ...current,
-                        additionalPeriods: [...current.additionalPeriods, { startDate: "", endDate: "", message: "" }],
-                      }));
-                    }}
-                    className="ghost-button mt-3 min-h-11 rounded-2xl px-4 py-3 font-semibold">
-                    + {adminLocalText(adminLanguage, "Добави период", "Add period", "Добавить период")}
-                  </button>}
-                  {supportsClosurePeriods && closureFeedback && (
-                    <p role={closureFeedback.failed ? "alert" : "status"} className={`mt-3 text-sm ${closureFeedback.failed ? "text-red-200" : "text-emerald-200"}`}>
-                      {closureFeedback.message}
-                    </p>
-                  )}
-
-                  <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/20 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="text-sm text-white/55">
-                      {supportsClosurePeriods && restaurantClosure.enabled
-                        ? adminLocalText(adminLanguage, "Онлайн резервациите спират само за избраните периоди.",
-                          "Online bookings pause only during the selected periods.", "Онлайн-бронирование приостанавливается только на выбранные даты.")
-                        : restaurantClosure.enabled
-                        ? adminLanguage === "bg" ? "Уведомлението ще се показва автоматично през зададения период." : "The notice will appear automatically during this period."
-                        : closureLabel("Функцията е изключена — сайтът приема резервации нормално.", "Disabled — the website accepts reservations normally.", "Закрытие выключено. Сайт принимает брони в обычном режиме.")}
-                    </div>
-                    <button type="submit" disabled={closureDisabled} className="luxury-button shrink-0 rounded-2xl px-6 py-3 font-semibold">
-                      {supportsClosurePeriods ? adminLocalText(adminLanguage, "Запази периодите", "Save periods", "Сохранить периоды")
-                        : adminLanguage === "bg" ? "Запази затварянето" : "Save closure"}
-                    </button>
-                  </div>
-                </form>
-
-                <div className="mb-5 border-t border-white/10 pt-7">
-                  <div className="section-kicker">
-                    {adminLanguage === "bg" ? "Блокиране на зона или часове" : "Block area or hours"}
-                  </div>
-                </div>
-                <form onSubmit={createHallBlock} className="grid gap-4 md:grid-cols-4">
-                  <div className="md:col-span-4">
-                    <label className="mb-3 block text-sm text-stone-400">
-                      {adminLanguage === "bg" ? "Какво резервираме" : "What to block"}
-                    </label>
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      {hallBlockAreaOptions.map((option) => {
-                        const selected = hallBlock.area === option.value;
-
-                        return (
-                          <button
-                            key={option.value}
-                            type="button"
-                            onClick={() => {
-                              setHallBlock((prev) => ({
-                                ...prev,
-                                area: option.value,
-                              }));
-                            }}
-                            className={`menu-spark rounded-[24px] border p-5 text-left transition ${
-                              selected
-                                ? "border-[#c9a56a]/55 bg-[#c9a56a]/15 shadow-xl shadow-black/25"
-                                : "border-white/10 bg-white/[0.04] hover:border-[#c9a56a]/30"
-                            }`}
-                          >
-                            <div className="section-kicker text-[0.62rem]">
-                              {option.value === "all"
-                                ? adminLanguage === "bg"
-                                  ? "Цял ресторант"
-                                  : "Full buyout"
-                                : adminLanguage === "bg"
-                                ? "Зона"
-                                : "Area"}
-                            </div>
-                            <div className="mt-3 text-lg font-semibold text-[#fff4df]">{option.title}</div>
-                            <div className="mt-2 text-sm leading-6 text-stone-400">{option.subtitle}</div>
-                            <div
-                              className={`mt-4 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
-                                selected ? "bg-[#c9a56a] text-black" : "border border-white/10 text-stone-300"
-                              }`}
-                            >
-                              {option.meta}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-2 block text-sm text-stone-400">
-                      {adminLanguage === "bg" ? "Дата" : "Date"}
-                    </label>
-                    <input name="hallBlock.reservedDate"
-                      type="date"
-                      value={hallBlock.reservedDate}
-                      min={todayInput}
-                      onChange={(e) => {
-                        setHallBlock((prev) => ({
-                          ...prev,
-                          reservedDate: e.target.value,
-                          startTime: prev.startTime || emptyHallBlock.startTime,
-                          endTime: prev.endTime || emptyHallBlock.endTime,
-                        }));
-                      }}
-                      required
-                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-2 block text-sm text-stone-400">
-                      {adminLanguage === "bg" ? "От" : "From"}
-                    </label>
-                    <select name="hallBlock.startTime"
-                      value={hallBlock.startTime}
-                      onChange={(e) => {
-                        setHallBlock((prev) => ({
-                          ...prev,
-                          startTime: e.target.value,
-                        }));
-                      }}
-                      required
-                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
-                    >
-                      {availableHallBlockTimes.map((time) => (
-                        <option key={time} value={time}>
-                          {time}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-2 block text-sm text-stone-400">
-                      {adminLanguage === "bg" ? "До" : "To"}
-                    </label>
-                    <select name="hallBlock.endTime"
-                      value={hallBlock.endTime}
-                      onChange={(e) => {
-                        setHallBlock((prev) => ({
-                          ...prev,
-                          endTime: e.target.value,
-                        }));
-                      }}
-                      required
-                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300"
-                    >
-                      {availableHallBlockTimes.map((time) => (
-                        <option key={time} value={time}>
-                          {time}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="md:col-span-4">
-                    <label className="mb-2 block text-sm text-stone-400">
-                      {adminLanguage === "bg" ? "Бележка" : "Note"}
-                    </label>
-                    <textarea name="hallBlock.note"
-                      value={hallBlock.note}
-                      onChange={(e) =>
-                        setHallBlock((prev) => ({
-                          ...prev,
-                          note: e.target.value,
-                        }))
-                      }
-                      rows={3}
-                      placeholder={
-                        adminLanguage === "bg"
-                          ? "Частно събитие, ремонт, запазен ресторант..."
-                          : "Private event, maintenance, full buyout..."
-                      }
-                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none placeholder:text-white/30 focus:border-amber-300"
-                    />
-                  </div>
-
-                  <div className="grid gap-3 text-sm text-stone-300 md:col-span-4 md:grid-cols-3">
-                    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                      <div className="text-stone-500">{adminLanguage === "bg" ? "Часове" : "Slots"}</div>
-                      <div className="mt-1 text-lg font-semibold text-[#fff4df]">
-                        {buildTimeRange(hallBlock.startTime, hallBlock.endTime).length}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-                      <div className="text-stone-500">{adminLanguage === "bg" ? "Маси" : "Tables"}</div>
-                      <div className="mt-1 text-lg font-semibold text-[#fff4df]">
-                        {(activeTableIdsByArea[hallBlock.area] || []).length}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-[#c9a56a]/20 bg-[#c9a56a]/10 p-4">
-                      <div className="text-[#f2d39a]/70">{adminLanguage === "bg" ? "Статус" : "Status"}</div>
-                      <div className="mt-1 text-lg font-semibold text-[#f2d39a]">
-                        {adminLanguage === "bg" ? "Блокираща резервация" : "Blocking reservation"}
-                      </div>
-                    </div>
-                  </div>
-
-                  <button className="luxury-button rounded-2xl px-6 py-4 font-semibold md:col-span-4">
-                    {adminLanguage === "bg" ? "Блокирай избраната зона" : "Block selected area"}
-                  </button>
-
-                </form>
-                <section className="mt-8 border-t border-white/10 pt-6">
-                  <h3 className="text-xl font-semibold text-[#fff4df]">{adminLocalText(adminLanguage, "Блокировки на зали", "Hall blocks", "Блокировки залов")}</h3>
-                  <p className="mt-2 text-sm text-white/55">{adminLocalText(adminLanguage, "Разблокирането отваря масите за нови онлайн резервации. Съществуващите резервации остават.", "Unblocking opens tables for new online bookings. Existing reservations stay unchanged.", "Разблокировка открывает столы для новых онлайн-бронирований. Существующие брони остаются.")}</p>
-                  <div className="mt-4 space-y-3">
-                    {reservations.filter((item) => item.createdByAdmin && item.phone === "admin" && item.guestName === "Admin block" && item.status === "Approved").sort((a, b) => `${b.reservedDate} ${b.reservedTime}`.localeCompare(`${a.reservedDate} ${a.reservedTime}`)).map((block) => (
-                      <div key={block.id} className="flex flex-col gap-4 rounded-2xl border border-[#c9a56a]/25 bg-black/20 p-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <div className="font-semibold text-[#fff4df]">{block.area === "all" ? adminLocalText(adminLanguage, "Цял ресторант", "Whole restaurant", "Весь ресторан") : getAdminZoneLabel(plan.zones.find(zone => zone.id === block.area), adminLanguage, "block") || block.area}</div>
-                          <div className="mt-1 text-sm text-white/65">{block.reservedDate} · {block.reservedTime}</div>
-                          <div className="mt-1 text-xs text-white/45">{adminLocalText(adminLanguage, "Маси", "Tables", "Столы")}: {block.tableIds.join(", ")}</div>
-                          {block.notes && <p className="mt-2 text-sm text-white/55">{block.notes}</p>}
-                        </div>
-                        <button type="button" disabled={unblockingHallId !== null} onClick={() => unblockHall(block.id)} className="shrink-0 rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-4 py-3 text-sm font-semibold text-emerald-100 disabled:opacity-50">
-                          {unblockingHallId === block.id ? "..." : adminLocalText(adminLanguage, "Разблокирай", "Unblock", "Разблокировать")}
-                        </button>
-                      </div>
-                    ))}
-                    {!reservations.some((item) => item.createdByAdmin && item.phone === "admin" && item.guestName === "Admin block" && item.status === "Approved") && <p className="rounded-2xl border border-white/10 p-4 text-sm text-white/50">{adminLocalText(adminLanguage, "Няма блокировки на зали.", "No hall blocks.", "Блокировок залов нет.")}</p>}
-                  </div>
-                </section>
-              </Panel>
+            {activeTab === "block" && canManageAdmins && (
+              <AdminSection language={adminLanguage}>
+                <AvailabilityWorkspace
+                  language={adminLanguage} timeZone={branding.timeZoneId || "Europe/Sofia"}
+                  adminFetch={adminFetch} refresh={closureRefresh} planReady={layoutSync.loaded}
+                  zones={plan.zones.filter(zone => zone.isActive).map(zone => ({
+                    ...zone, label: getAdminZoneLabel(zone, adminLanguage), tables: activeTablesByArea[zone.id] || [],
+                  }))}
+                  reservations={reservations} visitsReady={reservationsLoaded && !reservationsStale}
+                  reloadVisits={loadReservations} onBack={() => openAdminTab("home")}
+                />
+              </AdminSection>
             )}
 
             {activeTab === "menu" && (
@@ -7542,7 +7056,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           </>
         ) : null}
       </div>
-      {activeTab !== "liveMap" && activeTab !== "pickup" && renderReservationTrash()}
+      {activeTab !== "liveMap" && activeTab !== "pickup" && activeTab !== "block" && renderReservationTrash()}
     </div>
   );
 }
