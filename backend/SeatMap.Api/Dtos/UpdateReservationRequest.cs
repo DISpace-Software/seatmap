@@ -2,6 +2,7 @@ namespace SeatMap.Api.Dtos;
 
 public class UpdateReservationRequest
 {
+    public List<int>? ConfirmedReservationIds { get; set; }
     public string GuestName { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;

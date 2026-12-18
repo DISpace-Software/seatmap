@@ -131,6 +131,8 @@ internal static class CasaStaffParityChecks
             "Walk-in must require authentication");
         Console.WriteLine("PASS: Casa 29 → 29+29а create/move/edit/approve/arrive/restore/walk-in parity, exact IDs, conflicts, closures, public limits, authentication and future map protection.");
 
+        await SequentialBookingsAsync(db, booking, controller, staff, day.AddDays(2));
+
         // Shared machinery does not import Casa's manual policy into Cofein.
         var cofeinTenant = new CurrentTenant(); cofeinTenant.Resolve(new() { Id = "cofein", Name = "Cofein", Slug = "cofein" });
         await using var cofeinConnection = new SqliteConnection("Data Source=:memory:"); await cofeinConnection.OpenAsync();
@@ -145,7 +147,128 @@ internal static class CasaStaffParityChecks
         await cofeinPlans.SaveAsync(cofeinPlan with { Combinations = [["T01", "T02"]] });
         Check((await cofeinPlans.SelectAsync(["T01", "T02"], "hall", 8, allowStaffCombinations: true)).Error == null,
             "Another restaurant's own configured combination must work");
+        var cofeinBrand = new TenantBrandingService(cofeinDb, cofeinTenant, config, NullLogger<TenantBrandingService>.Instance);
+        var cofeinBooking = new ReservationBookingService(cofeinDb, new(cofeinDb), new(cofeinDb, cofeinTenant),
+            new(cofeinDb, cofeinPlans), cofeinBrand, new NoNotifications(), TimeProvider.System, NullLogger<ReservationBookingService>.Instance);
+        var cofeinRequest = Request("T01");
+        cofeinRequest.GuestCount = 2;
+        cofeinRequest.Area = "hall";
+        Check((await cofeinBooking.CreateAsync(cofeinRequest, staff)).Kind == ReservationBookingResultKind.Success,
+            "Cofein control booking failed");
+        cofeinRequest.ReservedTime = "21:00";
+        Check((await cofeinBooking.CreateAsync(cofeinRequest, staff)).Kind == ReservationBookingResultKind.Conflict &&
+            await cofeinDb.Reservations.CountAsync() == 1, "Casa's shorter staff spacing must not apply to Cofein");
         Console.WriteLine("PASS: shared staff combination policy is restaurant-specific; Cofein stays configured-only and public selection stays strict.");
+    }
+
+    private static async Task SequentialBookingsAsync(AppDbContext db, ReservationBookingService booking,
+        ReservationsController controller, AdminPrincipal staff, DateOnly day)
+    {
+        CreateReservationRequest Visit(string time, params string[] tables) => new()
+        {
+            GuestName = "Local turnover check", Phone = "local-only", GuestCount = 2, Area = "indoor",
+            ReservedDate = day, ReservedTime = time, TableIds = tables.ToList(), CreatedByAdmin = true
+        };
+        var offer = new SeatMap.Api.Services.Waitlist.WaitlistEntry { Date = day, Guests = 2, Area = "indoor" };
+        offer.OfferTables(["28"], "17:00", DateTime.UtcNow, 10);
+        db.WaitlistEntries.Add(offer);
+        await db.SaveChangesAsync();
+        Check((await booking.CreateAsync(Visit("19:00", "28"), staff)).Kind == ReservationBookingResultKind.Conflict,
+            "A live waitlist offer retains its protected interval for staff bookings");
+
+        foreach (var role in new[] { AdminRoleAccess.Administrator, AdminRoleAccess.Owner, AdminRoleAccess.Developer })
+        foreach (var next in new[] { "19:00", "17:15" })
+        {
+            var actor = staff with { Role = role };
+            controller.HttpContext.Items["AdminUser"] = actor;
+            Check((await booking.CreateAsync(Visit("17:00", "29", "29а"), actor)).Kind == ReservationBookingResultKind.Success,
+                $"{role}: first reservation on a pair of tables failed");
+            var first = await db.Reservations.SingleAsync(r => r.ReservedDate == day);
+            // Test both a new booking while guests are seated and two bookings made before either party arrives.
+            if (next == "19:00")
+                Check(await controller.MarkArrived(first.Id) is OkObjectResult, "First party must be seated before the two-hour booking");
+
+            var guest = Visit(next, "29а");
+            guest.CreatedByAdmin = false;
+            guest.PrivacyConsent = true;
+            guest.Phone = "1234567";
+            guest.Email = "turnover@example.test";
+            Check((await booking.CreateAsync(guest)).Kind == ReservationBookingResultKind.Conflict,
+                "Public bookings must retain the full three-hour buffer");
+            foreach (var other in new[] { AdminRoleAccess.Waiter, AdminRoleAccess.Kitchen, AdminRoleAccess.Bar })
+                Check((await booking.CreateAsync(Visit(next, "29а"), staff with { Role = other })).Kind is
+                    ReservationBookingResultKind.Conflict or ReservationBookingResultKind.Unauthorized,
+                    $"{other} must not inherit the manager's booking exception");
+
+            Check((await booking.CreateAsync(Visit(next, "29а"), actor)).Kind == ReservationBookingResultKind.Success,
+                $"{role}: expected a second booking at {next} on part of the 17:00 reservation");
+            var second = await db.Reservations.SingleAsync(r => r.ReservedDate == day && r.Id != first.Id);
+            Check(second.Status == "Approved" && !second.IsArrived && second.CreatedByAdminUserId == actor.Id &&
+                first.Status == "Approved" && first.IsArrived == (next == "19:00"),
+                "Scheduling must neither seat the next guest nor release the first party");
+            if (next == "17:15")
+                Check(await controller.Approve(first.Id) is OkObjectResult && await controller.MarkArrived(first.Id) is OkObjectResult,
+                    "A later booking must not prevent approval and arrival of the first party");
+            Check(await controller.UpdateTables(second.Id, new()
+            {
+                Area = "indoor", TableIds = ["29"], ExpectedTableIds = ["29а"]
+            }) is OkObjectResult, "A later reservation can be moved onto the other occupied table");
+            Check(await controller.UpdateReservation(second.Id, new()
+            {
+                GuestName = "Edited next guest", Phone = "local-only", Email = "", GuestCount = 2,
+                Area = "indoor", ReservedDate = day, ReservedTime = next, TableIds = ["29а"], ExpectedTableIds = ["29"]
+            }) is OkObjectResult, "Full edit must allow the later reservation to return to the occupied table");
+            Check(await controller.MarkArrived(second.Id) is ConflictObjectResult { StatusCode: 409 } occupied &&
+                JsonSerializer.SerializeToElement(occupied.Value).GetProperty("code").GetString() == "TABLE_OCCUPIED" &&
+                await db.Reservations.CountAsync(r => r.ReservedDate == day && r.IsArrived) == 1 && first.IsArrived && !second.IsArrived,
+                "A conflicting arrival must preserve the first visit and never seat both parties");
+            Check(await controller.Release(first.Id) is OkObjectResult && await controller.MarkArrived(second.Id) is OkObjectResult &&
+                first.Status == "Released" && !first.IsArrived && second.IsArrived,
+                "Releasing the first visit must let staff seat the second party");
+            day = day.AddDays(1);
+        }
+
+        Check((await booking.CreateAsync(Visit("17:00", "29", "29а"), staff)).Kind == ReservationBookingResultKind.Success,
+            "Same-minute confirmation fixture failed");
+        var existing = await db.Reservations.SingleAsync(r => r.ReservedDate == day);
+        var sameTime = Visit("17:00", "29а");
+        var warning = (await booking.CreateAsync(sameTime, staff)).ToActionResult();
+        Check(warning is ConflictObjectResult { StatusCode: 409 },
+            "Same-minute bookings need an explicit confirmation of the conflicting reservations");
+        var response = JsonSerializer.SerializeToElement(((ConflictObjectResult)warning).Value);
+        Check(response.GetProperty("code").GetString() == "SAME_TABLE_TIME" &&
+            response.GetProperty("conflictingReservationIds").EnumerateArray().Single().GetInt32() == existing.Id,
+            "The admin must receive the exact IDs needed to confirm this table and minute");
+        sameTime.ConfirmedReservationIds = [existing.Id + 1];
+        Check((await booking.CreateAsync(sameTime, staff)).ToActionResult() is ConflictObjectResult { StatusCode: 409 } &&
+            await db.Reservations.CountAsync(r => r.ReservedDate == day) == 1,
+            "A different reservation ID cannot confirm a same-minute conflict");
+        sameTime.ConfirmedReservationIds = [existing.Id];
+        Check((await booking.CreateAsync(sameTime, staff with { Role = AdminRoleAccess.Waiter })).Kind ==
+            ReservationBookingResultKind.Conflict, "A waiter cannot opt into same-minute scheduling by sending correct IDs");
+        Check((await booking.CreateAsync(sameTime, staff)).Kind == ReservationBookingResultKind.Success,
+            "The exact, current reservation ID must allow a confirmed same-minute booking");
+        Check((await booking.CreateAsync(sameTime, staff)).ToActionResult() is ConflictObjectResult { StatusCode: 409 } &&
+            await db.Reservations.CountAsync(r => r.ReservedDate == day) == 2,
+            "A replayed confirmation must fail once another guest occupies the same minute");
+        var otherBooking = await db.Reservations.SingleAsync(r => r.ReservedDate == day && r.Id != existing.Id);
+        var move = new UpdateReservationTablesRequest { Area = "indoor", TableIds = ["29"], ExpectedTableIds = ["29а"] };
+        Check(await controller.UpdateTables(otherBooking.Id, move) is ConflictObjectResult &&
+            otherBooking.Tables.Single().TableCode == "29а", "A same-minute move must wait for confirmation");
+        move.ConfirmedReservationIds = [existing.Id];
+        Check(await controller.UpdateTables(otherBooking.Id, move) is OkObjectResult &&
+            otherBooking.Tables.Single().TableCode == "29", "A confirmed same-minute move must succeed");
+        Check(await controller.UpdateTables(otherBooking.Id, new() { Area = "indoor", TableIds = ["29"], GuestCount = 3 })
+            is OkObjectResult, "An unchanged table and time must not trigger the same warning on a headcount edit");
+        Check(await controller.MarkArrived(existing.Id) is OkObjectResult &&
+            (await booking.CreateAsync(Visit("21:00", "29"), staff)).Kind == ReservationBookingResultKind.Success,
+            "A seated party must not prevent a later reservation at the same table");
+        var late = await db.Reservations.SingleAsync(r => r.ReservedDate == day && r.ReservedTime == "21:00");
+        controller.HttpContext.Items["AdminUser"] = staff with { Role = AdminRoleAccess.Waiter };
+        Check(await controller.MarkArrived(late.Id) is ConflictObjectResult { StatusCode: 409 } && !late.IsArrived,
+            "Even four hours later a waiter must not seat a second party at an occupied table");
+        controller.HttpContext.Items.Remove("AdminUser");
+        Console.WriteLine("PASS: Casa 15/120-minute staff scheduling, same-minute confirmation, edits and sequential arrivals preserve public and waitlist rules.");
     }
 
     private sealed class NoNotifications : IReservationBookingNotifications

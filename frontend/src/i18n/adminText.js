@@ -568,6 +568,7 @@ adminText.ru = {
 
 const russianPlural = new Intl.PluralRules("ru");
 const mapUnits = {
+  bookings: { ru: { one: "бронь", few: "брони", many: "броней" }, bg: ["резервация", "резервации"], en: ["booking", "bookings"] },
   guests: { ru: { one: "гость", few: "гостя", many: "гостей" }, bg: ["гост", "гости"], en: ["guest", "guests"] },
   seats: { ru: { one: "место", few: "места", many: "мест" }, bg: ["място", "места"], en: ["seat", "seats"] },
   tables: { ru: { one: "стол", few: "стола", many: "столов" }, bg: ["маса", "маси"], en: ["table", "tables"] },

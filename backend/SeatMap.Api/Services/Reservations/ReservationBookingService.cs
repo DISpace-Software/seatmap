@@ -158,7 +158,11 @@ public sealed class ReservationBookingService(
             }
         }
 
-        var conflict = await _reservationConflictService.FindTableConflictAsync(request.ReservedDate, request.ReservedTime, tableIds, includeHallBlocks: !request.CreatedByAdmin, excludeWaitlistId: accepted?.Id);
+        var conflict = request.CreatedByAdmin && accepted == null
+            ? await _reservationConflictService.FindStaffConflictAsync(branding.TenantId, administrator,
+                request.ReservedDate, request.ReservedTime, tableIds, confirmedReservationIds: request.ConfirmedReservationIds)
+            : await _reservationConflictService.FindTableConflictAsync(request.ReservedDate, request.ReservedTime,
+                tableIds, excludeWaitlistId: accepted?.Id);
 
         if (conflict != null)
         {

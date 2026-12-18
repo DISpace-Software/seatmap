@@ -90,8 +90,12 @@ public class MaintenanceController : ControllerBase
             var selection = await _plans.SelectAsync(reservation.Tables.Select(t => t.TableCode), reservation.Area, reservation.GuestCount,
                 block: reservation.GuestCount == 0, allowCapacityOverride: true, allowStaffCombinations: true);
             if (selection.Error != null) return BadRequest(new { message = selection.Error });
-            var conflict = await _conflicts.FindTableConflictAsync(reservation.ReservedDate,
-                reservation.ReservedTime, reservation.Tables.Select(x => x.TableCode).ToList(), reservation.Id, includeHallBlocks: false);
+            var tables = reservation.Tables.Select(x => x.TableCode).ToList();
+            var conflict = reservation.GuestCount == 0
+                ? await _conflicts.FindTableConflictAsync(reservation.ReservedDate, reservation.ReservedTime,
+                    tables, reservation.Id, includeHallBlocks: false)
+                : await _conflicts.FindStaffConflictAsync(_plans.TenantId, admin, reservation.ReservedDate,
+                    reservation.ReservedTime, tables, reservation.Id, seating: reservation.IsArrived);
             if (conflict != null) return Conflict(ReservationConflictService.ToConflictResponse(conflict));
         }
         var before = new { reservation.Id, reservation.IsDeleted, reservation.DeleteReason, reservation.Status };

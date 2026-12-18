@@ -392,11 +392,10 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             allowStaffCombinations: AdminAuthService.Current(HttpContext) != null);
         if (selection.Error != null) return BadRequest(new { message = selection.Error });
 
-        var conflict = await _reservationConflictService.FindTableConflictAsync(
-            reservation.ReservedDate,
-            reservation.ReservedTime,
-            tableIds,
-            id, includeHallBlocks: false);
+        var conflict = await _reservationConflictService.FindStaffConflictAsync(
+            _currentTenant.TenantId, AdminAuthService.Current(HttpContext),
+            reservation.ReservedDate, reservation.ReservedTime, tableIds, id,
+            keepExistingSlot: reservation.Status == ReservationStatusApproved, seating: reservation.IsArrived);
 
         if (conflict != null)
         {
@@ -455,7 +454,10 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
             allowCapacityOverride: AdminAuthService.Current(HttpContext) != null,
             allowStaffCombinations: AdminAuthService.Current(HttpContext) != null);
         if (selection.Error != null) return BadRequest(new { message = selection.Error });
-        var conflict = await _reservationConflictService.FindTableConflictAsync(reservation.ReservedDate, reservation.ReservedTime, selection.TableIds, id, includeHallBlocks: false);
+        var conflict = await _reservationConflictService.FindStaffConflictAsync(
+            _currentTenant.TenantId, AdminAuthService.Current(HttpContext),
+            reservation.ReservedDate, reservation.ReservedTime, selection.TableIds, id,
+            keepExistingSlot: reservation.Status == ReservationStatusApproved, seating: true);
         if (conflict != null) return Conflict(ReservationConflictService.ToConflictResponse(conflict));
         reservation.Status = "Approved";
         reservation.IsArrived = true;
@@ -594,11 +596,12 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         if (!IsReservationTimeAllowed(nextReservedTime, createdByAdmin: true))
             return BadRequest("Admin reservations are available until 23:00.");
 
-        var conflict = await _reservationConflictService.FindTableConflictAsync(
-            nextReservedDate,
-            nextReservedTime,
-            tableIds,
-            id, includeHallBlocks: false);
+        var sameSlot = nextReservedDate == reservation.ReservedDate && nextReservedTime == reservation.ReservedTime &&
+            tableIds.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(reservation.Tables.Select(t => t.TableCode));
+        var conflict = await _reservationConflictService.FindStaffConflictAsync(
+            _currentTenant.TenantId, AdminAuthService.Current(HttpContext),
+            nextReservedDate, nextReservedTime, tableIds, id, request.ConfirmedReservationIds,
+            keepExistingSlot: sameSlot && reservation.Status == ReservationStatusApproved, seating: reservation.IsArrived);
 
         if (conflict != null)
             return Conflict(ReservationConflictService.ToConflictResponse(conflict));
@@ -710,8 +713,10 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         if (slotChanged && IsPastReservationTime(request.ReservedDate, reservedTime))
             return BadRequest("Reservation date or time has already passed.");
 
-        var conflict = await _reservationConflictService.FindTableConflictAsync(
-            request.ReservedDate, reservedTime, tableIds, reservation.Id, includeHallBlocks: false);
+        var conflict = await _reservationConflictService.FindStaffConflictAsync(
+            _currentTenant.TenantId, AdminAuthService.Current(HttpContext),
+            request.ReservedDate, reservedTime, tableIds, reservation.Id, request.ConfirmedReservationIds,
+            keepExistingSlot: !slotChanged && reservation.Status == ReservationStatusApproved, seating: reservation.IsArrived);
         if (conflict != null)
             return Conflict(ReservationConflictService.ToConflictResponse(conflict));
 

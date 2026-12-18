@@ -2,6 +2,7 @@ namespace SeatMap.Api.Dtos;
 
 public class UpdateReservationTablesRequest
 {
+    public List<int>? ConfirmedReservationIds { get; set; }
     public string? Area { get; set; }
     public int? GuestCount { get; set; }
     public DateOnly? ReservedDate { get; set; }

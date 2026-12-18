@@ -341,9 +341,14 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const isDeveloperRole = currentAdminRole === "Developer";
   const canManageMarketing = ["Owner", "Developer"].includes(currentAdminRole);
   // The legacy role normalizer falls back to Administrator for unknown roles.
-  const pickupRole = String(adminUser?.role || "").trim().toLowerCase();
-  const canEditPickup = ["owner", "developer", "administrator"].includes(pickupRole);
-  const canHandlePickup = canEditPickup || pickupRole === "waiter";
+  const sessionRole = String(adminUser?.role || "").trim().toLowerCase();
+  // Casa managers may schedule back-to-back visits. The server checks the
+  // latest same-minute bookings under the restaurant write lock.
+  const flexibleTableTimes = isCasaTenant &&
+    ["owner", "developer", "dev", "programmer", "administrator", "admin", "manager"].includes(sessionRole);
+  const unavailableForStaff = flexibleTableTimes ? () => new Set() : getUnavailableTableIdsForSlot;
+  const canEditPickup = ["owner", "developer", "administrator"].includes(sessionRole);
+  const canHandlePickup = canEditPickup || sessionRole === "waiter";
   const canUseMaintenance = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
   const canUseReservationTrash = canUseMaintenance;
   const canViewFeedback = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
@@ -1275,7 +1280,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     });
 
     if (!response.ok) {
-      setAdminError(await readErrorMessage(response, "Failed to mark reservation as arrived."));
+      setAdminError(localizeReservationSaveError(await readErrorMessage(response, "Failed to mark reservation as arrived."), adminLanguage));
       return;
     }
 
@@ -1368,6 +1373,24 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     await loadPublicTableHolds();
   }
 
+  async function writeReservation(url, method, payload, target = payload) {
+    const send = body => adminFetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    let response = await send(payload);
+    while (flexibleTableTimes && response.status === 409) {
+      const conflict = await response.clone().json().catch(() => null);
+      const ids = conflict?.conflictingReservationIds;
+      if (conflict?.code !== "SAME_TABLE_TIME" || !Array.isArray(ids) || !ids.length ||
+          !ids.every(Number.isSafeInteger) || !Array.isArray(conflict.tableIds)) break;
+      if (!await moveConfirmation.confirmSameTime(target, conflict)) return null;
+      response = await send({ ...payload, confirmedReservationIds: ids });
+    }
+    return response;
+  }
+
   // All three editors share the same confirmation, original table snapshot and
   // conflict handling. Reordering a group or changing only the time is not a move.
   async function patchReservation(reservation, payload, tablesOnly) {
@@ -1401,11 +1424,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       const target = { ...current, ...changes };
       if (!await moveConfirmation.confirmMove(current, target)) return { cancelled: true };
       const path = tablesOnly ? "/tables" : "";
-      const response = await adminFetch(`${API_BASE_URL}/api/reservations/${id}${path}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...changes, expectedTableIds: reservation.tableIds }),
-      });
+      const response = await writeReservation(`${API_BASE_URL}/api/reservations/${id}${path}`, "PATCH",
+        { ...changes, expectedTableIds: reservation.tableIds }, target);
+      if (!response) return { cancelled: true };
       if (!response.ok) {
         if (response.status === 409) {
           const conflict = await response.clone().json().catch(() => null);
@@ -1434,7 +1455,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     setAdminError("");
 
     const nextGuestCount = Number(guestCount || reservation.guestCount || 0);
-    const unavailableTableIds = getUnavailableTableIdsForSlot(
+    const unavailableTableIds = unavailableForStaff(
       reservations,
       reservation.reservedDate,
       reservation.reservedTime,
@@ -1612,7 +1633,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       return;
     }
 
-    const unavailableTableIds = getUnavailableTableIdsForSlot(
+    const unavailableTableIds = unavailableForStaff(
       reservations,
       edit.reservedDate,
       edit.reservedTime,
@@ -1937,7 +1958,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     setAdminNotice("");
     setAdminError("");
 
-    const unavailableTableIds = getUnavailableTableIdsForSlot(
+    const unavailableTableIds = unavailableForStaff(
       reservations,
       payload.reservedDate,
       payload.reservedTime
@@ -1952,21 +1973,23 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       return { ok: false, message };
     }
 
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    if (reservationWrites.current.has("create")) return { cancelled: true };
+    reservationWrites.current.add("create");
+    try {
+      const response = await writeReservation(`${API_BASE_URL}/api/reservations`, "POST", payload);
+      if (!response) return { cancelled: true };
+      if (!response.ok) {
+        const message = await readErrorMessage(response, "Failed to create reservation.");
+        setAdminError(localizeReservationSaveError(message, adminLanguage));
+        return { ok: false, message };
+      }
 
-    if (!response.ok) {
-      const message = await readErrorMessage(response, "Failed to create reservation.");
-      setAdminError(localizeReservationSaveError(message, adminLanguage));
-      return { ok: false, message };
+      setAdminNotice("Reservation created.");
+      await loadReservations();
+      return true;
+    } finally {
+      reservationWrites.current.delete("create");
     }
-
-    setAdminNotice("Reservation created.");
-    await loadReservations();
-    return true;
   }
 
   async function createAdminReservation(event) {
@@ -2954,7 +2977,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   }, [adminReservation.reservedDate, adminReservation.reservedTime]);
 
   const adminReservationTableIds = getAdminReservationTableIds();
-  const adminReservationUnavailableTableIds = getUnavailableTableIdsForSlot(
+  const adminReservationUnavailableTableIds = unavailableForStaff(
     reservations,
     adminReservation.reservedDate,
     adminReservation.reservedTime
@@ -3870,7 +3893,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           <>
             {activeTab === "pickup" && canHandlePickup && (
               <AdminSection language={adminLanguage}>
-                <PickupModule key={pickupRole} adminFetch={adminFetch} language={adminLanguage}
+                <PickupModule key={sessionRole} adminFetch={adminFetch} language={adminLanguage}
                   canEdit={canEditPickup} refresh={pickupRefresh} leaveRef={pickupLeave}
                   timeZone={branding.timeZoneId || "Europe/Sofia"} />
               </AdminSection>
@@ -4067,6 +4090,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   setActiveTab("orders");
                 }}
                 onSeatWalkIn={seatWalkInFromMap}
+                flexibleTableTimes={flexibleTableTimes}
                 onCreateReservation={isWaiterRole ? null : saveAdminReservationPayload}
                 onEditReservation={isWaiterRole ? null : editAdminReservationPayload}
                 onClaimReservation={isWaiterRole ? claimReservationForConsumption : null}
@@ -4518,7 +4542,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                   staffSelection
                                   tableIdsOverride={activeTableIdsByArea[tableEdit.area]}
                                   areaTables={activeTablesByArea[tableEdit.area]}
-                                  unavailableTableIds={getUnavailableTableIdsForSlot(
+                                  unavailableTableIds={unavailableForStaff(
                                     reservations,
                                     tableEdit.reservedDate,
                                     tableEdit.reservedTime,
@@ -4754,7 +4778,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                         staffSelection
                                         tableIdsOverride={activeTableIdsByArea[tableEdit.area]}
                                         areaTables={activeTablesByArea[tableEdit.area]}
-                                        unavailableTableIds={getUnavailableTableIdsForSlot(
+                                        unavailableTableIds={unavailableForStaff(
                                           reservations,
                                           tableEdit.reservedDate,
                                           tableEdit.reservedTime,

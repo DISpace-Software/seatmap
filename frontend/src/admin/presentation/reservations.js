@@ -9,6 +9,11 @@ export function localizeReservationSaveError(message, language = "bg") {
   }
 
   const translations = {
+    "One or more selected tables are currently occupied.": [
+      "На масата все още има гости. Освободете я след тръгването им или изберете друга маса.",
+      "Guests are still seated. Release the table when they leave or choose another table.",
+      "За столом ещё сидят гости. Освободите стол после их ухода или выберите другой.",
+    ],
     "The selected tables do not have enough seats.": [
       "Избраните маси нямат достатъчно места за този брой гости.",
       "The selected tables do not have enough seats for this number of guests.",

@@ -16,6 +16,7 @@ namespace SeatMap.Api.Services.FloorPlans;
 // Scoped with the tenant's AppDbContext. Reads never mutate legacy data.
 public sealed class FloorPlanService(AppDbContext db, ICurrentTenant tenant)
 {
+    internal string TenantId => tenant.TenantId;
     public const string StorageKey = "seatmap:floor-plan:v1";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

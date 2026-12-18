@@ -1,9 +1,14 @@
 using SeatMap.Api.Data;
+using SeatMap.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace SeatMap.Api.Services;
 
-public sealed record TableConflict(int Id, string ReservedTime, List<string> TableIds);
+public sealed record TableConflict(int Id, string ReservedTime, List<string> TableIds)
+{
+    internal int[]? SameTimeIds { get; init; }
+    internal bool Occupied { get; init; }
+}
 
 public class ReservationConflictService
 {
@@ -35,6 +40,14 @@ public class ReservationConflictService
 
     public static object ToConflictResponse(TableConflict conflict)
     {
+        if (conflict.Occupied)
+            return new { code = "TABLE_OCCUPIED", message = "One or more selected tables are currently occupied.", conflict.TableIds };
+        if (conflict.SameTimeIds is { } ids)
+            return new
+            {
+                code = "SAME_TABLE_TIME", message = "Another reservation starts at this table at the same time.",
+                conflict.ReservedTime, conflict.TableIds, conflictingReservationIds = ids
+            };
         return new
         {
             message = "One or more selected tables are reserved less than three hours from this time.",
@@ -104,17 +117,13 @@ public class ReservationConflictService
         return null;
     }
 
-    public async Task<TableConflict?> FindTableConflictAsync(
-        DateOnly reservedDate,
-        string reservedTime,
-        List<string> tableIds,
-        int? excludeReservationId = null,
-        bool includeHallBlocks = true, Guid? excludeWaitlistId = null)
+    private async Task<List<Reservation>> CandidatesAsync(DateOnly reservedDate, List<string> tableIds,
+        int? excludeReservationId, bool includeHallBlocks)
     {
         // Keep the exact configured ID as well as its case-folded form. Some
         // database collations do not uppercase Cyrillic suffixes such as 29а.
         var canonicalIds = tableIds.Concat(tableIds.Select(id => id.ToUpperInvariant())).Distinct(StringComparer.Ordinal).ToList();
-        var candidates = await _db.Reservations
+        return await _db.Reservations
             .Include(x => x.Tables)
             .Where(x =>
                 x.Status == "Approved" &&
@@ -123,9 +132,63 @@ public class ReservationConflictService
                 (!excludeReservationId.HasValue || x.Id != excludeReservationId.Value) &&
                 x.Tables.Any(t => canonicalIds.Contains(t.TableCode.ToUpper())))
             .ToListAsync();
+    }
 
+    // Only the authenticated staff write paths call this inside RestaurantWriteTransaction.
+    // A public caller cannot opt out of the three-hour buffer by including confirmation IDs.
+    internal async Task<TableConflict?> FindStaffConflictAsync(
+        string tenantId, AdminPrincipal? actor, DateOnly date, string time, List<string> tableIds,
+        int? excludeId = null, List<int>? confirmedReservationIds = null,
+        bool keepExistingSlot = false, bool seating = false)
+    {
+        if (!tenantId.Equals("casa-di-fratelli", StringComparison.OrdinalIgnoreCase))
+            return await FindTableConflictAsync(date, time, tableIds, excludeId, includeHallBlocks: false);
+
+        var held = await FindWaitlistConflictAsync(date, time, tableIds);
+        if (held != null) return held;
+
+        var candidates = await CandidatesAsync(date, tableIds, excludeId, includeHallBlocks: false);
+        List<string> SharedTables(IEnumerable<Reservation> bookings) => bookings
+            .SelectMany(x => x.Tables).Select(t => t.TableCode)
+            .Intersect(tableIds, StringComparer.OrdinalIgnoreCase).ToList();
+
+        // A later booking is fine while a party is dining. Actually seating a second
+        // party (including a move of an arrived party) still requires a free table.
+        if (seating && candidates.FirstOrDefault(x => x.IsArrived && !x.IsNoShow) is { } occupied)
+            return new TableConflict(occupied.Id, occupied.ReservedTime, SharedTables([occupied])) { Occupied = true };
+
+        if (!AdminRoleAccess.TryNormalize(actor?.Role, out var role) ||
+            role is not (AdminRoleAccess.Administrator or AdminRoleAccess.Owner or AdminRoleAccess.Developer))
+            return FindBufferedConflict(candidates, time);
+
+        if (keepExistingSlot) return null;
+        var target = ExpandReservationTimes(time);
+        var same = candidates.Where(x => ExpandReservationTimes(x.ReservedTime)
+            .Any(start => target.Any(selected => selected.Hour == start.Hour && selected.Minute == start.Minute)))
+            .OrderBy(x => x.Id).ToList();
+        if (same.Count == 0) return null;
+        var ids = same.Select(x => x.Id).ToArray();
+        // Re-read and compare the entire set on retry. Another booking added while
+        // the dialog was open must be shown to the operator too.
+        if (confirmedReservationIds != null && ids.SequenceEqual(confirmedReservationIds.Order())) return null;
+        return new TableConflict(ids[0], time, SharedTables(same)) { SameTimeIds = ids };
+    }
+
+    public async Task<TableConflict?> FindTableConflictAsync(
+        DateOnly reservedDate,
+        string reservedTime,
+        List<string> tableIds,
+        int? excludeReservationId = null,
+        bool includeHallBlocks = true, Guid? excludeWaitlistId = null)
+    {
+        var candidates = await CandidatesAsync(reservedDate, tableIds, excludeReservationId, includeHallBlocks);
         var held = await FindWaitlistConflictAsync(reservedDate, reservedTime, tableIds, excludeWaitlistId);
         if (held != null) return held;
+        return FindBufferedConflict(candidates, reservedTime);
+    }
+
+    private static TableConflict? FindBufferedConflict(List<Reservation> candidates, string reservedTime)
+    {
         var targetTimes = ExpandReservationTimes(reservedTime);
 
         if (targetTimes.Count == 0)
