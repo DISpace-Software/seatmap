@@ -12,10 +12,14 @@ export function useMoveConfirmation() {
 
   function confirmMove(reservation, target) {
     if (!needsGuestMoveConfirmation(reservation, target)) return true;
+    return ask({ reservation, target });
+  }
+
+  function ask(details) {
     if (pending.current) return false;
     return new Promise(resolve => {
       pending.current = resolve;
-      setRequest({ reservation, target });
+      setRequest(details);
     });
   }
 
@@ -26,5 +30,5 @@ export function useMoveConfirmation() {
     resolve?.(accepted);
   }
 
-  return { request, confirmMove, finish };
+  return { request, confirmMove, confirmSameTime: (target, conflict) => ask({ target, conflict }), finish };
 }

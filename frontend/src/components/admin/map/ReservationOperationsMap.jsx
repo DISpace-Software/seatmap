@@ -63,6 +63,7 @@ export function ReservationOperationsMap({
   onSeatWalkIn,
   onCreateReservation,
   onEditReservation,
+  flexibleTableTimes = false,
   onClaimReservation,
   onRelease,
   publicTableHolds = [],
@@ -336,7 +337,7 @@ export function ReservationOperationsMap({
       .slice(0, search ? 18 : 30);
   }, [consumptionCategory, consumptionSearch, menuItems]);
   const moveUnavailableTableIds = React.useMemo(
-    () => moveReservationId && selectedReservation
+    () => !flexibleTableTimes && moveReservationId && selectedReservation
       ? getUnavailableTableIdsForSlot(
           reservations,
           selectedReservation.reservedDate,
@@ -344,7 +345,7 @@ export function ReservationOperationsMap({
           selectedReservation.id
         )
       : new Set(),
-    [reservations, selectedReservation, moveReservationId]
+    [reservations, selectedReservation, moveReservationId, flexibleTableTimes]
   );
   const moveAreaTables = React.useMemo(
     () => getActiveTablesForArea(moveDraft.area),

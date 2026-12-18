@@ -126,6 +126,57 @@ def main():
                 raise AssertionError(f'{path}: incorrect tenant response')
         return payload
 
+    def verify_casa_staff_intervals(auth, day):
+        path = '/api/reservations'
+        created = []
+        check('staff interval fixtures use local owners with notifications disabled', all(
+            auth[tenant]['user']['role'] == 'Owner' and
+            expect('/api/admin/context', tenant=tenant)['notificationsEnabled'] is False
+            for tenant in (CASA, COFEIN)))
+
+        def staff(tenant, time, expected=200, **extra):
+            area, tables = ('indoor', ['28', '29']) if tenant == CASA else ('exterior', ['T02'])
+            payload = dict(guestName='Local interval check', phone='+359000000041', guestCount=4,
+                           area=area, tableIds=tables, reservedDate=day, reservedTime=time,
+                           createdByAdmin=True, privacyConsent=True, **extra)
+            result = expect(path, tenant=tenant, method='POST', token=auth[tenant]['token'],
+                            data=payload, expected=expected)
+            if expected == 200:
+                created.append((tenant, result['id']))
+            return result
+
+        try:
+            times = ['17:00', '19:00', '17:15']
+            bookings = [staff(CASA, time) for time in times]
+            check('Casa owner can reuse the same tables after two hours or fifteen minutes',
+                  len({b['id'] for b in bookings}) == 3 and
+                  all(b['status'] == 'Approved' and b['reservedTime'] == time and sorted(b['tableIds']) == ['28', '29']
+                      for b, time in zip(bookings, times)))
+            conflict = staff(CASA, '17:00', expected=409)
+            check('same-minute warning identifies only the exact Casa conflict',
+                  conflict['code'] == 'SAME_TABLE_TIME' and conflict['conflictingReservationIds'] == [bookings[0]['id']])
+            confirmed = conflict['conflictingReservationIds']
+            added = staff(CASA, '17:00', confirmedReservationIds=confirmed)
+            check('confirming the current Casa conflict creates a distinct reservation',
+                  added['status'] == 'Approved' and added['id'] not in {b['id'] for b in bookings})
+            stale = staff(CASA, '17:00', expected=409, confirmedReservationIds=confirmed)
+            check('a stale confirmation must be renewed for the full set of overlapping reservations',
+                  stale['code'] == 'SAME_TABLE_TIME' and
+                  sorted(stale['conflictingReservationIds']) == sorted(confirmed + [added['id']]))
+
+            guest = dict(guestName='Local guest interval', phone='+359000000042', email='guest-interval@example.test',
+                         guestCount=4, area='indoor', tableIds=['28'], reservedDate=day,
+                         reservedTime='18:00', privacyConsent=True)
+            expect(f'/api/v1/restaurants/{CASA}/reservations', tenant=CASA, method='POST', data=guest, expected=409)
+            check('Casa public bookings still observe the three-hour buffer')
+            staff(COFEIN, '17:00')
+            staff(COFEIN, '19:00', expected=409)
+            check('Cofein owner cannot reuse a table after only two hours')
+        finally:
+            # Keep these tables free for subsequent --hold browser checks.
+            for tenant, booking_id in reversed(created):
+                expect(f'{path}/{booking_id}/cancel', tenant=tenant, method='PATCH', token=auth[tenant]['token'])
+
     def verify_pickup(cf, ca):
         settings = '/api/pickup/settings'
         queue = '/api/pickup/orders'
@@ -427,6 +478,7 @@ def main():
                     for table in tables:
                         fingerprint = f"""SELECT count(*), md5(coalesce(string_agg(row_to_json(t)::text, ',' ORDER BY row_to_json(t)::text), '')) FROM "{table}" t"""
                         check(f'isolated pg_restore matches {table}', sql(COFEIN, fingerprint) == sql('restored', fingerprint))
+                    verify_casa_staff_intervals(auth, booking_date)
                 report.update({'passed': True, 'finishedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'counts': {'checks': len(checks), 'cofeinMenu': 290, 'cofeinTables': 30, 'cofeinSeats': 150, 'moduleEndpointsPerTenant': len(module_paths)}, 'notifications': notification_counts, 'uncertainMenuItemsSkipped': skipped})
                 args.report.parent.mkdir(parents=True, exist_ok=True)
                 args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
