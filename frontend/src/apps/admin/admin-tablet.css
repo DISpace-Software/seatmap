@@ -251,3 +251,55 @@
     .admin-group-links [data-admin-link="liveMap"] > span:first-child { background-color: #f2d39a !important; }
   }
 }
+
+@media (max-width: 767px) {
+  .admin-page[data-admin-view="reservations"] .admin-workspace {
+    padding-inline: 8px;
+  }
+
+  [data-admin-view="reservations"] .admin-reservation-trash {
+    right: max(6px, env(safe-area-inset-right));
+    > button { width: 44px; height: 44px; }
+  }
+
+  .admin-rsv-cards,
+  .admin-rsv-detail > .grid,
+  .admin-rsv-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-rsv-row {
+    min-width: 0;
+    padding: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-rsv-row > button {
+    display: block;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .admin-rsv-row > button > div:first-child {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .admin-rsv-row > button > div:first-child > span {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .admin-rsv-row > button .truncate {
+    white-space: normal;
+  }
+
+  .admin-rsv-facts > div {
+    padding: 8px;
+  }
+
+  :is(.admin-rsv-toolbar, .admin-rsv-detail) :is(input, select, textarea, button) {
+    min-width: 0;
+    max-width: 100%;
+  }
+}

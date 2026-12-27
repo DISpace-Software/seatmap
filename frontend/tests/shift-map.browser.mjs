@@ -36,7 +36,7 @@ async function check(width, tenant) {
   const rows = [
     booking(1, 'Ива Колева', '17:00', first, { isArrived: true, createdByAdmin: true, bookingOrigin: 'staff' }),
     booking(2, 'Петър Илиев', '20:30', first, { phone: '+359000000007' }),
-    booking(3, 'Мария Стоянова', '15:00', third, { createdByAdmin: true, bookingOrigin: 'staff' }),
+    booking(3, 'Мария Александрова Стоянова-Иванова', '15:00', third, { createdByAdmin: true, bookingOrigin: 'staff' }),
     booking(4, 'Отменена', '11:00', first, {status:'Cancelled'}),
     booking(5, 'Завършена', '13:00', first, {status:'Released'}),
     booking(6, 'Утре', '19:30', first, {reservedDate:'2026-12-17'}),
@@ -176,6 +176,12 @@ async function check(width, tenant) {
     if (!cafe) {
       await page.getByRole('button',{name:/^Резервации/}).first().click();
       await page.getByText('Петър Илиев',{exact:true}).filter({visible:true}).first().click();
+      if (width < 600) {
+        const cards = page.locator('.admin-rsv-cards');
+        assert.ok(await cards.evaluate(list =>
+          list.scrollWidth <= list.clientWidth && [...list.children].every(row => row.scrollWidth <= row.clientWidth)
+        ), 'Reservation cards must fit the mobile list with details open');
+      }
       await button(page,first).click();
       await button(page,second).click();
       await button(page,'Запази масите').click();

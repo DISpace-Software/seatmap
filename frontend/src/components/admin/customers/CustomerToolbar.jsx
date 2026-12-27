@@ -45,7 +45,7 @@ export default function CustomerToolbar({ customers, mode, period, changePeriod,
       {status === "error" && <p role="alert">{t("Неуспешно обновяване. Опитайте отново.", "Could not refresh. Try again.", "Данные не обновились. Попробуйте ещё раз.")}</p>}
       {(status === "ready" || customers.length > 0) && <>
         <button type="button" className="customer-stats-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {t("Гости", "Guests", "Гости")} · {customers.length}　{metrics[0][1]} · {summary.visits}　{metrics[1][1]} · {metrics[1][2]}
+          {t("Гости", "Guests", "Гости")} · {customers.length}&emsp;{metrics[0][1]} · {summary.visits}&emsp;{metrics[1][1]} · {metrics[1][2]}
           <span aria-hidden="true">{expanded ? "−" : "+"}</span>
         </button>
         <dl className="customer-metrics" data-expanded={expanded}>
