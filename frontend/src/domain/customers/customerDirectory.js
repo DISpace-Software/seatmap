@@ -18,6 +18,10 @@ export function daysUntilBirthday(value, today) {
   return Infinity;
 }
 
+function localDigits(digits) {
+  return digits.replace(/^(?:00)?359(?=[1-9])/, "0");
+}
+
 export function searchCustomers(customers, query = "") {
   const search = query.trim().toLocaleLowerCase();
   if (!search) return [...customers];
@@ -25,7 +29,10 @@ export function searchCustomers(customers, query = "") {
   return customers.filter((customer) => {
     const values = [customer.guestName ?? customer.GuestName, customer.phone ?? customer.Phone, customer.email ?? customer.Email];
     return values.some((value) => String(value || "").toLocaleLowerCase().includes(search)) ||
-      (/^[+\d\s()-]+$/.test(search) && digits && String(values[1] || "").replace(/\D/g, "").includes(digits));
+      (/^[+\d\s()-]+$/.test(search) && digits && (
+        String(values[1] || "").replace(/\D/g, "").includes(digits) ||
+        localDigits(String(values[1] || "").replace(/\D/g, "")).includes(localDigits(digits))
+      ));
   });
 }
 

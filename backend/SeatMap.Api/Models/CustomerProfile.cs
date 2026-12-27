@@ -11,6 +11,15 @@ public class CustomerProfile
     public int ReservationCount { get; set; }
     public bool IsRegularCustomer { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsVip { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string StaffNote { get; set; } = string.Empty;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int CrmRevision { get; set; }
+
     public DateOnly? BirthDate { get; set; }
     public bool MarketingConsent { get; set; }
 

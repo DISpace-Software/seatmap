@@ -1,3 +1,4 @@
+using SeatMap.Api.Services.Customers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SeatMap.Api.Services.Waitlist;
@@ -200,13 +201,13 @@ public sealed class ReservationBookingService(
             }).ToList()
         };
 
-        _db.Reservations.Add(reservation);
         if (!requiresEmailConfirmation)
         {
-            await UpsertCustomerProfileForConfirmedReservationAsync(reservation);
+            await CustomerIdentityWriter.LinkConfirmedAsync(_db, reservation, _time.GetUtcNow().UtcDateTime);
             await MarkReservationBlacklistFlagAsync(reservation);
         }
 
+        _db.Reservations.Add(reservation);
         await _db.SaveChangesAsync();
         var queueMail = branding.QueueConfirmationEmails && confirmationToken != null;
         if (queueMail)
@@ -326,7 +327,7 @@ public sealed class ReservationBookingService(
         reservation.EmailConfirmedAtUtc ??= _time.GetUtcNow().UtcDateTime;
         reservation.EmailConfirmationTokenHash = null;
         reservation.EmailConfirmationExpiresAtUtc = null;
-        await UpsertCustomerProfileForConfirmedReservationAsync(reservation);
+        await CustomerIdentityWriter.LinkConfirmedAsync(_db, reservation, _time.GetUtcNow().UtcDateTime);
         await MarkReservationBlacklistFlagAsync(reservation);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -381,52 +382,6 @@ public sealed class ReservationBookingService(
             reservation.Status != ReservationStatusCancelled &&
             reservation.Status != ReservationStatusReleased &&
             !reservation.IsNoShow;
-    }
-
-    private async Task UpsertCustomerProfileForConfirmedReservationAsync(Reservation reservation)
-    {
-        var email = reservation.Email ?? string.Empty;
-        var phone = reservation.Phone ?? string.Empty;
-
-        var customer = await _db.CustomerProfiles.FirstOrDefaultAsync(x =>
-            (!string.IsNullOrWhiteSpace(email) && x.Email == email)
-            ||
-            (!string.IsNullOrWhiteSpace(phone) && x.Phone == phone)
-        );
-
-        if (customer == null)
-        {
-            customer = new CustomerProfile
-            {
-                GuestName = reservation.GuestName,
-                Email = email,
-                Phone = phone,
-                BirthDate = reservation.BirthDate,
-                MarketingConsent = reservation.MarketingConsent,
-                ReservationCount = 1,
-                FirstReservationAtUtc = _time.GetUtcNow().UtcDateTime,
-                LastReservationAtUtc = _time.GetUtcNow().UtcDateTime
-            };
-
-            _db.CustomerProfiles.Add(customer);
-            return;
-        }
-
-        customer.GuestName = string.IsNullOrWhiteSpace(customer.GuestName)
-            ? reservation.GuestName
-            : customer.GuestName;
-        customer.Email = string.IsNullOrWhiteSpace(customer.Email) ? email : customer.Email;
-        customer.Phone = string.IsNullOrWhiteSpace(customer.Phone) ? phone : customer.Phone;
-        customer.BirthDate ??= reservation.BirthDate;
-        customer.MarketingConsent = customer.MarketingConsent || reservation.MarketingConsent;
-        customer.ReservationCount += 1;
-        customer.LastReservationAtUtc = _time.GetUtcNow().UtcDateTime;
-
-        if (customer.ReservationCount >= 5)
-        {
-            customer.IsRegularCustomer = true;
-            reservation.IsRegularCustomer = true;
-        }
     }
 
     private async Task MarkReservationBlacklistFlagAsync(Reservation reservation)

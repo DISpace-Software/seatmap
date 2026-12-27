@@ -74,8 +74,23 @@ internal static class GuestCancellationChecks
         Check(reservation.Status == "Cancelled" && !reservation.IsDeleted && reservation.DeleteReason == "Cancelled by guest", "Cancellation must retain the restaurant booking history");
         Check(reservation.EmailConfirmationTokenHash == null && reservation.OrderAccessToken == null, "Cancellation must revoke email/order links");
         Check(await conflicts.FindTableConflictAsync(reservation.ReservedDate, reservation.ReservedTime, ["1"]) == null, "Cancelled booking must release its table");
+        var pendingToken = GuestReservationService.CreateToken();
+        var pending = new Reservation {
+            ReservedDate = reservation.ReservedDate, ReservedTime = "20:00", GuestCount = 2,
+            Phone = reservation.Phone, Email = reservation.Email, Status = "AwaitingEmailConfirmation",
+            GuestManagementTokenHash = GuestReservationService.HashToken(pendingToken)
+        };
+        db.Reservations.Add(pending);
+        await db.SaveChangesAsync();
+        Check((await guests.CancelAsync(pending.Id, pendingToken)).Kind == ReservationBookingResultKind.Success &&
+            pending.DeleteReason == GuestReservationService.UnverifiedCancellationReason,
+            "An unverified guest must still be able to cancel the request");
+        var directory = await SeatMap.Api.Services.Customers.CustomerDirectory.LoadAsync(db, clock.Now.UtcDateTime, default);
+        var profile = JsonSerializer.SerializeToElement(directory.Single());
+        Check(profile.GetProperty("GuestCancellations").GetInt32() == 1 && profile.GetProperty("ReservationCount").GetInt32() == 1,
+            "Cancelling an unverified request cannot change someone else's history");
         clock.Now = clock.Now.AddDays(2);
-        Check((await guests.CancelAsync(reservation.Id, token)).Kind == ReservationBookingResultKind.Success && await db.AuditLogs.CountAsync(x => x.Action == "guest-cancel") == 1, "Cancellation retries must be idempotent");
+        Check((await guests.CancelAsync(reservation.Id, token)).Kind == ReservationBookingResultKind.Success && await db.AuditLogs.CountAsync(x => x.Action == "guest-cancel" && x.EntityId == reservation.Id.ToString()) == 1, "Cancellation retries must be idempotent");
         reservation.GuestManagementTokenHash = null; await db.SaveChangesAsync();
         Check((await guests.GetAsync(reservation.Id, token)).Kind == ReservationBookingResultKind.NotFound, "Old bookings without capabilities must remain contact-only");
         var summer = new Reservation { ReservedDate = new(2027, 6, 15), ReservedTime = "19:00", Status = "Approved" };

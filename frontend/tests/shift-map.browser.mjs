@@ -36,7 +36,7 @@ async function check(width, tenant) {
   const rows = [
     booking(1, 'Ива Колева', '17:00', first, { isArrived: true, createdByAdmin: true, bookingOrigin: 'staff' }),
     booking(2, 'Петър Илиев', '20:30', first, { phone: '+359000000007' }),
-    booking(3, 'Мария Стоянова', '15:00', third, { createdByAdmin: true, bookingOrigin: 'staff' }),
+    booking(3, 'Мария Александрова Стоянова-Иванова', '15:00', third, { createdByAdmin: true, bookingOrigin: 'staff' }),
     booking(4, 'Отменена', '11:00', first, {status:'Cancelled'}),
     booking(5, 'Завършена', '13:00', first, {status:'Released'}),
     booking(6, 'Утре', '19:30', first, {reservedDate:'2026-12-17'}),
@@ -48,6 +48,10 @@ async function check(width, tenant) {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     if (p.startsWith('/api/')) {
       if (req.method() === 'OPTIONS') return respond(route, {});
+      if (req.method() === 'POST' && p === '/api/customers/lookup') {
+        assert.equal(url.search, '');
+        return respond(route, {matched:true, frequentNoShow:true, recentNoShows:3});
+      }
       if (req.method() === 'POST' && p === '/api/reservations') {
         const payload = req.postDataJSON();
         creates.push(payload);
@@ -105,6 +109,7 @@ async function check(width, tenant) {
     assert.equal(await field('reservedDate').inputValue(), today);
     await field('guestName').fill('Никола Иванов');
     await field('phone').fill('+359000000008');
+    assert.match(await form.locator('[data-guest-flag=noShow]').innerText(), /90.*3/);
     await field('reservedTime').selectOption('19:00');
     await field('guestCount').fill('2');
     await button(form, 'Запази').click();
@@ -171,6 +176,12 @@ async function check(width, tenant) {
     if (!cafe) {
       await page.getByRole('button',{name:/^Резервации/}).first().click();
       await page.getByText('Петър Илиев',{exact:true}).filter({visible:true}).first().click();
+      if (width < 600) {
+        const cards = page.locator('.admin-rsv-cards');
+        assert.ok(await cards.evaluate(list =>
+          list.scrollWidth <= list.clientWidth && [...list.children].every(row => row.scrollWidth <= row.clientWidth)
+        ), 'Reservation cards must fit the mobile list with details open');
+      }
       await button(page,first).click();
       await button(page,second).click();
       await button(page,'Запази масите').click();

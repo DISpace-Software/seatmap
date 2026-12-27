@@ -12,7 +12,7 @@ import { showBrowserNotification, getReadyAdminPushRegistration, urlBase64ToUint
 import { normalizeAdminRole, adminRoleOptions, getAdminUserId, getAdminRoleLabel, canActorManageAdminUser } from '../../admin/presentation/roles.js';
 import { createLiveList } from '../../admin/api/liveList.js';
 import { fetchJsonOrEmpty, readErrorMessage } from '../../admin/api/response.js';
-import { normalizeReservation, normalizeDiningOrder, normalizeLayoutItem, normalizeCustomerHistoryReservation } from '../../admin/api/reservationMappers.js';
+import { normalizeReservation, normalizeDiningOrder, normalizeLayoutItem } from '../../admin/api/reservationMappers.js';
 import { hasLayoutOverlap } from '../../admin/presentation/layout.js';
 import { localizeReservationSaveError } from '../../admin/presentation/reservations.js';
 import { normalizeDepartment, normalizeCategory, getCategoryLabel, menuDepartmentOptions, categoryDisplayNames, getMenuItemKind, getDepartmentLabel } from '../../admin/presentation/menu.js';
@@ -52,7 +52,14 @@ import { getUnavailableSelectedTableIds, getUnavailableTableIdsForSlot } from '.
 import { getAvailableReservationTimesForDate, isPastTimeForDate } from '../../domain/reservations/dateTimeRules';
 import '../../components/floorplan/cofein-map.css';
 import { shouldUseNativeMapFullscreen } from '../../domain/adminMap/mapInteraction';
-import { formatBirthdayEmailSentAt, daysUntilBirthday, getCustomerBirthDate, searchCustomers, sortCustomers } from '../../domain/customers/customerDirectory';
+import { normalizeCustomerProfiles } from '../../admin/api/customerProfiles.js';
+import { newGuestAlerts, selectCustomerPeriod, sofiaDate } from '../../domain/customers/customerActivity.js';
+import { filterCustomerSegment } from '../../domain/customers/customerSegments.js';
+import { useCustomerCrm } from '../../components/admin/customers/useCustomerCrm.js';
+import CustomerDirectory from '../../components/admin/customers/CustomerDirectory.jsx';
+import CustomerToolbar from '../../components/admin/customers/CustomerToolbar.jsx';
+import { GuestLookup, GuestSignals, OnlineGuestNotice } from '../../components/admin/customers/GuestSignals.jsx';
+import { searchCustomers, sortCustomers } from '../../domain/customers/customerDirectory';
 import { getActiveLayoutTables } from '../../domain/reservations/adminPlanRules';
 import { resolveAdminMapViewMode } from '../../domain/adminMap/mapViewMode';
 
@@ -108,21 +115,6 @@ function getAdminZoneLabel(zone, language, usage = "seasonal") {
   return getZoneName(zone, language);
 }
 
-function getCustomerProfileKey(profile) {
-  const email = String(profile.email ?? profile.Email ?? "").trim().toLowerCase();
-  const phone = String(profile.phone ?? profile.Phone ?? "").trim().toLowerCase();
-  const id = profile.id ?? profile.Id;
-
-  return email || phone || `profile-${id}`;
-}
-
-function getReservationCustomerKey(reservation) {
-  const email = String(reservation.email || "").trim().toLowerCase();
-  const phone = String(reservation.phone || "").trim().toLowerCase();
-
-  return email || phone;
-}
-
 const emptyAdminReservation = {
   guestName: "",
   phone: "",
@@ -156,7 +148,7 @@ export default function AdminPage(props) {
   const { savedPlan, savedTables, loaded } = layoutSync;
   const plan = React.useMemo(() => getAdminSessionPlan({ savedPlan, savedTables, loaded }, { isCasa: isCasaTenant }), [savedPlan, savedTables, loaded]);
   const context = React.useMemo(() => ({ plan }), [plan]);
-  return <FloorPlanContext.Provider value={context}><AdminPageContent {...props} layoutSession={layoutSession} layoutSync={layoutSync} /></FloorPlanContext.Provider>;
+  return <FloorPlanContext.Provider value={context}><AdminPageContent key={props.adminToken} {...props} layoutSession={layoutSession} layoutSync={layoutSync} /></FloorPlanContext.Provider>;
 }
 
 function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged, onEventsChanged, theme, onToggleTheme, layoutSession, layoutSync }) {
@@ -166,8 +158,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const { branding } = useTenantBranding();
   const [activeTab, setActiveTab] = React.useState(() => {
     const requestedTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    if (requestedTab === "block" && ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"]
-      .includes(String(adminUser?.role || "").toLowerCase())) return "block";
+    if (["block", "customers", "reservations"].includes(requestedTab) && ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"]
+      .includes(String(adminUser?.role || "").toLowerCase())) return requestedTab;
     return ["feedback", "dev", "pickup"].includes(requestedTab) ? requestedTab : "home";
   });
   const [pickupRefresh, setPickupRefresh] = React.useState(0);
@@ -189,7 +181,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [eventItems, setEventItems] = React.useState([]);
   const [blacklist, setBlacklist] = React.useState([]);
   const [publicTableHolds, setPublicTableHolds] = React.useState([]);
-  const [customerProfiles, setCustomerProfiles] = React.useState([]);
+  const previousGuestIds = React.useRef(null);
+  const [guestAlerts, setGuestAlerts] = React.useState([]);
   const [adminUsers, setAdminUsers] = React.useState([]);
   const [auditLogs, setAuditLogs] = React.useState([]);
   const [feedbackEntries, setFeedbackEntries] = React.useState([]);
@@ -202,7 +195,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [statusFilter, setStatusFilter] = React.useState("All");
   const [expandedId, setExpandedId] = React.useState(null);
   const [expandedOrderId, setExpandedOrderId] = React.useState(null);
-  const [expandedCustomerKey, setExpandedCustomerKey] = React.useState(null);
+  const [customerSegment, setCustomerSegment] = React.useState("all");
   const [menuMode, setMenuMode] = React.useState("list");
   const [eventMode, setEventMode] = React.useState("list");
   const [selectedMenuDepartment, setSelectedMenuDepartment] = React.useState("Kitchen");
@@ -333,6 +326,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const flexibleTableTimes = isCasaTenant &&
     ["owner", "developer", "dev", "programmer", "administrator", "admin", "manager"].includes(sessionRole);
   const unavailableForStaff = flexibleTableTimes ? () => new Set() : getUnavailableTableIdsForSlot;
+  const canAccessCustomers = ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"].includes(sessionRole);
   const canEditPickup = ["owner", "developer", "administrator"].includes(sessionRole);
   const canHandlePickup = canEditPickup || sessionRole === "waiter";
   const canUseMaintenance = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
@@ -430,13 +424,21 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     });
     return {
       reservations: list("reservations", rows => {
-        setReservations(rows.map(normalizeReservation).filter(row => row.status !== "Cancelled"));
+        const active = rows.map(normalizeReservation).filter(row => row.status !== "Cancelled");
+        if (canAccessCustomers) {
+          const online = active.filter(row => row.bookingOrigin === "guest" && ["Approved", "Pending"].includes(row.status));
+          const alerts = newGuestAlerts(previousGuestIds.current, online, sofiaDate(new Date()));
+          previousGuestIds.current = new Set(online.map(row => row.id));
+          const flagged = new Set(online.filter(row => row.frequentNoShow && !row.isArrived && !row.hasCompletedVisit).map(row => row.id));
+          setGuestAlerts(ids => !alerts.length && !ids.length ? ids : [...new Set([...ids.filter(id => flagged.has(id)), ...alerts])]);
+        }
+        setReservations(active);
         setReservationsLoaded(true);
         setReservationsStale(false);
       }),
       orders: list("dining-orders", rows => setDiningOrders(rows.map(normalizeDiningOrder))),
     };
-  }, [withAdminToken, currentAdminRole, onAdminLogout]);
+  }, [withAdminToken, currentAdminRole, onAdminLogout, canAccessCustomers]);
 
   React.useEffect(() => () => {
     liveLists.reservations.reset();
@@ -616,17 +618,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
   // Localising a load failure must not restart the dashboard bootstrap and
   // unmount an open menu editor when staff switch languages.
-  const customerErrorLanguage = React.useRef(adminLanguage);
-  React.useEffect(() => { customerErrorLanguage.current = adminLanguage; }, [adminLanguage]);
-  const loadCustomerProfiles = React.useCallback(async () => {
-    try {
-      const data = await fetchJsonOrEmpty(`${API_BASE_URL}/api/customers`, [], withAdminToken());
-      setCustomerProfiles(Array.isArray(data) ? data : []);
-    } catch (error) {
-      console.error("Failed to load customer profiles", error);
-      setAdminError(error?.message || adminLocalText(customerErrorLanguage.current, "Неуспешно зареждане на клиенти.", "Failed to load customer profiles.", "Не удалось загрузить клиентов."));
-    }
-  }, [withAdminToken]);
+  const { profiles: customerProfiles, status: customerStatus, load: loadCustomerProfiles, save: saveCustomerCrm } =
+    useCustomerCrm(canAccessCustomers && activeTab === "customers" && customersMode !== "blacklist", adminFetch, adminLanguage, loadReservations);
 
   const loadTableLayout = React.useCallback(async () => {
     try {
@@ -697,7 +690,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       loadReservations();
       loadBlacklist();
       loadPublicTableHolds();
-      loadCustomerProfiles();
       if (isProVersion) {
         loadDiningOrders();
       }
@@ -714,7 +706,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       cancelled = true;
       window.clearTimeout(retry);
     };
-  }, [canViewFeedback, isProductionRole, isProVersion, isWaiterRole, loadBlacklist, loadCustomerProfiles, loadDiningOrders, loadEvents, loadFeedbackEntries, loadMenuItems, loadProductTier, loadPublicTableHolds, loadReservations, loadTableLayout, onAdminLogout]);
+  }, [canViewFeedback, isProductionRole, isProVersion, isWaiterRole, loadBlacklist, loadDiningOrders, loadEvents, loadFeedbackEntries, loadMenuItems, loadProductTier, loadPublicTableHolds, loadReservations, loadTableLayout, onAdminLogout]);
 
   React.useEffect(() => {
     setAdminError("");
@@ -738,7 +730,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
     if ((activeTab === "customers" || activeTab === "reports") && !isWaiterRole && !isProductionRole) {
       loadReservations({ silent: true });
-      loadCustomerProfiles();
       if (isProVersion) {
         loadDiningOrders();
       }
@@ -762,7 +753,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       loadAdminUsers();
       loadAuditLogs();
     }
-  }, [activeTab, canManageAdmins, canViewFeedback, developerSection, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, loadAdminUsers, loadAuditLogs, loadBlacklist, loadCustomerProfiles, loadDiningOrders, loadEvents, loadFeedbackEntries, loadMenuItems, loadReservations, loadTableLayout]);
+  }, [activeTab, canManageAdmins, canViewFeedback, developerSection, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, loadAdminUsers, loadAuditLogs, loadBlacklist, loadDiningOrders, loadEvents, loadFeedbackEntries, loadMenuItems, loadReservations, loadTableLayout]);
 
   React.useEffect(() => {
     if (activeTab === "liveMap") {
@@ -1263,20 +1254,42 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   }
 
   async function markReservationNoShow(reservation) {
+    if (!window.confirm(adminLocalText(adminLanguage,
+      "Да отбележим ли неявяване и да освободим масата? Гостът няма да бъде блокиран.",
+      "Record a no-show and release the table? The guest will not be blocked.",
+      "Отметить неявку и освободить стол? Гость не попадёт в чёрный список."
+    ))) return;
     setAdminNotice("");
     setAdminError("");
 
-    const response = await adminFetch(`${API_BASE_URL}/api/reservations/${reservation.id}/no-show`, {
-      method: "PATCH",
-    });
-
-    if (!response.ok) {
-      setAdminError(await readErrorMessage(response, "Failed to mark reservation as no-show."));
-      return;
+    try {
+      const response = await adminFetch(API_BASE_URL + "/api/reservations/" + reservation.id + "/no-show", { method: "PATCH" });
+      if (response.status === 409) {
+        setAdminError(adminLocalText(adminLanguage, "Проверете часа и статуса на резервацията.", "Check the reservation time and current status.", "Проверьте время и текущий статус брони."));
+      } else if (!response.ok) {
+        throw new Error();
+      } else {
+        setAdminNotice(adminLocalText(adminLanguage, "Неявяването е отбелязано. Масата е освободена.", "No-show recorded. Table released.", "Неявка отмечена. Стол освобождён."));
+      }
+      await loadReservations({ silent: true });
+    } catch {
+      setAdminError(adminLocalText(adminLanguage, "Неуспешно отбелязване. Обновете списъка.", "Could not record this no-show. Refresh the list.", "Не удалось отметить неявку. Обновите список."));
     }
+  }
 
-    setAdminNotice(adminLanguage === "bg" ? "Резервацията е освободена като no-show." : "Reservation released as no-show.");
-    await loadReservations();
+  function guestActions(row) {
+    const canMark = !isHallBlock(row) && !row.isWalkIn && !row.isArrived && !row.hasCompletedVisit &&
+      row.reservedDate === customerToday && (getReservationMinutesFromNow(row) ?? Infinity) <= -10;
+    return <>
+      {canMark && <button type="button" onClick={() => markReservationNoShow(row)} data-mark-no-show={row.id}
+        className="rounded-xl border border-yellow-400/30 bg-yellow-400/10 px-3 py-2 text-xs font-medium text-yellow-200">
+        {a.reservations.noShow}
+      </button>}
+      {!row.isBlacklisted && <button type="button" onClick={() => addToBlacklist(row)} data-blacklist-guest={row.id}
+        className="rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-stone-300">
+        {adminLocalText(adminLanguage, "В черния списък", "Blacklist", "В чёрный список")}
+      </button>}
+    </>;
   }
 
   async function releaseReservationTable(reservation) {
@@ -1662,6 +1675,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   }
 
   async function addToBlacklist(reservation) {
+    if (!window.confirm(adminLocalText(adminLanguage, "Да добавим ли госта в черния списък?", "Add this guest to the blacklist?", "Добавить гостя в чёрный список?"))) return;
     await saveBlacklistPayload({
       guestName: reservation.guestName,
       phone: reservation.phone,
@@ -1699,7 +1713,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   }
 
   async function addCustomerToBlacklist(customer) {
-    await saveBlacklistPayload({
+    return saveBlacklistPayload({
       guestName: customer.guestName || "",
       phone: customer.phone || "",
       email: customer.email || "",
@@ -2048,10 +2062,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         response,
         adminLocalText(adminLanguage, "Неуспешно изтриване на клиент.", "Failed to delete customer.", "Не удалось удалить клиента.")
       ));
-      return;
+      return false;
     }
 
-    setExpandedCustomerKey(null);
     await loadCustomerProfiles();
     setAdminNotice(adminLocalText(adminLanguage, "Клиентът е изтрит от статистиката.", "Customer removed from statistics.", "Клиент удалён из статистики."));
   }
@@ -2404,13 +2417,13 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     return true;
   }
 
-  function isUpcomingOperationalReservation(reservation) {
+  function isOpenOperationalReservation(reservation) {
     if (!["Pending", "Approved"].includes(reservation.status)) return false;
-    if (reservation.isWalkIn) return false;
+    if (reservation.isWalkIn || reservation.hasCompletedVisit || isHallBlock(reservation)) return false;
     if (reservation.isNoShow || reservation.isArrived) return false;
 
     const minutes = getReservationMinutesFromNow(reservation);
-    return minutes !== null && minutes >= 0;
+    return minutes !== null && (minutes >= 0 || reservation.reservedDate === customerToday);
   }
 
   function isUpcomingDashboardReservation(reservation) {
@@ -2584,11 +2597,12 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     },
   ];
 
+  const customerToday = sofiaDate(new Date());
   const filteredReservations = reservations
     .filter((r) => {
-      if (!isUpcomingOperationalReservation(r)) return false;
+      if (!isOpenOperationalReservation(r)) return false;
 
-      const matchesStatus = statusFilter === "All" || r.status === statusFilter;
+      const matchesStatus = statusFilter === "late" ? (getReservationMinutesFromNow(r) ?? Infinity) <= -10 : statusFilter === "All" || r.status === statusFilter;
       const haystack = `${r.guestName} ${r.phone} ${r.email} ${r.tableIds.join(" ")} ${r.reservedDate}`.toLowerCase();
 
       return matchesStatus && haystack.includes(search.toLowerCase());
@@ -2600,99 +2614,9 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     });
 
   const pendingCount = statsReservations.filter((r) => r.status === "Pending").length;
-  const blacklistKeys = new Set(
-    blacklist.flatMap((entry) => [
-      String(entry.phone || entry.Phone || "").trim().toLowerCase(),
-      String(entry.email || entry.Email || "").trim().toLowerCase(),
-    ]).filter(Boolean)
-  );
-
-  const customerProfileAccumulator = customerProfiles.reduce((acc, profile) => {
-    const phone = profile.phone ?? profile.Phone ?? "";
-    const email = profile.email ?? profile.Email ?? "";
-    const key = getCustomerProfileKey(profile);
-    if (!key || key === "—") return acc;
-
-    const firstReservationAt = profile.firstReservationAtUtc ?? profile.FirstReservationAtUtc ?? "";
-    const lastReservationAt = profile.lastReservationAtUtc ?? profile.LastReservationAtUtc ?? firstReservationAt;
-    const reservationCount = Number(profile.reservationCount ?? profile.ReservationCount ?? 0);
-    const profileReservations = (profile.reservations ?? profile.Reservations ?? [])
-      .map(normalizeCustomerHistoryReservation)
-      .filter((reservation) => reservation.id)
-      .sort((first, second) => {
-        const firstValue = `${first.reservedDate} ${first.reservedTime}`;
-        const secondValue = `${second.reservedDate} ${second.reservedTime}`;
-        return secondValue.localeCompare(firstValue);
-      });
-
-    acc[key] = {
-      key,
-      profileId: profile.id ?? profile.Id,
-      birthDate: getCustomerBirthDate(profile),
-      birthdayEmailLastSentAtUtc: profile.birthdayEmailLastSentAtUtc ?? profile.BirthdayEmailLastSentAtUtc ?? null,
-      guestName: profile.guestName ?? profile.GuestName ?? "—",
-      phone,
-      email,
-      count: Math.max(reservationCount, profileReservations.length),
-      firstReservation: String(firstReservationAt || formatLocalDate(new Date())).slice(0, 10),
-      lastReservation: String(lastReservationAt || firstReservationAt || formatLocalDate(new Date())).slice(0, 10),
-      reservations: profileReservations,
-      reservationIds: new Set(profileReservations.map((reservation) => Number(reservation.id))),
-      isRegularCustomer: Boolean(profile.isRegularCustomer ?? profile.IsRegularCustomer),
-      marketingConsent: Boolean(profile.marketingConsent ?? profile.MarketingConsent),
-      isManualProfile: reservationCount === 0 && profileReservations.length === 0,
-      isBlacklisted:
-        blacklistKeys.has(String(phone || "").trim().toLowerCase()) ||
-        blacklistKeys.has(String(email || "").trim().toLowerCase()),
-    };
-
-    return acc;
-  }, {});
-
-  const customers = Object.values(
-    reservations.reduce((acc, r) => {
-      if (r.createdByAdmin && (r.phone === "admin" || r.guestName === "Admin block")) {
-        return acc;
-      }
-
-      if (!isActiveCustomerReservation(r)) {
-        return acc;
-      }
-
-      const key = getReservationCustomerKey(r);
-      if (!key || key === "—") return acc;
-
-      if (!acc[key]) {
-        return acc;
-      }
-
-      const reservationId = Number(r.id);
-      const hasReservation = Number.isFinite(reservationId) && acc[key].reservationIds?.has(reservationId);
-      acc[key].isManualProfile = false;
-      if (!hasReservation) {
-        acc[key].reservations.push(r);
-        if (Number.isFinite(reservationId)) acc[key].reservationIds?.add(reservationId);
-      }
-      acc[key].count = Math.max(acc[key].count, acc[key].reservations.length);
-      acc[key].guestName = acc[key].guestName === "—" ? r.guestName : acc[key].guestName;
-      acc[key].phone = acc[key].phone || r.phone;
-      acc[key].email = acc[key].email || r.email;
-      if (r.reservedDate < acc[key].firstReservation) {
-        acc[key].firstReservation = r.reservedDate;
-      }
-      if (r.reservedDate > acc[key].lastReservation) {
-        acc[key].lastReservation = r.reservedDate;
-      }
-      acc[key].isRegularCustomer = acc[key].isRegularCustomer || r.isRegularCustomer || acc[key].count >= 5;
-      acc[key].marketingConsent = acc[key].marketingConsent || r.marketingConsent;
-      acc[key].isBlacklisted =
-        acc[key].isBlacklisted ||
-        blacklistKeys.has(String(r.phone || "").trim().toLowerCase()) ||
-        blacklistKeys.has(String(r.email || "").trim().toLowerCase());
-
-      return acc;
-    }, customerProfileAccumulator)
-  ).sort((a, b) => b.count - a.count);
+  const customers = React.useMemo(() => normalizeCustomerProfiles(customerProfiles, blacklist), [customerProfiles, blacklist]);
+  const guestAlert = guestAlerts.length ? reservations.find(row => row.id === guestAlerts[0]) : null;
+  const dismissGuestAlert = () => setGuestAlerts(ids => ids.slice(1));
 
   const ordersByReservationId = React.useMemo(() => {
     const grouped = new Map();
@@ -2709,64 +2633,14 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     return grouped;
   }, [diningOrders]);
 
-  function isInCustomerPeriod(dateValue) {
-    if (customerPeriod === "all") return true;
-    if (!dateValue) return false;
-
-    const date = new Date(dateValue);
-    const now = new Date();
-    const start = new Date(now);
-
-    if (customerPeriod === "today") {
-      start.setHours(0, 0, 0, 0);
-    }
-
-    if (customerPeriod === "week") {
-      start.setDate(now.getDate() - 7);
-    }
-
-    if (customerPeriod === "month") {
-      start.setMonth(now.getMonth() - 1);
-    }
-
-    return date >= start;
-  }
-
-  const customersForPeriod = customers
-    .map((customer) => {
-      const periodReservations = customer.reservations.filter((reservation) =>
-        isInCustomerPeriod(reservation.reservedDate)
-      );
-
-      return {
-        ...customer,
-        periodCount: customer.isManualProfile
-          ? customerPeriod === "all" || isInCustomerPeriod(customer.firstReservation)
-            ? 1
-            : 0
-          : customerPeriod === "all"
-            ? customer.count
-            : periodReservations.length,
-        periodReservations: customerPeriod === "all" ? customer.reservations : periodReservations,
-      };
-    })
-    .filter((customer) => customer.periodCount > 0);
-
-  const birthdayCustomers = customers.filter((customer) => getCustomerBirthDate(customer));
-  const directoryCustomers = customersMode === "birthdays"
-    ? birthdayCustomers.map((customer) => ({ ...customer, periodCount: customer.count, periodReservations: customer.reservations }))
-    : customersMode === "website"
-      ? customersForPeriod.filter((customer) => Boolean(String(customer.email || "").trim()) && !customer.isManualProfile)
-      : customersForPeriod;
-  const visibleCustomersForPeriod = searchCustomers(directoryCustomers, customerQuery);
-  const customerToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Sofia", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const sortedCustomers = sortCustomers(visibleCustomersForPeriod, customerSort, adminLanguage, customerToday);
+  const selectedPeriod = customersMode === "birthdays" ? "all" : customerPeriod;
+  const visibleCustomersForPeriod = React.useMemo(() => searchCustomers(
+    selectCustomerPeriod(customers, customersMode, selectedPeriod, customerToday), customerQuery
+  ), [customers, customersMode, selectedPeriod, customerToday, customerQuery]);
+  const sortedCustomers = React.useMemo(() => sortCustomers(
+    filterCustomerSegment(visibleCustomersForPeriod, customerSegment, selectedPeriod), customerSort, adminLanguage, customerToday
+  ), [visibleCustomersForPeriod, customerSegment, selectedPeriod, customerSort, adminLanguage, customerToday]);
   const searchedBlacklist = searchCustomers(blacklist, customerQuery);
-
-  const visibleNewCustomersCount = visibleCustomersForPeriod.filter((customer) =>
-    isInCustomerPeriod(customer.firstReservation)
-  ).length;
-  const totalCustomerVisits = visibleCustomersForPeriod.reduce((total, customer) => total + customer.periodCount, 0);
 
   const a = adminText[adminLanguage] || adminText.bg;
 
@@ -2916,12 +2790,12 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           ...(canViewFeedback ? [["feedback", a.tabs.feedback]] : []),
           ...(canManageMarketing ? [["marketing", a.tabs.marketing]] : []),
           ["layout", a.tabs.layout],
-          ["customers", a.tabs.customers],
+          ...(canAccessCustomers ? [["customers", a.tabs.customers]] : []),
           ...(canUseMaintenance && !isDeveloperRole ? [["maintenance", a.tabs.maintenance]] : []),
           ...(canManageAdmins && !isDeveloperRole ? [["admins", adminLanguage === "bg" ? "Админи" : "Admins"]] : []),
           ...(isDeveloperRole ? [["dev", adminLocalText(adminLanguage, "DEV управление", "DEV management", "DEV управление")]] : []),
         ],
-    [a.tabs, adminLanguage, canManageAdmins, canManageMarketing, canUseMaintenance, canViewFeedback, isBarRole, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, canHandlePickup, pickupTitle]
+    [a.tabs, adminLanguage, canAccessCustomers, canManageAdmins, canManageMarketing, canUseMaintenance, canViewFeedback, isBarRole, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, canHandlePickup, pickupTitle]
   );
   const readyWaiterItemsCount = React.useMemo(
     () => isWaiterRole
@@ -3649,6 +3523,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                   {reservation.reservedTime}
                                 </span>
                               </div>
+                              {canAccessCustomers && <GuestSignals guest={reservation} language={adminLanguage} />}
                               <div className="mt-3 text-xs leading-5 text-white/50">
                                 {reservation.reservedDate} · {reservation.guestCount} {a.liveMap.guests}
                               </div>
@@ -3751,6 +3626,13 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
             </div>
           </div>
         )}
+
+        {canAccessCustomers && guestAlert && <OnlineGuestNotice guest={guestAlert} count={guestAlerts.length}
+          language={adminLanguage} onDismiss={dismissGuestAlert} onOpen={() => {
+            if (activeTab === "pickup" && pickupLeave.current && !pickupLeave.current()) return;
+            openReservationFromMap(guestAlert);
+            dismissGuestAlert();
+          }} />}
 
         {adminError && (
           <div className="mb-6 rounded-2xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
@@ -3969,6 +3851,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                 }}
                 onSeatWalkIn={seatWalkInFromMap}
                 flexibleTableTimes={flexibleTableTimes}
+                crmRequest={canAccessCustomers ? adminFetch : null}
                 onCreateReservation={isWaiterRole ? null : saveAdminReservationPayload}
                 onEditReservation={isWaiterRole ? null : editAdminReservationPayload}
                 onClaimReservation={isWaiterRole ? claimReservationForConsumption : null}
@@ -4015,7 +3898,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         ["All", adminLanguage === "bg" ? "Всички" : "All"],
                         ["Pending", adminLanguage === "bg" ? "Чакащи" : "Pending"],
                         ["Approved", adminLanguage === "bg" ? "Потвърдени" : "Approved"],
-                        ["Cancelled", adminLanguage === "bg" ? "Отказани" : "Cancelled"],
+                        ["late", adminLocalText(adminLanguage, "Закъсняват 10+ мин.", "Late 10+ min", "Опаздывают от 10 мин")],
                       ].map(([value, label]) => (
                         <option key={value} value={value}>{label}</option>
                       ))}
@@ -4087,7 +3970,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                             <input name={`reservationCreate.${key}`}
                               id={`${adminFormId}-reservation-create-${key}`}
                               aria-label={label}
-                              type={key === "reservedDate" ? "date" : key === "guestCount" ? "number" : "text"}
+                              type={key === "reservedDate" ? "date" : key === "guestCount" ? "number" : key === "phone" ? "tel" : key === "email" ? "email" : "text"}
                               value={adminReservation[key]}
                               onChange={(e) =>
                                 setAdminReservation((prev) => ({
@@ -4104,6 +3987,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         </div>
                       ))}
 
+                      {canAccessCustomers && <GuestLookup phone={adminReservation.phone} email={adminReservation.email} request={adminFetch} language={adminLanguage} />}
                       <div className="lg:col-span-3">
                         <p id={`${adminFormId}-reservation-create-area`} className="mb-3 block text-sm text-stone-400">
                           {adminLanguage === "bg" ? "Зона за гостите" : "Guest area"}
@@ -4252,6 +4136,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                               <div className="mt-1 text-xs text-stone-500">
                                 #{r.id} · {a.reservations.source[r.bookingOrigin]}
                               </div>
+                              {canAccessCustomers && <GuestSignals guest={r} language={adminLanguage} />}
                             </div>
                             <StatusBadge status={r.status} />
                           </div>
@@ -4339,12 +4224,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                               >
                                 {a.reservations.archive}
                               </button>
-                              <button
-                                onClick={() => addToBlacklist(r)}
-                                className="rounded-xl border border-yellow-400/30 bg-yellow-400/10 px-3 py-2 text-xs font-medium text-yellow-200"
-                              >
-                                {a.reservations.noShow}
-                              </button>
+                              {guestActions(r)}
                             </div>
 
                             <div className="mt-4 rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4">
@@ -4475,6 +4355,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                   <div className="mt-1 text-xs text-stone-500">
                                     #{r.id} · {a.reservations.source[r.bookingOrigin]}
                                   </div>
+                                  {canAccessCustomers && <GuestSignals guest={r} language={adminLanguage} />}
                                 </button>
                               </td>
 
@@ -4502,12 +4383,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                                     {a.reservations.archive}
                                   </button>
 
-                                  <button
-                                    onClick={() => addToBlacklist(r)}
-                                    className="rounded-xl border border-yellow-400/30 bg-yellow-400/10 px-3 py-2 text-xs font-medium text-yellow-200"
-                                  >
-                                    {a.reservations.noShow}
-                                  </button>
+                                  {guestActions(r)}
                                 </div>
                               </td>
                             </tr>
@@ -6370,36 +6246,15 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
               </AdminSection>
             )}
 
-            {activeTab === "customers" && (
-              <Panel
-                title={adminLocalText(adminLanguage, "Клиенти", "Customers", "Клиенты")}
-                subtitle={
-                  adminLocalText(
-                    adminLanguage,
-                    "Контакти, посещения и рождени дни — всичко за Вашите гости.",
-                    "Contacts, visits and birthdays — everything about your guests.",
-                    "Контакты, посещения и дни рождения ваших гостей."
-                  )
-                }
-                right={
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    {customersMode !== "blacklist" && (
-                      <button
-                        type="button"
-                        onClick={() => setShowManualCustomerForm((value) => !value)}
-                        className="luxury-button rounded-full px-4 py-2 text-sm font-semibold"
-                      >
-                        {showManualCustomerForm
-                          ? adminLocalText(adminLanguage, "Скрий формата", "Hide form", "Скрыть форму")
-                          : adminLocalText(adminLanguage, "Добави клиент", "Add customer", "Добавить клиента")}
-                      </button>
-                    )}
+            {activeTab === "customers" && canAccessCustomers && (
+              <section className="luxury-panel customer-workspace">
+                <div className="customer-modes">
                     <div className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-black/20 p-1 sm:grid-cols-4" role="group" aria-label={adminLocalText(adminLanguage, "Групи клиенти", "Customer groups", "Группы клиентов")}>
                       {[
                         ["customers", adminLocalText(adminLanguage, "Клиенти", "Customers", "Клиенты")],
-                        ["website", adminLocalText(adminLanguage, "От сайта", "From website", "С сайта")],
+                        ["website", adminLocalText(adminLanguage, "Онлайн", "Online", "Онлайн")],
                         ["birthdays", adminLocalText(adminLanguage, "Рождени дати", "Birthdays", "Дни рождения")],
-                        ["blacklist", "Blacklist"],
+                        ["blacklist", adminLocalText(adminLanguage, "Черен списък", "Blacklist", "Чёрный список")],
                       ].map(([key, label]) => (
                         <button
                           key={key}
@@ -6408,7 +6263,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                           onClick={() => {
                             setCustomersMode(key);
                             setCustomerSort(key === "birthdays" ? "birthday" : "visits");
-                            setExpandedCustomerKey(null);
+                            setCustomerSegment("all");
                           }}
                           className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
                             customersMode === key ? "luxury-button" : "text-white/70 hover:text-white"
@@ -6418,17 +6273,25 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                         </button>
                       ))}
                     </div>
-                  </div>
-                }
-              >
-                <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/20 p-4 sm:flex-row sm:items-center">
+                </div>
+                <div className="customer-search">
                   <label className="min-w-0 flex-1 text-xs font-semibold text-white/60">
-                    {adminLocalText(adminLanguage, "Търсене на клиент", "Find a customer", "Найти клиента")}
-                    <input name="customerSearch" type="search" value={customerQuery} onChange={(event) => setCustomerQuery(event.target.value)} placeholder={adminLocalText(adminLanguage, "Име, телефон или имейл…", "Name, phone or email…", "Имя, телефон или email…")} className="mt-2 w-full rounded-xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none focus:border-[#f2d39a]/60" />
+                    <span className="sr-only">{adminLocalText(adminLanguage, "Търсене на клиент", "Find a customer", "Найти клиента")}</span>
+                    <input name="customerSearch" autoComplete="off" type="search" value={customerQuery} onChange={(event) => setCustomerQuery(event.target.value)} placeholder={adminLocalText(adminLanguage, "Име, телефон или имейл…", "Name, phone or email…", "Имя, телефон или email…")} className="mt-2 w-full rounded-xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none focus:border-[#f2d39a]/60" />
                   </label>
-                  <p className="shrink-0 text-sm text-[#f2d39a]" role="status">
-                    {customersMode === "blacklist" ? searchedBlacklist.length : sortedCustomers.length} {adminLocalText(adminLanguage, "резултата", "results", "результатов")}
-                  </p>
+                    {customersMode !== "blacklist" && (
+                      <button
+                        type="button"
+                        onClick={() => setShowManualCustomerForm((value) => !value)}
+                        className="luxury-button rounded-full px-4 py-2 text-sm font-semibold"
+                      >
+                        <span className="customer-add-icon" aria-hidden="true">{showManualCustomerForm ? "−" : "+"}</span>
+                        <span className="customer-add-caption">{showManualCustomerForm
+                          ? adminLocalText(adminLanguage, "Скрий формата", "Hide form", "Скрыть форму")
+                          : adminLocalText(adminLanguage, "Добави клиент", "Add customer", "Добавить клиента")}</span>
+                      </button>
+                    )}
+                  <span className="sr-only" role="status">{customersMode === "blacklist" ? searchedBlacklist.length : sortedCustomers.length} {adminLocalText(adminLanguage, "резултата", "results", "результатов")}</span>
                 </div>
                 {customersMode === "birthdays" && (
                   <div className="mb-5 rounded-2xl border border-[#f2d39a]/25 bg-[#c9a56a]/10 p-4 text-sm leading-6 text-[#fff4df]">
@@ -6624,261 +6487,23 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                       </form>
                     )}
 
-                    <div className="grid gap-3 md:grid-cols-3">
-                      <div className="rounded-3xl border border-[#c9a56a]/18 bg-[#c9a56a]/10 p-5">
-                        <div className="text-xs uppercase tracking-[0.22em] text-[#f2d39a]/70">
-                          {adminLocalText(adminLanguage, "Клиенти", "Customers", "Клиенты")}
-                        </div>
-                        <div className="mt-2 text-3xl font-semibold text-[#fff4df]">{visibleCustomersForPeriod.length}</div>
-                      </div>
-                      <div className="rounded-3xl border border-emerald-300/18 bg-emerald-400/10 p-5">
-                        <div className="text-xs uppercase tracking-[0.22em] text-emerald-100/70">
-                          {adminLocalText(adminLanguage, "Нови клиенти", "New customers", "Новые клиенты")}
-                        </div>
-                        <div className="mt-2 text-3xl font-semibold text-emerald-100">{visibleNewCustomersCount}</div>
-                      </div>
-                      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5">
-                        <div className="text-xs uppercase tracking-[0.22em] text-stone-500">
-                          {adminLocalText(adminLanguage, "Посещения", "Visits", "Посещения")}
-                        </div>
-                        <div className="mt-2 text-3xl font-semibold text-[#fff4df]">{totalCustomerVisits}</div>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 xl:grid-cols-2">
-                      <div className={`rounded-3xl border border-white/10 bg-black/20 p-4 ${customersMode === "birthdays" ? "hidden" : ""}`}>
-                        <div className="mb-3 text-xs uppercase tracking-[0.22em] text-stone-500">
-                          {adminLocalText(adminLanguage, "Период", "Period", "Период")}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {[
-                            ["today", adminLocalText(adminLanguage, "Днес", "Today", "Сегодня")],
-                            ["week", adminLocalText(adminLanguage, "Седмица", "Week", "Неделя")],
-                            ["month", adminLocalText(adminLanguage, "Месец", "Month", "Месяц")],
-                            ["all", adminLocalText(adminLanguage, "Цялото време", "All time", "Всё время")],
-                          ].map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => setCustomerPeriod(key)}
-                              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                                customerPeriod === key ? "luxury-button" : "ghost-button text-white/75"
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="rounded-3xl border border-white/10 bg-black/20 p-4">
-                        <div className="mb-3 text-xs uppercase tracking-[0.22em] text-stone-500">
-                          {adminLocalText(adminLanguage, "Сортиране", "Sort", "Сортировка")}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {[
-                            ...(customersMode === "birthdays" ? [["birthday", adminLocalText(adminLanguage, "Предстоящи", "Upcoming birthdays", "Ближайшие")]] : []),
-                            ["visits", adminLocalText(adminLanguage, "Най-чести", "Top visits", "Чаще всего")],
-                            ["new", adminLocalText(adminLanguage, "Най-нови", "Newest", "Новые")],
-                            ["recent", adminLocalText(adminLanguage, "Последно дошли", "Recent", "Недавние")],
-                            ["name", adminLocalText(adminLanguage, "Име", "Name", "Имя")],
-                          ].map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={customerSort === key}
-                              onClick={() => setCustomerSort(key)}
-                              className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
-                                customerSort === key ? "border border-[#f2d39a]/35 bg-[#c9a56a]/18 text-[#f2d39a]" : "border border-white/10 bg-white/[0.03] text-white/65"
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {sortedCustomers.length === 0 && (
-                      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-6 text-stone-400">
-                        {adminLocalText(adminLanguage, "Няма клиенти с тези филтри. Променете търсенето или периода.", "No matching customers. Change your search or period.", "Нет подходящих клиентов. Измените поиск или период.")}
-                      </div>
+                    <CustomerToolbar customers={sortedCustomers} mode={customersMode} language={adminLanguage}
+                      period={selectedPeriod} changePeriod={setCustomerPeriod} sort={customerSort} changeSort={setCustomerSort}
+                      status={customerStatus} onRefresh={loadCustomerProfiles} />
+                    {(customerStatus === "ready" || customerProfiles.length > 0) && (
+                      <CustomerDirectory
+                        key={JSON.stringify([customersMode, selectedPeriod, customerSort, customerQuery])}
+                        customers={sortedCustomers} allCustomers={visibleCustomersForPeriod}
+                        segment={customerSegment} onSegmentChange={setCustomerSegment}
+                        language={adminLanguage} mode={customersMode} period={selectedPeriod} today={customerToday}
+                        onSaveCrm={saveCustomerCrm} onBlacklist={addCustomerToBlacklist} onDelete={deleteCustomerProfile}
+                        onBirthdayEmail={sendCustomerBirthdayEmail} canManageMarketing={canManageMarketing}
+                        birthdayEmailStates={birthdayEmailStates} ordersByReservationId={ordersByReservationId}
+                        onOrder={order => { setExpandedOrderId(order.id); setActiveTab("orders"); }} />
                     )}
-
-                    {sortedCustomers.map((c, index) => {
-                      const expanded = expandedCustomerKey === c.key;
-                      const birthdayEmailState = birthdayEmailStates[c.profileId];
-                      const birthdayEmailBusy = birthdayEmailState?.status === "sending";
-                      const birthdayEmailSentAt = formatBirthdayEmailSentAt(c.birthdayEmailLastSentAtUtc, adminLanguage);
-                      const visitsLabel = adminLocalText(adminLanguage, "посещения", "visits", "посещений");
-                      const customerReservationsToShow = c.periodReservations?.length ? c.periodReservations : c.reservations;
-
-                      return (
-                        <div key={c.key} className="rounded-3xl border border-white/10 bg-white/[0.04] p-4 md:p-5">
-                          <button
-                            type="button"
-                            aria-expanded={expanded}
-                            onClick={() => setExpandedCustomerKey(expanded ? null : c.key)}
-                            className="flex w-full flex-wrap items-center justify-between gap-3 text-left"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#c9a56a]/25 bg-[#c9a56a]/12 text-sm font-bold text-[#f2d39a]">
-                                #{index + 1}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="truncate text-lg font-semibold text-[#fff4df]">{c.guestName}</div>
-                                <div className="mt-1 text-sm text-stone-400">
-                                  {c.count === 0
-                                    ? adminLocalText(adminLanguage, "ръчен контакт", "manual contact", "ручной контакт")
-                                    : `${c.periodCount} ${visitsLabel}`}
-                                  {customerPeriod !== "all" ? ` · ${c.count} ${adminLocalText(adminLanguage, "общо", "total", "всего")}` : ""}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              {c.isRegularCustomer && (
-                                <span className="hidden rounded-full bg-emerald-400/15 px-3 py-1 text-xs text-emerald-300 sm:inline-flex">
-                                  {adminLocalText(adminLanguage, "Редовен", "Regular", "Постоянный")}
-                                </span>
-                              )}
-                              {c.isBlacklisted && (
-                                <span className="rounded-full bg-red-400/15 px-3 py-1 text-xs text-red-300">
-                                  Blacklist
-                                </span>
-                              )}
-                              <span className="ghost-button rounded-full px-3 py-1 text-xs">
-                                {expanded
-                                  ? adminLocalText(adminLanguage, "Скрий", "Hide", "Скрыть")
-                                  : adminLocalText(adminLanguage, "Детайли", "Details", "Детали")}
-                              </span>
-                            </div>
-                          </button>
-
-                          {getCustomerBirthDate(c) && (
-                            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                              <span className="rounded-full border border-[#f2d39a]/25 bg-[#c9a56a]/10 px-3 py-1.5 text-[#f2d39a]">
-                                {adminLocalText(adminLanguage, "Рожден ден", "Birthday", "День рождения")}: {formatBirthday(c.birthDate, adminLanguage)}
-                              </span>
-                              {customersMode === "birthdays" && Number.isFinite(daysUntilBirthday(c.birthDate, customerToday)) && (
-                                <span className="text-xs text-white/60">
-                                  {daysUntilBirthday(c.birthDate, customerToday) === 0
-                                    ? adminLocalText(adminLanguage, "Днес!", "Today!", "Сегодня!")
-                                    : `${daysUntilBirthday(c.birthDate, customerToday)} ${adminLocalText(adminLanguage, "дни до празника", "days to go", "дней до праздника")}`}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {customersMode === "birthdays" && (
-                            <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/20 p-3 sm:flex-row sm:items-center sm:justify-between">
-                              <div className="min-w-0 space-y-1 text-xs text-white/60">
-                                <p className="break-all">{c.email || adminLocalText(adminLanguage, "Няма добавен имейл", "No email saved", "Email не указан")}</p>
-                                {!c.marketingConsent && (
-                                  <p className="text-amber-200">{adminLocalText(adminLanguage, "Няма съгласие за маркетингови имейли", "No marketing email consent", "Нет согласия на маркетинговые письма")}</p>
-                                )}
-                                <p>{adminLocalText(adminLanguage, "Последно изпратен", "Last sent", "Последняя отправка")}: {birthdayEmailSentAt || adminLocalText(adminLanguage, "Все още не е изпращан", "Not sent yet", "Ещё не отправлялось")}</p>
-                                {birthdayEmailState?.message && (
-                                  <p role={birthdayEmailState.status === "error" ? "alert" : "status"} className={birthdayEmailState.status === "error" ? "text-red-200" : "text-emerald-200"}>
-                                    {birthdayEmailState.message}
-                                  </p>
-                                )}
-                              </div>
-                              {canManageMarketing && (
-                                <button
-                                  type="button"
-                                  onClick={() => sendCustomerBirthdayEmail(c)}
-                                  disabled={birthdayEmailBusy || !c.profileId || !c.marketingConsent || !String(c.email || "").trim()}
-                                  aria-busy={birthdayEmailBusy}
-                                  className="luxury-button shrink-0 rounded-xl px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 sm:max-w-[240px]"
-                                >
-                                  {birthdayEmailBusy
-                                    ? adminLocalText(adminLanguage, "Изпращане…", "Sending…", "Отправка…")
-                                    : adminLocalText(adminLanguage, "Изпрати имейл за рожден ден", "Send birthday email", "Отправить письмо ко дню рождения")}
-                                </button>
-                              )}
-                            </div>
-                          )}
-                          {expanded && (
-                            <div className="mt-5 grid gap-4 border-t border-white/10 pt-5 lg:grid-cols-[0.8fr_1.2fr]">
-                              <div className="space-y-3 text-sm text-stone-300">
-                                <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                                  <div className="text-xs uppercase tracking-[0.2em] text-stone-500">
-                                    {adminLocalText(adminLanguage, "Контакт", "Contact", "Контакт")}
-                                  </div>
-                                  <div className="mt-3">{c.phone || "—"}</div>
-                                  <div className="mt-2">{c.email || "—"}</div>
-                                  <div className="mt-2 text-stone-500">
-                                    {adminLocalText(adminLanguage, "Последна резервация", "Last reservation", "Последняя резервация")}: {c.lastReservation || "—"}
-                                  </div>
-                                  <div className="mt-2 text-stone-500">
-                                    {adminLocalText(adminLanguage, "Първа резервация", "First reservation", "Первая резервация")}: {c.firstReservation || "—"}
-                                  </div>
-                                </div>
-                                <div className="grid gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => addCustomerToBlacklist(c)}
-                                    disabled={c.isBlacklisted}
-                                    className="w-full rounded-2xl border border-red-300/25 bg-red-500/12 px-4 py-3 text-sm font-semibold text-red-100 disabled:opacity-40"
-                                  >
-                                    {c.isBlacklisted
-                                      ? adminLocalText(adminLanguage, "В blacklist", "Blacklisted", "В blacklist")
-                                      : adminLocalText(adminLanguage, "Добави в blacklist", "Add to blacklist", "Добавить в blacklist")}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => deleteCustomerProfile(c)}
-                                    className="w-full rounded-2xl border border-red-300/35 bg-red-500/20 px-4 py-3 text-sm font-semibold text-red-50"
-                                  >
-                                    {adminLocalText(adminLanguage, "Изтрий клиент", "Delete customer", "Удалить клиента")}
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-                                <div className="text-xs uppercase tracking-[0.2em] text-stone-500">
-                                  {adminLocalText(adminLanguage, "Посещения", "Visits", "Посещения")}
-                                </div>
-                                <div className="mt-3 space-y-2">
-                                  {customerReservationsToShow.map((reservation) => {
-                                    const reservationOrders = ordersByReservationId.get(Number(reservation.id)) || [];
-                                    const firstOrder = reservationOrders[0];
-
-                                    return (
-                                      <div key={reservation.id} className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                                        <div>
-                                          <span className="text-[#fff4df]">{reservation.reservedDate} · {reservation.reservedTime}</span>
-                                          <span className="ml-2 text-stone-400">{reservation.tableIds.join(", ")}</span>
-                                        </div>
-                                        {firstOrder && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setExpandedOrderId(firstOrder.id);
-                                              setActiveTab("orders");
-                                            }}
-                                            className="rounded-full border border-[#c9a56a]/25 bg-[#c9a56a]/12 px-3 py-1 text-xs font-semibold text-[#f2d39a] transition hover:bg-[#c9a56a]/20"
-                                          >
-                                            {adminLocalText(adminLanguage, "Виж поръчката", "View order", "Посмотреть заказ")} · {formatEuroAmount(firstOrder.totalPrice)}
-                                          </button>
-                                        )}
-                                      </div>
-                                    );
-                                  })}
-                                  {customerReservationsToShow.length === 0 && (
-                                    <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-stone-400">
-                                      {adminLocalText(adminLanguage, "Няма заредени посещения.", "No loaded visits.", "Нет загруженных посещений.")}
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
                   </div>
                 )}
-              </Panel>
+              </section>
             )}
 
             {canManageAdmins && (activeTab === "admins" || (activeTab === "dev" && isDeveloperRole && developerSection === "access")) && (
@@ -7072,7 +6697,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
           </>
         ) : null}
       </div>
-      {activeTab !== "liveMap" && activeTab !== "pickup" && activeTab !== "block" && renderReservationTrash()}
+      {activeTab !== "liveMap" && activeTab !== "pickup" && activeTab !== "block" && activeTab !== "customers" && renderReservationTrash()}
     </div>
   );
 }

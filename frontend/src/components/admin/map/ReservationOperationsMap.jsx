@@ -3,6 +3,7 @@
  * Geometry and availability helpers produce UI affordances; server writes remain authoritative.
  * Selection is deliberately owned here so map camera changes do not reset dashboard filters.
  */
+import { GuestLookup, GuestSignals } from '../customers/GuestSignals.jsx';
 import { useGuestLabels } from './useGuestLabels.js';
 import { ShiftTools, VisitList } from './ShiftTools.jsx';
 import { buildShiftSchedule, restaurantWallClock, sameTables } from '../../../domain/adminMap/shiftSchedule.js';
@@ -62,6 +63,7 @@ export function ReservationOperationsMap({
   onOpenOrder,
   onSeatWalkIn,
   onCreateReservation,
+  crmRequest,
   onEditReservation,
   flexibleTableTimes = false,
   onClaimReservation,
@@ -758,7 +760,7 @@ export function ReservationOperationsMap({
               placeholder={adminLocalText(language, "Име", "Name", "Имя")}
               className="w-full rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-[#f2d39a]/55"
             />
-            <input name="mapReservation.phone"
+            <input name="mapReservation.phone" type="tel"
               aria-label={adminLocalText(language, "Телефон", "Phone", "Телефон")}
               value={tableReservationDraft.phone}
               onChange={(event) => setTableReservationDraft((prev) => ({ ...prev, phone: event.target.value }))}
@@ -766,6 +768,7 @@ export function ReservationOperationsMap({
               placeholder={adminLocalText(language, "Телефон", "Phone", "Телефон")}
               className="w-full rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-[#f2d39a]/55"
             />
+            {crmRequest && !tableReservationDraft.id && <GuestLookup phone={tableReservationDraft.phone} request={crmRequest} language={language} />}
             <div className="grid grid-cols-2 gap-2">
               <input name="mapReservation.reservedDate"
                 type="date"
@@ -1040,6 +1043,7 @@ export function ReservationOperationsMap({
 
                   {isSelected && !isReservationFormOpen && !walkInDraft && !showConsumption && (
                     <MapOverlay title={reservation.guestName} onClose={() => setSelectedReservationId(null)}>
+                      {crmRequest && <GuestSignals guest={reservation} language={language} />}
                     <div className="p-4">
                       {reservation.bookingOrigin === "guest" && (
                         <div className="shift-eyebrow">{adminLocalText(language,
@@ -1485,6 +1489,7 @@ export function ReservationOperationsMap({
             <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
               <div className="text-xs uppercase tracking-[0.22em] text-[#c9a56a]">{selectedReservation.reservedTime}</div>
               <div className="mt-2 text-xl font-semibold text-[#fff4df]">{selectedReservation.guestName}</div>
+              {crmRequest && <GuestSignals guest={selectedReservation} language={language} />}
               <div className="mt-1 text-sm text-white/55">
                 {mapQuantity(language, "guests", selectedReservation.guestCount)} · {selectedReservation.tableIds.join(", ")}
               </div>
