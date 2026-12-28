@@ -24,6 +24,8 @@ public class DiningOrderItem
 
     public string Kind { get; set; } = "Dish";
 
+    public DateTime? QueuedAtUtc { get; set; }
+
     public DateTime? WaiterSeenAtUtc { get; set; }
 
     public bool IsDeleted { get; set; } = false;

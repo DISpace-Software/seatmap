@@ -289,16 +289,16 @@ export function ReservationOperationsMap({
   const nextReservations = React.useMemo(() => visitsOnMap.filter(row => !row.isArrived), [visitsOnMap]);
   const selectedSchedule = !ordersOnly && selectedTableId ? schedule.byTable.get(selectedTableId) : null;
   const tableVisits = selectedSchedule?.visits || [];
-  const nextSoonReservationForSelectedTable = isMapToday ? tableVisits
+  const nextReservationForSelectedTable = isMapToday ? tableVisits
     .filter(row => !row.isArrived)
     .map(reservation => ({ reservation, minutes: getReservationMinutesFromNow(reservation, now) }))
-    .find(({ minutes }) => minutes !== null && minutes >= 0 && minutes < 180) : null;
+    .find(({ minutes }) => minutes !== null && minutes >= 0) : null;
   const selectedTableHasArrivedReservation = tableVisits.some(row => row.isArrived);
   const canSeatWalkInForSelectedTable =
     isMapToday &&
     Boolean(onSeatWalkIn) &&
     !selectedTableHasArrivedReservation &&
-    !(nextSoonReservationForSelectedTable && nextSoonReservationForSelectedTable.minutes <= 60);
+    !(nextReservationForSelectedTable && nextReservationForSelectedTable.minutes <= 60);
   const activeOrdersByTable = React.useMemo(() => {
     const byTable = new Map();
 
@@ -1395,12 +1395,12 @@ export function ReservationOperationsMap({
                           <VisitList visits={tableVisits} language={language} onSelect={toggleReservationSelection} today={isMapToday} now={now} />
                         ) : <p className="text-sm leading-6 text-white/65">{adminLocalText(language,
                           "Няма активни резервации за деня.", "No active bookings for this day.", "На этот день активных броней нет.")}</p>}
-                        {nextSoonReservationForSelectedTable && (
+                        {nextReservationForSelectedTable && (
                           <div className="rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-xs leading-5 text-amber-100">
                             {adminLocalText(language,
-                              `Следваща резервация ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "bg")}.`,
-                              `Next booking ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "en")}.`,
-                              `Следующая бронь ${formatReservationLeadTime(nextSoonReservationForSelectedTable.minutes, "ru")}.`)}
+                              `Следваща резервация ${formatReservationLeadTime(nextReservationForSelectedTable.minutes, "bg")}.`,
+                              `Next booking ${formatReservationLeadTime(nextReservationForSelectedTable.minutes, "en")}.`,
+                              `Следующая бронь ${formatReservationLeadTime(nextReservationForSelectedTable.minutes, "ru")}.`)}
                           </div>
                         )}
                         {renderTableReservationControls(table)}

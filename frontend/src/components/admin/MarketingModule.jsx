@@ -119,6 +119,14 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
     minVisitsInHistory: text.minVisits,
   };
 
+  const [busy,setBusy] = React.useState(false);
+  const [dirty,setDirty] = React.useState(false);
+  const failed = adminLanguage === "ru" ? "Ошибка соединения. Проверьте статус операции." : adminLanguage === "bg" ? "Грешка при връзката. Проверете статуса." : "Connection failed. Check operation status.";
+  async function perform(job) {
+    if (busy) return;
+    setBusy(true);
+    try { await job(); } catch { setError(failed); } finally { setBusy(false); }
+  }
   const loadSettings = React.useCallback(async () => {
     setError("");
     const response = await adminFetch(`${API_BASE_URL}/api/marketing/settings`);
@@ -132,10 +140,12 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
   }, [adminFetch]);
 
   React.useEffect(() => {
-    loadSettings();
+    loadSettings().catch(() => setError("Failed to load marketing settings."));
   }, [loadSettings]);
 
   function updateCampaign(campaignKey, field, value) {
+    setDirty(true);
+    setPreview(null);
     setSettings((previous) => ({
       ...previous,
       [campaignKey]: {
@@ -151,8 +161,7 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
     updateCampaign(campaignKey, "htmlTemplate", `${current}${current.endsWith(" ") || current.endsWith("\n") || current.length === 0 ? "" : " "}${token}`);
   }
 
-  async function saveSettings(event) {
-    event.preventDefault();
+  async function saveSettings() {
     setNotice("");
     setError("");
     const response = await adminFetch(`${API_BASE_URL}/api/marketing/settings`, {
@@ -165,6 +174,7 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
       return;
     }
     setSettings(await response.json());
+    setDirty(false);
     setNotice(adminLanguage === "bg" ? "Маркетинг настройките са запазени." : "Marketing settings saved.");
     await loadSettings();
   }
@@ -195,7 +205,7 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
   if (!settings) {
     return (
       <Panel title={text.title} subtitle={text.subtitle}>
-        <div className="rounded-3xl border border-white/10 bg-black/20 p-6 text-white/50">Loading...</div>
+        <div className="rounded-3xl border border-white/10 bg-black/20 p-6 text-white/50">{error || "Loading..."}</div>
       </Panel>
     );
   }
@@ -203,7 +213,8 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
   return (
     <Panel title={text.title} subtitle={text.subtitle}>
       <MarketingHistory adminLanguage={adminLanguage} adminFetch={adminFetch} refreshVersion={historyVersion} />
-      <form onSubmit={saveSettings} className="space-y-5">
+      <form onSubmit={event => {event.preventDefault(); void perform(() => saveSettings());}}>
+        <fieldset disabled={busy} className="space-y-5 min-w-0">
         {(notice || error) && (
           <div className={`rounded-2xl border px-4 py-3 text-sm ${error ? "border-red-300/30 bg-red-500/15 text-red-100" : "border-emerald-300/25 bg-emerald-500/12 text-emerald-100"}`}>
             {error || notice}
@@ -280,9 +291,10 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {dirty && <p role="status" className="w-full">{adminLanguage === "ru" ? "Перед проверкой или отправкой сохраните изменения." : adminLanguage === "bg" ? "Запазете промените преди проверка или изпращане." : "Save changes before previewing or sending."}</p>}
           <button className="luxury-button rounded-2xl px-5 py-3 text-sm font-semibold">{text.save}</button>
-          <button type="button" onClick={() => runMarketing(true)} className="ghost-button rounded-2xl px-5 py-3 text-sm font-semibold">{text.preview}</button>
-          <button type="button" onClick={() => runMarketing(false)} className="rounded-2xl border border-emerald-300/25 bg-emerald-400/15 px-5 py-3 text-sm font-semibold text-emerald-100">{text.run}</button>
+          <button type="button" disabled={dirty} onClick={() => perform(() => runMarketing(true))} className="ghost-button rounded-2xl px-5 py-3 text-sm font-semibold">{text.preview}</button>
+          <button type="button" disabled={dirty} onClick={() => perform(() => runMarketing(false))} className="rounded-2xl border border-emerald-300/25 bg-emerald-400/15 px-5 py-3 text-sm font-semibold text-emerald-100">{text.run}</button>
         </div>
 
         {preview && (
@@ -301,6 +313,7 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
             </div>
           </div>
         )}
+        </fieldset>
       </form>
     </Panel>
   );

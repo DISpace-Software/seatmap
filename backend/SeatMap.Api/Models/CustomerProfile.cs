@@ -8,6 +8,10 @@ public class CustomerProfile
     public string? Phone { get; set; }
     public string? Email { get; set; }
 
+    public DateTime? ArchivedAtUtc { get; set; }
+    public DateTime? AddedAtUtc { get; set; }
+    public bool? AddedManually { get; set; }
+
     public int ReservationCount { get; set; }
     public bool IsRegularCustomer { get; set; }
 

@@ -1,3 +1,4 @@
+import { portionLimit } from '../../domain/reports/operations.js';
 /** Inventory and recipe feature UI; the server owns stock accounting and audit confirmation. */
 import React from 'react';
 import { API_BASE_URL } from '../../config/api';
@@ -11,6 +12,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
   const [items, setItems] = React.useState([]);
   const [movements, setMovements] = React.useState([]);
   const [audits, setAudits] = React.useState([]);
+  const [attentionOnly, setAttentionOnly] = React.useState(false);
   const [recipeSummary, setRecipeSummary] = React.useState([]);
   const [selectedMenuItemId, setSelectedMenuItemId] = React.useState("");
   const [recipe, setRecipe] = React.useState(null);
@@ -209,25 +211,32 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     loadMenuItems?.();
   }, [loadAudits, loadItemsViaAdminFetch, loadMenuItems, loadMovements, loadRecipeSummary]);
 
-  React.useEffect(() => {
-    async function loadRecipe() {
-      if (!selectedMenuItemId) {
-        setRecipe(null);
-        setRecipeLines([]);
-        return;
-      }
-      const response = await adminFetch(`${API_BASE_URL}/api/recipes/menu-item/${selectedMenuItemId}`);
-      if (!response.ok) return;
+  const recipeVersion = React.useRef(0);
+  const [recipeReady,setRecipeReady] = React.useState(false);
+  async function selectRecipe(id) {
+    const version = ++recipeVersion.current;
+    setSelectedMenuItemId(id);
+    setRecipeReady(false);
+    setRecipe(null);
+    setRecipeLines([]);
+    setError("");
+    if (!id) return;
+    try {
+      const response = await adminFetch(`${API_BASE_URL}/api/recipes/menu-item/${id}`);
+      if (!response.ok) throw new Error();
       const data = await response.json();
+      if (version !== recipeVersion.current) return;
       setRecipe(data);
       setRecipeLines((data.lines || data.Lines || []).map((line) => ({
         inventoryItemId: String(line.inventoryItemId || line.InventoryItemId),
         quantity: String(line.quantity || line.Quantity || ""),
         notes: line.notes || line.Notes || "",
       })));
+      setRecipeReady(true);
+    } catch {
+      if (version === recipeVersion.current) setError(adminLanguage==="ru" ? "Не удалось загрузить рецепт" : adminLanguage==="bg" ? "Грешка при зареждане на рецепта" : "Could not load recipe");
     }
-    loadRecipe();
-  }, [adminFetch, selectedMenuItemId]);
+  }
 
   async function saveItem(event) {
     event.preventDefault();
@@ -314,7 +323,8 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
 
   async function saveRecipe(event) {
     event.preventDefault();
-    if (!selectedMenuItemId) return;
+    if (!selectedMenuItemId || !recipeReady) return;
+    const version = recipeVersion.current;
     const response = await adminFetch(`${API_BASE_URL}/api/recipes/menu-item/${selectedMenuItemId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -333,13 +343,14 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
       return;
     }
     const data = await response.json();
-    setRecipe(data);
+    if (version === recipeVersion.current) setRecipe(data);
     setNotice(adminLanguage === "bg" ? "Рецептата е запазена." : "Recipe saved.");
     await loadRecipeSummary();
   }
 
   async function deleteRecipe() {
-    if (!selectedMenuItemId) return;
+    if (!selectedMenuItemId || !recipeReady) return;
+    const version = recipeVersion.current;
     const confirmed = window.confirm(adminLanguage === "bg" ? "Да изтрием ли рецептурата за тази позиция?" : "Delete this menu item's recipe?");
     if (!confirmed) return;
 
@@ -348,8 +359,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
       setError(await readErrorMessage(response, "Recipe delete failed."));
       return;
     }
-    setRecipe(null);
-    setRecipeLines([]);
+    if (version === recipeVersion.current) { setRecipe(null); setRecipeLines([]); }
     setNotice(adminLanguage === "bg" ? "Рецептата е изтрита." : "Recipe deleted.");
     await loadRecipeSummary();
   }
@@ -485,6 +495,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     );
     if (!confirmed) return;
 
+    const version = recipeVersion.current;
     const response = await adminFetch(`${API_BASE_URL}/api/inventory/seed-test-recipes`, { method: "POST" });
     if (!response.ok) {
       setError(await readErrorMessage(response, "Recipe seed failed."));
@@ -498,10 +509,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     );
     await Promise.all([loadItemsViaAdminFetch(), loadMenuItems?.()]);
     await loadRecipeSummary();
-    if (selectedMenuItemId) {
-      const recipeResponse = await adminFetch(`${API_BASE_URL}/api/recipes/menu-item/${selectedMenuItemId}`);
-      if (recipeResponse.ok) setRecipe(await recipeResponse.json());
-    }
+    if (selectedMenuItemId && version === recipeVersion.current) await selectRecipe(selectedMenuItemId);
   }
 
   const itemCategories = Array.from(new Set(items.map((item) => item.category || item.Category).filter(Boolean))).sort();
@@ -511,6 +519,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     const matchesCategory = categoryFilter === "all" || (item.category || item.Category) === categoryFilter;
     return matchesSearch && matchesCategory;
   });
+  const limit = portionLimit(items, recipeLines);
   const lowStockItems = items.filter((item) => item.isLowStock || item.IsLowStock);
   const visibleMovements = movements.filter((movement) => movementTypeFilter === "all" || (movement.type || movement.Type) === movementTypeFilter);
   const selectedRecipeMenuItem = menuItems.find((item) => String(item.id || item.Id) === String(selectedMenuItemId));
@@ -569,12 +578,15 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
             [tr.low, lowStockItems.length, adminLanguage === "bg" ? "артикула под минимум" : "items below minimum"],
             [tr.recipes, recipeSummary.length - missingRecipeCount, adminLanguage === "bg" ? "готови рецептури" : "ready recipes"],
             [tr.recipeAttention, missingRecipeCount, adminLanguage === "bg" ? "липсващи или за преглед" : "missing or needs review"],
-          ].map(([label, value, hint]) => (
-            <div key={label} className="rounded-[24px] border border-white/10 bg-white/[0.045] p-4">
+          ].map(([label, value, hint], index) => (
+            <button type="button" key={label} onClick={() => {
+              setAttentionOnly(index === 3);
+              setSection(["items","low","recipes","recipes"][index]);
+            }} className="rounded-[24px] border border-white/10 bg-white/[0.045] p-4 text-left hover:border-amber-300/60">
               <div className="text-xs font-semibold uppercase tracking-[0.22em] text-[#f2d39a]/70">{label}</div>
               <div className="mt-3 text-2xl font-semibold text-[#fff4df]">{value}</div>
               <div className="mt-1 text-xs text-white/40">{hint}</div>
-            </div>
+            </button>
           ))}
         </div>
 
@@ -665,7 +677,9 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
             <div className="rounded-[28px] border border-white/10 bg-white/[0.04] p-5">
               <div className="section-kicker">{adminLanguage === "bg" ? "Статус рецептури" : "Recipe status"}</div>
               <div className="mt-4 max-h-[720px] space-y-2 overflow-y-auto pr-1">
-                {recipeSummary.map((row) => {
+                <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={attentionOnly}
+                  onChange={event => setAttentionOnly(event.target.checked)} />{tr.recipeAttention} · {missingRecipeCount}</label>
+                {recipeSummary.filter(row => !attentionOnly || (row.status || row.Status) !== "Ready").map((row) => {
                   const status = row.status || row.Status;
                   const id = row.id || row.Id;
                   const label = status === "Ready" ? tr.recipeReady : status === "NeedsAttention" ? tr.recipeAttention : tr.recipeMissing;
@@ -675,7 +689,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
                       ? "border-amber-300/25 bg-amber-400/10 text-amber-100"
                       : "border-red-300/25 bg-red-500/12 text-red-100";
                   return (
-                    <button key={id} type="button" onClick={() => { setSelectedMenuItemId(String(id)); }} className={`w-full rounded-2xl border p-3 text-left transition hover:border-[#d8b676]/45 ${String(selectedMenuItemId) === String(id) ? "border-[#d8b676]/70 bg-[#d8b676]/10" : "border-white/10 bg-black/20"}`}>
+                    <button key={id} type="button" onClick={() => { selectRecipe(String(id)); }} className={`w-full rounded-2xl border p-3 text-left transition hover:border-[#d8b676]/45 ${String(selectedMenuItemId) === String(id) ? "border-[#d8b676]/70 bg-[#d8b676]/10" : "border-white/10 bg-black/20"}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="font-semibold text-[#fff4df]">{getMenuItemName(row, adminLanguage)}</div>
@@ -698,7 +712,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
             <div className="grid gap-4 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
               <div>
                 <label className="mb-2 block text-sm text-white/55">{tr.menuItem}</label>
-                <select name="recipe.menuItemId" value={selectedMenuItemId} onChange={(e) => setSelectedMenuItemId(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300">
+                <select name="recipe.menuItemId" value={selectedMenuItemId} onChange={(e) => selectRecipe(e.target.value)} className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300">
                   <option value="">—</option>
                   {menuItems.map((item) => (
                     <option key={item.id || item.Id} value={item.id || item.Id}>{getMenuItemName(item, adminLanguage)} · {getDepartmentLabel(item.department || item.Department, adminLanguage)}</option>
@@ -723,7 +737,12 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
               )}
             </div>
 
+            <fieldset disabled={!recipeReady} className="min-w-0">
             <div className="mt-5 space-y-3">
+              {limit && <div className="shift-limit">
+                <strong>{adminLanguage === 'ru' ? 'Порций по остаткам' : adminLanguage === 'bg' ? 'Порции по наличност' : 'Possible portions'} · {limit.portions}</strong>
+                <span>{adminLanguage === 'ru' ? 'Первым закончится' : adminLanguage === 'bg' ? 'Първо ще свърши' : 'Limiting ingredient'} · {limit.name}</span>
+              </div>}
               {recipeLines.map((line, index) => (
                 <div key={index} className="grid gap-3 rounded-2xl border border-white/10 bg-black/20 p-3 md:grid-cols-[1fr_140px_1fr_auto]">
                   <select name={`recipeLines[${index}].inventoryItemId`} value={line.inventoryItemId} onChange={(e) => setRecipeLines((prev) => prev.map((row, rowIndex) => rowIndex === index ? { ...row, inventoryItemId: e.target.value } : row))} className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 outline-none">
@@ -741,6 +760,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
               <button disabled={!selectedMenuItemId} className="luxury-button rounded-2xl px-5 py-3 font-semibold disabled:opacity-40">{tr.save}</button>
               <button type="button" disabled={!selectedMenuItemId || recipeLines.length === 0} onClick={deleteRecipe} className="rounded-2xl border border-red-300/25 bg-red-500/12 px-5 py-3 font-semibold text-red-100 disabled:opacity-40">{tr.deleteRecipe}</button>
             </div>
+            </fieldset>
           </form>
           </div>
         )}

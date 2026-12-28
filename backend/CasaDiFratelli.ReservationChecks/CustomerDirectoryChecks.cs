@@ -195,15 +195,18 @@ internal static class CustomerDirectoryChecks
 
         Check(await controller.Create(new() { GuestName = "A", Phone = phone, Email = otherEmail }) is ConflictObjectResult,
             "conflicting manual merge must not write");
-        var existing = Json(await controller.Create(new()
-        {
-            GuestName = "A", Phone = international, Email = "different@example.test", MarketingConsent = true
-        }));
-        Check(existing.GetProperty("id").GetInt32() == 1 && !existing.GetProperty("marketingConsent").GetBoolean() &&
-            await db.CustomerProfiles.CountAsync() == 2, "deduplicate manual contacts without transferring marketing permission");
-        Check(await controller.Delete(1) is NoContentResult, "delete customer profile");
+        Check(await controller.Create(new() { GuestName = "Other", Phone = international, Email = "different@example.test" })
+            is ConflictObjectResult, "shared phone cannot silently rename a profile");
+        Check((await db.CustomerProfiles.AsNoTracking().SingleAsync(x => x.Id == 1)).GuestName == "A", "preserve original name");
+        Check(await controller.Archive(1, 0) is ConflictObjectResult, "stale archive refused");
+        Check(await controller.Archive(1, 1) is NoContentResult, "archive customer");
+        Check(!await db.CustomerProfiles.AnyAsync(x => x.Id == 1) && Json(await controller.ArchiveList()).GetArrayLength() == 1, "archive isolation");
+        Check(await controller.Restore(1, 2) is NoContentResult, "restore customer");
+        Check(Find(Json(await controller.Get()), 1).GetProperty("staffNote").GetString() == privateNote, "restore private note");
+        Check(await controller.Archive(1, 3) is NoContentResult, "archive again");
         db.ChangeTracker.Clear();
         var recycled = Json(await controller.Create(new() { GuestName = "New owner", Phone = phone }));
+        Check(await controller.Restore(1, 4) is ConflictObjectResult, "cannot restore over recycled number");
         var newOwner = Find(Json(await controller.Get()), recycled.GetProperty("id").GetInt32());
         Check(newOwner.GetProperty("reservationCount").GetInt32() == 0 && !newOwner.GetProperty("isVip").GetBoolean(),
             "a recycled phone must not inherit linked, legacy or deleted bookings");

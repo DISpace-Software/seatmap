@@ -44,7 +44,7 @@ async function check(browser, width, height, language, role = 'Owner') {
   const booking = { id: 100, guestName: 'Анна', reservedDate: today, reservedTime: '17:00', guestCount: 2,
     tableIds: ['3'], area: 'indoor', status: 'Approved', createdByAdmin: false, ...flags };
   const rows = [booking, { ...booking, id: 101, reservedTime: '21:00', tableIds: ['5'] }];
-  let reads = 0, conflict = false;
+  let reads = 0, conflict = false, archived = false;
   page.on('pageerror', err => errors.push(err.stack));
   await page.context().route('**/*', async route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname, method = req.method();
@@ -55,11 +55,12 @@ async function check(browser, width, height, language, role = 'Owner') {
       if (method === 'OPTIONS') return respond({});
       if (p.startsWith('/api/customers')) {
         if (role === 'Waiter' || req.headers()['x-tenant-id'] !== tenant || req.headers()['x-admin-token'] !== token) errors.push('Unauthorized ' + p);
-        if (url.search) errors.push('Contact in URL');
+        if (url.search && !/^\?revision=\d+$/.test(url.search)) errors.push('Contact in URL');
         if (method === 'GET') reads++;
       }
       if (method === 'GET') return respond({
-        '/api/customers': profiles,
+        '/api/customers': archived ? profiles.slice(1) : profiles,
+        '/api/customers/archive': archived ? [{ ...profiles[0], archivedAtUtc: today }] : [],
         '/api/branding': { name: 'Casa di Fratelli', timeZoneId: 'Europe/Sofia' },
         '/api/admin/context': { tenantId: tenant }, '/api/admin/me': { user: { role, id: 1, name: 'Team' } },
         '/api/product-tier': { tier: 'Pro', isPro: true }, '/api/floor-plan': plan,
@@ -72,6 +73,12 @@ async function check(browser, width, height, language, role = 'Owner') {
         return respond(req.postDataJSON().phone === '0888000111' ? { matched: true, ...flags } : { matched: false });
       }
       writes.push(p);
+      if (method === 'POST' && ['/api/customers/1/archive', '/api/customers/1/restore'].includes(p)) {
+        if (url.search !== '?revision=' + profiles[0].crmRevision) return respond({}, 409);
+        archived = p.endsWith('/archive');
+        profiles[0].crmRevision++;
+        return respond({});
+      }
       if (method === 'PATCH' && p === '/api/customers/1/crm') {
         const { isVip, staffNote, crmRevision } = req.postDataJSON();
         if (conflict) { profiles[0].staffNote = 'Колега'; profiles[0].crmRevision++; conflict = false; }
@@ -127,8 +134,9 @@ async function check(browser, width, height, language, role = 'Owner') {
     assert.equal(await metric('visits'), '1');
     assert.equal(await metric('attendance'), '100%');
     await period.selectOption('all');
-    for (const segment of ['vip', 'regular', 'frequentNoShow', 'noShows', 'cancellations', 'deleted', 'all']) {
-      await page.locator('[data-crm-segment="' + segment + '"]').click();
+    for (const segment of ['vip', 'regular', 'upcomingGuests', 'frequentNoShow', 'noShows', 'cancellations', 'deleted', 'all']) {
+      if (await page.locator('[name=guestSegment]').isVisible()) await page.locator('[name=guestSegment]').selectOption(segment);
+      else await page.locator('[data-crm-segment="' + segment + '"]').click();
       assert.equal(await page.locator('[data-crm-customer]').count(), segment === 'all' ? 3 : 1);
     }
     await page.locator('input[name=customerSearch]').fill('0888000111');
@@ -156,6 +164,19 @@ async function check(browser, width, height, language, role = 'Owner') {
     assert.equal(profiles[0].staffNote, 'На терасата');
     await dialog.locator('[data-crm-close]').click();
     assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('На терасата')), false);
+    if (width === 820) {
+      await guest.click();
+      await dialog.locator('.crm-more summary').click();
+      page.once('dialog', d => d.accept());
+      await dialog.locator('[data-crm-archive]').click();
+      await dialog.waitFor({ state: 'hidden' });
+      await page.locator('.customer-modes button').last().click();
+      await page.locator('.crm-archived button').click();
+      await page.locator('.crm-archived').waitFor({ state: 'hidden' });
+      assert.equal(archived, false);
+      await page.locator('.customer-modes button').first().click();
+      await guest.waitFor();
+    }
     const before = reads;
     await page.goto(origin + admin + '?tab=reservations');
     await button('Нова резервация').click();
@@ -189,5 +210,5 @@ async function check(browser, width, height, language, role = 'Owner') {
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
-  for (const config of [[820, 1024, 'BG'], [390, 844, 'RU'], [1440, 960, 'EN'], [820, 1024, 'BG', 'Waiter']]) await check(browser, ...config);
+  for (const config of [[820, 1024, 'BG'], [390, 844, 'RU'], [320, 700, 'RU'], [1024, 768, 'BG'], [1440, 960, 'EN'], [820, 1024, 'BG', 'Waiter']]) await check(browser, ...config);
 } finally { await browser.close(); }

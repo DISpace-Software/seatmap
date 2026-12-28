@@ -156,6 +156,10 @@ namespace SeatMap.Api.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
 
+                    b.Property<DateTime?>("ArchivedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTime?>("AddedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<bool?>("AddedManually").HasColumnType("boolean");
+
                     b.Property<int>("CrmRevision")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

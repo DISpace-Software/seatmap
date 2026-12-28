@@ -1,3 +1,6 @@
+using SeatMap.Api.Services.Customers;
+using SeatMap.Api.Services.Reservations;
+using Microsoft.EntityFrameworkCore.Storage;
 using SeatMap.Api.Data;
 using SeatMap.Api.Filters;
 using SeatMap.Api.Models;
@@ -94,6 +97,7 @@ public class BlacklistController : ControllerBase
     {
         try
         {
+            await using var tx = await RestaurantWriteTransaction.BeginAsync(_db);
             await EnsureConnectionOpenAsync();
 
             entry.GuestName = entry.GuestName?.Trim();
@@ -103,6 +107,7 @@ public class BlacklistController : ControllerBase
             entry.Notes = entry.Notes?.Trim();
 
             await using var command = _db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = _db.Database.CurrentTransaction?.GetDbTransaction();
             command.CommandText = """
                 INSERT INTO "BlacklistEntries"
                 ("GuestName", "Phone", "Email", "Reason", "Notes", "CreatedAtUtc")
@@ -117,12 +122,9 @@ public class BlacklistController : ControllerBase
             AddParameter(command, "@notes", entry.Notes);
 
             entry.Id = Convert.ToInt32(await command.ExecuteScalarAsync());
-            await _db.Reservations
-                .Where(reservation =>
-                    (!string.IsNullOrWhiteSpace(entry.Email) && reservation.Email == entry.Email) ||
-                    (!string.IsNullOrWhiteSpace(entry.Phone) && reservation.Phone == entry.Phone))
-                .ExecuteUpdateAsync(setters => setters.SetProperty(reservation => reservation.IsBlacklisted, true));
+            await BlacklistContacts.RefreshAsync(_db);
             await _audit.RecordAsync(HttpContext, "create", "BlacklistEntry", entry.Id.ToString(), after: entry);
+            await tx.CommitAsync();
 
             return Ok(new
             {
@@ -146,12 +148,14 @@ public class BlacklistController : ControllerBase
     {
         try
         {
+            await using var tx = await RestaurantWriteTransaction.BeginAsync(_db);
             await EnsureConnectionOpenAsync();
             var entry = await _db.BlacklistEntries.AsNoTracking().FirstOrDefaultAsync(item => item.Id == id);
             if (entry == null)
                 return NotFound();
 
             await using var command = _db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = _db.Database.CurrentTransaction?.GetDbTransaction();
             command.CommandText = """
                 DELETE FROM "BlacklistEntries"
                 WHERE "Id" = @id;
@@ -161,19 +165,9 @@ public class BlacklistController : ControllerBase
             var affectedRows = await command.ExecuteNonQueryAsync();
             if (affectedRows == 0) return NotFound();
 
-            var stillBlacklisted = await _db.BlacklistEntries.AnyAsync(item =>
-                (!string.IsNullOrWhiteSpace(entry.Email) && item.Email == entry.Email) ||
-                (!string.IsNullOrWhiteSpace(entry.Phone) && item.Phone == entry.Phone));
-            if (!stillBlacklisted)
-            {
-                await _db.Reservations
-                    .Where(reservation =>
-                        (!string.IsNullOrWhiteSpace(entry.Email) && reservation.Email == entry.Email) ||
-                        (!string.IsNullOrWhiteSpace(entry.Phone) && reservation.Phone == entry.Phone))
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(reservation => reservation.IsBlacklisted, false));
-            }
-
+            await BlacklistContacts.RefreshAsync(_db);
             await _audit.RecordAsync(HttpContext, "delete", "BlacklistEntry", id.ToString(), before: entry);
+            await tx.CommitAsync();
 
             return Ok();
         }

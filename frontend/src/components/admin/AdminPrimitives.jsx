@@ -111,6 +111,11 @@ export function AdminNavIcon({ type, className = "h-6 w-6" }) {
 
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      {type === "inventory" && <path d="M4 10l12-6 12 6v13l-12 6-12-6zM4 10l12 6 12-6M16 16v13M10 7l12 6v5" {...common}/>}
+      {type === "feedback" && <path d="M8 5h16q4 0 4 4v10q0 4-4 4H14l-7 5v-5q-3 0-3-4V9q0-4 4-4ZM10 12h12m-12 5h8" {...common}/>}
+      {type === "maintenance" && <path d="M6 5h20l3 7H3zM5 12v15h22V12m-15 6h8" {...common}/>}
+      {type === "profile" && <path d="M16 16a6 6 0 1 1 0-12 6 6 0 1 1 0 12ZM5 28q1-9 11-9t11 9" {...common}/>}
+      {type === "pickup" && <path d="M6 10h20l2 18H4zM11 14V9a5 5 0 0 1 10 0v5" {...common}/>}
       {type === "liveMap" && (
         <>
           <path d="M5 8l7-3 8 3 7-3v19l-7 3-8-3-7 3z" {...common} />

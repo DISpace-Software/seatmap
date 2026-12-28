@@ -10,6 +10,10 @@ const messages = {
     'At least 5 recorded visits across all time.',
     'Не менее 5 отмеченных визитов за всё время.',
   ],
+  sharedContact: ['Общ контакт','Shared contact','Общий контакт'],
+  sharedHelp: ['Съвпада телефон или имейл. Профилите остават отделни.', 'Same phone or email across profiles. Profiles remain separate.', 'У нескольких профилей совпадает телефон или почта. Это могут быть члены семьи. Профили остаются раздельными.'],
+  upcomingGuests: ['С резервация', 'Upcoming booking', 'С бронью'],
+  upcomingHelp: ['Гости от избрания период с предстояща резервация.', 'Guests in the selected period with an upcoming booking.', 'Гости за выбранный период с предстоящей бронью.'],
   frequentNoShow: ['Повторни неявявания', 'Repeat no-shows', 'Частые неявки'],
   frequentHelp: [
     'Поне 3 отбелязани неявявания през последните 90 дни, независимо от избрания период.',
@@ -94,7 +98,7 @@ const messages = {
   blacklisted: ['В черния списък', 'Blacklisted', 'В чёрном списке'],
   blacklist: ['Добави в черния списък', 'Add to blacklist', 'В чёрный список'],
   confirmBlacklist: ['Да добавим ли госта в черния списък?', 'Add this guest to the blacklist?', 'Добавить гостя в чёрный список?'],
-  remove: ['Изтрий клиент', 'Delete customer', 'Удалить клиента'],
+  remove: ['В архив', 'Archive guest', 'В архив'],
   actionFailed: ['Действието не е изпълнено. Опитайте отново.', 'Action failed. Try again.', 'Не удалось выполнить действие. Повторите попытку.'],
 };
 

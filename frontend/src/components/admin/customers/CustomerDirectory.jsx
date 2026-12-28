@@ -6,6 +6,7 @@ import { customerFields, patchCustomerDraft, rebaseCustomerDraft } from '../../.
 import { customerSummary } from '../../../domain/customers/customerActivity.js';
 import { directoryCopy } from './directoryCopy.js';
 import './customerDirectory.css';
+import './guestbook.css';
 
 const icons = {
   star: 'm12 2.8 2.9 5.9 6.5 1-4.7 4.5 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.5 6.5-1Z',
@@ -176,7 +177,7 @@ function Attendance({ customer, t }) {
   );
 }
 
-function AncillaryActions({ customer, t, onDelete, onBlacklist, disabled }) {
+function AncillaryActions({ customer, t, onArchive, onBlacklist, disabled }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   async function run(action) {
@@ -192,7 +193,7 @@ function AncillaryActions({ customer, t, onDelete, onBlacklist, disabled }) {
       setBusy(false);
     }
   }
-  if (!onDelete && !onBlacklist) return null;
+  if (!onArchive && !onBlacklist) return null;
   return (
     <details className="crm-more">
       <summary>{t.other}</summary>
@@ -202,7 +203,7 @@ function AncillaryActions({ customer, t, onDelete, onBlacklist, disabled }) {
             {customer.isBlacklisted ? t.blacklisted : t.blacklist}
           </button>
         )}
-        {onDelete && <button type="button" className="crm-btn" disabled={busy || disabled || !customer.profileId} onClick={() => run(onDelete)}>{t.remove}</button>}
+        {onArchive && <button type="button" className="crm-btn" data-crm-archive="" disabled={busy || disabled || !customer.profileId} onClick={() => run(onArchive)}>{t.remove}</button>}
       </div>
       {failed && <p role="alert">{t.actionFailed}</p>}
     </details>
@@ -402,6 +403,14 @@ export default function CustomerDirectory({
 
   return (
     <section className="crm-directory" ref={list} aria-label={t.people}>
+      <label className="crm-segment-picker">
+        <span>{t.segments}</span>
+        <select name="guestSegment" value={segment} onChange={event => { setOffset(0); onSegmentChange(event.target.value); }}>
+          {customerSegments.map(key => <option key={key} value={key}>
+            {key === 'deleted' ? t.deletedBookings : t[key]} · {counts[key]}
+          </option>)}
+        </select>
+      </label>
       <div className="crm-filters" role="group" aria-label={t.segments}>
         {customerSegments.map((key) => (
           <button key={key} type="button" className="crm-btn" data-crm-segment={key} aria-pressed={segment === key}
@@ -412,6 +421,8 @@ export default function CustomerDirectory({
         ))}
       </div>
       {segment === 'frequentNoShow' && <p className="crm-segment-help crm-dim">{t.frequentHelp}</p>}
+      {segment === 'sharedContact' && <p className="crm-segment-help crm-dim">{t.sharedHelp}</p>}
+      {segment === 'upcomingGuests' && <p className="crm-segment-help crm-dim">{t.upcomingHelp}</p>}
       {segment === 'regular' && <p className="crm-segment-help crm-dim">{t.regularHelp}</p>}
       {page.length === 0 ? (
         <div className="crm-empty">
@@ -420,7 +431,12 @@ export default function CustomerDirectory({
         </div>
       ) : (
         <ul className="crm-roster">
-          {page.map((customer) => (
+          {page.map((customer) => {
+            const attendance = period === 'all' ? customer : customerSummary([customer]);
+            const next = customer.reservations.findLast(row => row.outcome === 'upcoming');
+            const last = customer.reservations.find(row => row.outcome === 'visit');
+            const event = next || last;
+            return (
             <li key={customer.key}>
               <button type="button" data-crm-customer={customer.profileId} aria-haspopup="dialog"
                 className="crm-row" onClick={() => setActive(customer.key)}>
@@ -434,18 +450,24 @@ export default function CustomerDirectory({
                   <Tags customer={customer} t={t}/>
                   {customer.isManualProfile && <span className="crm-tag">{t.manual}</span>}
                 </span>
+                <span className="crm-when">
+                  {event && <><span>{next ? t.upcoming : t.visit}</span>
+                    <time dateTime={event.reservedDate}>{historyDate(event.reservedDate)}{next && ' · ' + next.reservedTime}</time></>}
+                </span>
                 <span className="crm-score">
                   <strong>{customer.periodCount ?? customer.visits ?? '—'}</strong>
                   <span>{t.visits}</span>
                 </span>
                 <span className="crm-score crm-attendance">
-                  <strong>{rate(period === 'all' ? customer : customerSummary([customer]))}</strong>
+                  <strong>{rate(attendance)}</strong>
                   <span>{t.attendance}</span>
+                  {attendance.attendanceRate != null && <span className="crm-meter" aria-hidden="true"><i style={{width: attendance.attendanceRate + '%'}} /></span>}
                 </span>
                 <Icon name="right" size={20} />
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {customers.length > pageSize && (

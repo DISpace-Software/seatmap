@@ -57,7 +57,10 @@ export function useCustomerCrm(enabled, request, language, reloadReservations) {
     } catch {
       throw new Error(failure);
     }
-    if (response.status === 409 || response.status === 404) {
+    if (response.status === 404) {
+      throw new Error(adminLocalText(language, "Профилът вече не е наличен. Копирайте текста преди затваряне.", "Profile unavailable. Copy your draft before closing.", "Карточка недоступна. Скопируйте черновик перед закрытием."));
+    }
+    if (response.status === 409) {
       if (current === session.current) await load();
       throw new Error(adminLocalText(language, "Друг администратор промени профила. Проверете последната версия.", "Another administrator changed this profile. Review the latest version.", "Другой администратор изменил карточку. Сверьте данные с последней версией."));
     }

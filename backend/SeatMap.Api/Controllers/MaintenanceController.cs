@@ -56,6 +56,9 @@ public class MaintenanceController : ControllerBase
         if (!AdminRoleAccess.CanDeleteReservations(admin?.Role))
             return Forbid();
 
+        if (!request.HasValidScope())
+            return BadRequest(new { code = "INVALID_DELETE_SCOPE", message = "Select a record, a valid date range or explicitly request all records." });
+
         var query = _db.Reservations.AsQueryable();
         query = ApplyReservationPeriod(query, request);
         var count = await SoftDeleteReservationsAsync(query, admin, RequireReason(request));
@@ -279,6 +282,9 @@ public class MaintenanceController : ControllerBase
         var admin = AdminAuthService.Current(HttpContext);
         if (!AdminRoleAccess.CanDeleteOrders(admin?.Role))
             return Forbid();
+
+        if (!request.HasValidScope())
+            return BadRequest(new { code = "INVALID_DELETE_SCOPE", message = "Select a record, a valid date range or explicitly request all records." });
 
         var query = _db.DiningOrders.Include(x => x.Items).AsQueryable();
         query = ApplyOrderPeriodAndRole(query, request, admin);
@@ -572,7 +578,8 @@ public class MaintenanceController : ControllerBase
         reservation.DeletedAtUtc = now;
         reservation.DeletedByAdminUserId = admin?.Id;
         reservation.DeletedByAdminName = admin?.Name;
-        reservation.DeleteReason = reason;
+        if (reservation.DeleteReason != SeatMap.Api.Services.Reservations.GuestReservationService.UnverifiedCancellationReason)
+            reservation.DeleteReason = reason;
     }
 
     private static void MarkDeleted(DiningOrder order, AdminPrincipal? admin, string reason, DateTime now)
@@ -618,6 +625,14 @@ public sealed record ClearReservationsAndOrdersRequest(string? ConfirmationCode,
 
 public sealed class MaintenanceDeleteRequest
 {
+    public bool AllRecords { get; set; }
+    public bool HasValidScope()
+    {
+        if (EntityId.HasValue) return EntityId > 0 && !AllRecords && !FromDate.HasValue && !ToDate.HasValue;
+        if (AllRecords) return !FromDate.HasValue && !ToDate.HasValue;
+        return FromDate.HasValue && ToDate.HasValue && FromDate <= ToDate && ToDate < DateOnly.MaxValue;
+    }
+
     public int? EntityId { get; set; }
     public DateOnly? FromDate { get; set; }
     public DateOnly? ToDate { get; set; }

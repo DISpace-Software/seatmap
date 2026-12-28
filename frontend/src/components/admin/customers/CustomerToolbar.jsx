@@ -39,7 +39,8 @@ export default function CustomerToolbar({ customers, mode, period, changePeriod,
           </select>
         </label>
         <button type="button" disabled={loading} onClick={onRefresh}>
-          {loading ? t("Зареждане…", "Loading…", "Загрузка…") : t("Обнови", "Refresh", "Обновить")}
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 6v6h-6M20 12a8 8 0 1 0-2 5"/></svg>
+          <span className="sr-only">{loading ? t("Зареждане…", "Loading…", "Загрузка…") : t("Обнови", "Refresh", "Обновить")}</span>
         </button>
       </div>
       {status === "error" && <p role="alert">{t("Неуспешно обновяване. Опитайте отново.", "Could not refresh. Try again.", "Данные не обновились. Попробуйте ещё раз.")}</p>}

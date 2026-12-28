@@ -279,6 +279,9 @@ public static class AdminSchemaBootstrapper
             ALTER TABLE "BlacklistEntries" ADD COLUMN IF NOT EXISTS "Notes" text NULL;
             ALTER TABLE "BlacklistEntries" ADD COLUMN IF NOT EXISTS "CreatedAtUtc" timestamp with time zone NOT NULL DEFAULT now();
 
+            ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "ArchivedAtUtc" timestamp with time zone;
+            ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "AddedAtUtc" timestamp with time zone;
+            ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "AddedManually" boolean;
             ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "IsVip" boolean NOT NULL DEFAULT false;
             ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "StaffNote" varchar(1000) NOT NULL DEFAULT '';
             ALTER TABLE "CustomerProfiles" ADD COLUMN IF NOT EXISTS "CrmRevision" integer NOT NULL DEFAULT 0;
@@ -378,6 +381,7 @@ public static class AdminSchemaBootstrapper
             ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "Source" varchar(40) NOT NULL DEFAULT 'GuestOnline';
             ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "Kind" varchar(30) NOT NULL DEFAULT 'Dish';
             ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "WaiterSeenAtUtc" timestamp with time zone NULL;
+            ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "QueuedAtUtc" timestamp with time zone NULL;
             ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "IsDeleted" boolean NOT NULL DEFAULT false;
             ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "DeletedAtUtc" timestamp with time zone NULL;
             ALTER TABLE "DiningOrderItems" ADD COLUMN IF NOT EXISTS "DeletedByAdminUserId" integer NULL;

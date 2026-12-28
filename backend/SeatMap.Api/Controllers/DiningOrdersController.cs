@@ -77,6 +77,7 @@ public class DiningOrdersController : ControllerBase
         {
             order.Items.Add(new DiningOrderItem
             {
+                QueuedAtUtc = DateTime.UtcNow,
                 MenuItemId = request.MenuItemId,
                 Name = name,
                 UnitPrice = request.UnitPrice,
@@ -198,6 +199,7 @@ public class DiningOrdersController : ControllerBase
                         item.Status,
                         item.Source,
                         item.Kind,
+                        item.QueuedAtUtc,
                         item.WaiterSeenAtUtc
                     }).ToList()
             })
@@ -244,6 +246,7 @@ public class DiningOrdersController : ControllerBase
                 item.Status,
                 item.Source,
                 item.Kind,
+                item.QueuedAtUtc,
                 item.WaiterSeenAtUtc
             }).ToList()
         }));
@@ -306,6 +309,7 @@ public class DiningOrdersController : ControllerBase
         var items = request.Items
             .Select(x => new DiningOrderItem
             {
+                QueuedAtUtc = DateTime.UtcNow,
                 MenuItemId = x.MenuItemId,
                 Name = menuItems[x.MenuItemId!.Value].NameBg,
                 UnitPrice = menuItems[x.MenuItemId!.Value].Price,

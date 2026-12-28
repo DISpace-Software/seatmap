@@ -397,6 +397,12 @@ def main():
                     for path in module_paths:
                         expect(path, tenant=tenant, token=token)
                     check(f'all {len(module_paths)} shared admin module data endpoints work for {tenant}', expect('/api/product-tier', tenant=tenant, token=token)['isPro'])
+                if args.extended:
+                    for kind in ('reservations', 'orders'):
+                        for period in ({}, {'fromDate': '2026-01-01'}, {'fromDate': '2026-02-01', 'toDate': '2026-01-01'}):
+                            expect('/api/maintenance/' + kind + '/delete', method='POST', token=cf,
+                                   data=dict(period, reason='invalid scope test'), expected=400)
+                    check('empty, incomplete and reversed bulk archive ranges rejected')
                 before_menu = expect('/api/menu')
                 if args.extended:
                     export = runtime / 'menu.json'
@@ -462,6 +468,30 @@ def main():
                 expect('/api/v1/restaurants/cofein/reservations', method='POST', data=reservation, expected=409)
                 expect(f'/api/reservations/{booking["id"]}/cancel', method='PATCH', token=cf)
                 check('admin cancel releases occupied Cofein table', not any('T01' in x.get('tableIds', []) for x in expect('/api/reservations/blocked-slots')))
+                if args.extended:
+                    profile = expect('/api/customers', method='POST', token=cf,
+                                     data={'guestName': 'Archive test', 'phone': '0888123000'})
+                    cid = profile['id']
+                    expect('/api/customers', method='POST', token=cf, expected=409,
+                           data={'guestName': 'Other name', 'phone': '+359888123000'})
+                    expect(f'/api/customers/{cid}/archive?revision=0', method='POST', token=cf, expected=204)
+                    archived = expect('/api/customers/archive', token=cf)
+                    check('archived profile is isolated from active customers and the other tenant',
+                          any(row['id'] == cid for row in archived)
+                          and not any(row['id'] == cid for row in expect('/api/customers', token=cf))
+                          and not expect('/api/customers/archive', tenant=CASA, token=ca))
+                    expect(f'/api/customers/{cid}/restore?revision=0', method='POST', token=cf, expected=409)
+                    expect(f'/api/customers/{cid}/restore?revision=1', method='POST', token=cf, expected=204)
+                    check('manual origin survives archival and restoration',
+                          any(row['id'] == cid and row['isManualProfile'] and row['crmRevision'] == 2
+                              for row in expect('/api/customers', token=cf)))
+                    def booking_row():
+                        return next(x for x in expect('/api/reservations', token=cf) if x['id'] == booking['id'])
+                    blocked = expect('/api/blacklist', method='POST', token=cf,
+                                     data={'guestName': 'Test', 'email': booking_row()['email'].upper(), 'reason': 'Test'})
+                    check('email case does not change blacklist matching', booking_row()['isBlacklisted'])
+                    expect(f'/api/blacklist/{blocked["id"]}', method='DELETE', token=cf)
+                    check('removing the only matching entry clears the flag', not booking_row()['isBlacklisted'])
                 policy = expect('/api/admin/push/config', token=cf)
                 check('disabled notification policy is explicit and has no public key', policy.get('enabled') is False and policy.get('publicKey') is None)
                 expect('/api/admin/push/subscriptions', method='POST', token=cf, data={'endpoint': 'https://push.example.test/local-only', 'keys': {'p256dh': 'local-test', 'auth': 'local-test'}}, expected=409)

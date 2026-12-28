@@ -114,6 +114,20 @@ public class CustomersController : ControllerBase
         var customer = profileId is int id
             ? await _db.CustomerProfiles.SingleAsync(x => x.Id == id, ct)
             : new CustomerProfile { FirstReservationAtUtc = now };
+        if (profileId != null)
+        {
+            if (!string.Equals(customer.GuestName?.Trim(), guestName, StringComparison.OrdinalIgnoreCase) ||
+                (request.BirthDate.HasValue && customer.BirthDate.HasValue && request.BirthDate != customer.BirthDate) ||
+                (phoneKey.Length > 0 && !string.IsNullOrWhiteSpace(customer.Phone) && phoneKey != CustomerIdentity.NormalizePhone(customer.Phone)) ||
+                (emailKey.Length > 0 && !string.IsNullOrWhiteSpace(customer.Email) && emailKey != CustomerIdentity.NormalizeEmail(customer.Email)))
+                return Conflict(new { code = "CONTACT_IN_USE", customer.Id });
+        }
+        else
+        {
+            customer.AddedAtUtc = now;
+            customer.AddedManually = true;
+            customer.LastReservationAtUtc = now;
+        }
         customer.GuestName = guestName;
         if (phoneKey.Length > 0 && string.IsNullOrWhiteSpace(customer.Phone)) customer.Phone = phone;
         if (emailKey.Length > 0 && string.IsNullOrWhiteSpace(customer.Email))
@@ -124,7 +138,6 @@ public class CustomersController : ControllerBase
         else if (emailKey.Length > 0 && emailKey == CustomerIdentity.NormalizeEmail(customer.Email))
             customer.MarketingConsent |= request.MarketingConsent;
         customer.BirthDate = request.BirthDate ?? customer.BirthDate;
-        customer.LastReservationAtUtc = now;
         if (profileId == null) _db.CustomerProfiles.Add(customer);
         await _db.SaveChangesAsync(ct);
         await _audit.RecordAsync(HttpContext, profileId == null ? "create-manual" : "update-manual",
@@ -137,8 +150,35 @@ public class CustomersController : ControllerBase
         });
     }
 
-    [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id)
+    [HttpGet("archive")]
+    public async Task<IActionResult> ArchiveList() =>
+        Ok(await _db.CustomerProfiles.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.ArchivedAtUtc != null).OrderByDescending(x => x.ArchivedAtUtc)
+            .Select(x => new { x.Id, x.GuestName, x.Phone, x.Email, x.ArchivedAtUtc, x.CrmRevision })
+            .ToListAsync(HttpContext.RequestAborted));
+
+    [HttpPost("{id:int}/restore")]
+    public async Task<IActionResult> Restore(int id, [FromQuery] int? revision)
+    {
+        var ct = HttpContext.RequestAborted;
+        await using var tx = await RestaurantWriteTransaction.BeginAsync(_db);
+        var archived = _db.CustomerProfiles.IgnoreQueryFilters().Where(x => x.Id == id && x.ArchivedAtUtc != null);
+        var profile = await archived.AsNoTracking().SingleOrDefaultAsync(ct);
+        if (profile == null) return NotFound();
+        var index = await CustomerIdentity.LoadAsync(_db, ct);
+        if (index.Resolve(profile.Phone, profile.Email) != null || index.IsAmbiguous(profile.Phone, profile.Email))
+            return Conflict(new { code = "CONTACT_IN_USE" });
+        var changed = await archived.Where(x => x.CrmRevision == revision)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ArchivedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.CrmRevision, x => x.CrmRevision + 1), ct);
+        if (changed != 1) return Conflict(new { code = "CUSTOMER_CHANGED" });
+        await _audit.RecordAsync(HttpContext, "restore", "CustomerProfile", id.ToString());
+        await tx.CommitAsync(ct);
+        return NoContent();
+    }
+
+    [HttpPost("{id:int}/archive")]
+    public async Task<IActionResult> Archive(int id, [FromQuery] int? revision)
     {
         var ct = HttpContext.RequestAborted;
         await using var tx = await RestaurantWriteTransaction.BeginAsync(_db);
@@ -148,9 +188,12 @@ public class CustomersController : ControllerBase
         // Pin legacy matches to this ID before removing it. A new customer
         // receiving a recycled number must not inherit the deleted profile.
         await CustomerIdentityWriter.BindHistoryAsync(_db, id, await CustomerIdentity.LoadAsync(_db, ct), ct);
-        _db.CustomerProfiles.Remove(customer);
-        await _db.SaveChangesAsync(ct);
-        await _audit.RecordAsync(HttpContext, "delete", "CustomerProfile", id.ToString(),
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var changed = await _db.CustomerProfiles.Where(x => x.Id == id && x.CrmRevision == revision)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.ArchivedAtUtc, now)
+                .SetProperty(x => x.CrmRevision, x => x.CrmRevision + 1), ct);
+        if (changed != 1) return Conflict(new { code = "CUSTOMER_CHANGED" });
+        await _audit.RecordAsync(HttpContext, "archive", "CustomerProfile", id.ToString(),
             before: new { customer.Id, customer.CrmRevision, customer.IsVip });
         await tx.CommitAsync(ct);
         return NoContent();

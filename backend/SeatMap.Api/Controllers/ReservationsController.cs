@@ -808,6 +808,14 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         var emailChanged = !string.Equals(reservation.Email?.Trim() ?? "", email, StringComparison.OrdinalIgnoreCase);
 
         var guestChanged = CustomerIdentity.IsGuestChange(reservation, guestName, phone, email);
+        if (!guestChanged && (emailChanged || phone != reservation.Phone))
+        {
+            var contacts = await CustomerIdentity.LoadAsync(_db, HttpContext.RequestAborted);
+            var prior = contacts.Resolve(reservation.Phone, reservation.Email, reservation.CustomerProfileId);
+            var target = contacts.Resolve(phone, email);
+            if (contacts.IsAmbiguous(phone, email) || (prior.HasValue && target.HasValue && target != prior))
+                return Conflict(new { code = "CONTACT_IN_USE", message = "These contacts belong to a different guest." });
+        }
         if (guestChanged && (reservation.IsArrived || reservation.HasCompletedVisit ||
             reservation.Status == ReservationStatusReleased || reservation.OrderAccessToken != null ||
             await _db.DiningOrders.IgnoreQueryFilters().AnyAsync(x => x.ReservationId == id) ||
@@ -824,6 +832,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         reservation.GuestName = guestName;
         reservation.Phone = phone;
         reservation.Email = string.IsNullOrWhiteSpace(email) ? null : email;
+        reservation.IsBlacklisted = (await BlacklistContacts.ReadAsync(_db)).Contains(phone, email);
         reservation.GuestCount = request.GuestCount;
         reservation.Area = area;
         reservation.ReservedDate = request.ReservedDate;
