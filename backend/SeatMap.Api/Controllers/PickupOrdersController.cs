@@ -30,6 +30,10 @@ public sealed class PickupOrdersController(PickupOrderService orders) : Controll
     public Task<IActionResult> Queue([FromQuery] bool summary, CancellationToken ct) =>
         Respond(orders.QueueAsync(summary, ct));
 
+    [HttpGet("history"), AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator)]
+    public Task<IActionResult> History([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
+        Respond(orders.HistoryAsync(from, to, ct));
+
     [HttpGet("{id:guid}"), AdminAuthorize(AdminRoleAccess.Owner, AdminRoleAccess.Developer, AdminRoleAccess.Administrator, AdminRoleAccess.Waiter)]
     public Task<IActionResult> StaffOrder(Guid id, CancellationToken ct) =>
         Respond(orders.StaffOrderAsync(id, ct));

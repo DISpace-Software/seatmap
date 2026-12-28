@@ -131,6 +131,7 @@ internal static partial class PickupChecks
             (typeof(PickupCatalogController), nameof(PickupCatalogController.LunchDictionary)),
             (typeof(PickupCatalogController), nameof(PickupCatalogController.SaveLunch)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.Queue)),
+            (typeof(PickupOrdersController), nameof(PickupOrdersController.History)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.StaffOrder)),
             (typeof(PickupOrdersController), nameof(PickupOrdersController.Update))
         })
@@ -150,7 +151,7 @@ internal static partial class PickupChecks
                     return Task.FromResult(new ActionExecutedContext(action, [], new object()));
                 });
                 var expected = role is "Owner" or "Administrator" or "Developer" ||
-                    role == "Waiter" && type == typeof(PickupOrdersController);
+                    role == "Waiter" && type == typeof(PickupOrdersController) && name != nameof(PickupOrdersController.History);
                 Check(expected ? allowed : !allowed && (role == "" ? executing.Result is UnauthorizedObjectResult :
                     executing.Result is StatusCodeResult { StatusCode: 403 }), $"permission for {role} on {name}");
             }
@@ -287,6 +288,10 @@ internal static partial class PickupChecks
         Check(archived.Count == 3 && archived.All(x => x.Contains("totalMinor") && !x.Contains("guestName") &&
             !x.Contains("Soup") && !x.Contains("phone") && !x.Contains("note") && !x.Contains("tokenHash")),
             "closed pickup archives keep amounts without personal details or credentials");
+        var priorDay = DateOnly.Parse(guest.Date);
+        var history = Ok(await orders.History(priorDay, priorDay, Ct));
+        Check(history.GetArrayLength() == 3 && !history.ToString().Contains("guestName") &&
+            !history.ToString().Contains("Soup"), "history includes anonymous prior receipts");
         Error(await orders.Current(token, Ct), 404, "ORDER_NOT_FOUND");
         var audit = JsonSerializer.Serialize(await r.Db.AuditLogs.AsNoTracking().ToListAsync(), Json);
         Check(!audit.Contains(guest.GuestName) && !audit.Contains(guest.Note!) && !audit.Contains("888 123 456") &&

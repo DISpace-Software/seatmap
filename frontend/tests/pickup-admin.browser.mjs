@@ -53,6 +53,13 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
       const resource = p.slice(api.length);
       if (method === 'GET') {
         reads.push(resource+url.search);
+        if (resource === 'orders/history') {
+          return reply(route,[
+            {...fixture('1039','11:30','completed','Анна Петрова'),date:'2026-12-17',acceptedAtUtc:'2026-12-17T09:00:00Z',
+              readyAtUtc:'2026-12-17T09:20:00Z',closedAtUtc:'2026-12-17T09:30:00Z'},
+            {...fixture('1040','12:00','declined','Иван Марков'),declineReason:'guest'}
+          ].filter(row=>row.date>=url.searchParams.get('from') && row.date<=url.searchParams.get('to')));
+        }
         if (resource === 'orders') {
           if (!url.searchParams.has('summary')) return reply(route,orders);
           const pendingIds = orders.filter(row => row.status === 'pending').map(row => row.id);
@@ -246,6 +253,34 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
     }
     await card(0).waitFor();
     assert.equal(await card(0).locator('[data-pickup-overdue]').count(),1);
+    if (['Administrator','Developer','Owner'].includes(role)) {
+      if (width===320) await page.locator('.admin-header-controls').getByRole('button',{name:/RU$/}).click();
+      await tab('history').click();
+      const tickets=app.locator('.ph-ticket');
+      await tickets.nth(1).waitFor();
+      await field('pickupHistorySearch').fill('Анна');
+      assert.equal(await tickets.count(),1);
+      await field('pickupHistorySearch').fill('');
+      await tickets.last().locator('summary').click();
+      assert.match(await tickets.last().innerText(),/Маргарита/);
+      assert.ok(await app.locator('.ph-find select').evaluate(el=>el.clientWidth>90));
+      await capture('history');
+      await tab('statistics').click();
+      assert.match(await app.locator('.ph-metrics').innerText(),/8,32/);
+      assert.match(await app.locator('.ph-stats strong').innerText(),/20/);
+      await capture('statistics');
+      await tab('history').click();
+      await app.locator('.ph-quick button').first().click();
+      await tickets.nth(1).waitFor({state:'detached'});
+      await tickets.first().waitFor();
+      assert.match(await tickets.first().innerText(),/1040/);
+      await tickets.first().locator('summary').click();
+      assert.match(await tickets.first().innerText(),/По желание|По просьбе/);
+      await field('pickupFrom').fill('2026-12-19');
+      await app.locator('.ph [role=alert]').waitFor();
+      if(width===320) return;
+      await tab('orders').click();
+    }
     if (role === 'Administrator' || role === 'Developer') {
       const russian = role === 'Administrator';
       await page.locator('.admin-header-controls').getByRole('button',{name:russian ? /RU$/ : /EN$/}).click();
@@ -318,9 +353,10 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
     await page.keyboard.press('Escape');
     assert.equal(writes.length,3);
     await status(1,'declined').click();
+    await field('declineReason').selectOption('guest');
     await action('confirm').click();
     await card(1).waitFor({state:'hidden'});
-    assert.deepEqual(writes.at(-1).payload,{status:'declined',expectedStatus:'pending'});
+    assert.deepEqual(writes.at(-1).payload,{status:'declined',expectedStatus:'pending',declineReason:'guest'});
     await app.locator('[data-pickup-filter=closed]').click();
     await card(0).waitFor();
     await card(1).waitFor();
@@ -486,7 +522,7 @@ try {
   console.log('PASS pickup alert snooze, queue handoff, direct acceptance and concurrent change');
   await check('Owner',820,'casa-di-fratelli',true);
   console.log('PASS pickup alert focus, drafts and email');
-  for (const [role, width, tenant] of [['Owner',820],['Waiter',390,'cofein'],['Kitchen',820],['Administrator',390,'cofein'],['Developer',1180]]) {
+  for (const [role, width, tenant] of [['Owner',320],['Owner',820],['Waiter',390,'cofein'],['Kitchen',820],['Administrator',390,'cofein'],['Developer',1180]]) {
     await check(role,width,tenant);
     console.log('PASS pickup admin',role,width);
   }
