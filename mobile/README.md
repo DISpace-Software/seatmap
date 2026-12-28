@@ -26,6 +26,14 @@ For a native device, use `flutter devices` and `flutter run -d <device-id>`. And
 
 Live mode now uses server registration, login and an editable full guest profile. See [guest account setup and rollout](docs/GUEST_ACCOUNTS.md). The guest API is deployed on Render (backend commit f40aca4), with its own seatmap-platform PostgreSQL database. Casa di Fratelli and Cofein are published in the live catalogue. The default preview now uses production for both guests and restaurants.
 
+### Signing out and switching guests
+
+Open Profile and tap **Sign out of account** under the name. The confirmation explains what stays at the restaurant. Signing out clears the private screens, local session and unsent carts immediately from the UI, including offline. The server logout is best effort. If checking a saved login fails, Profile still offers a way to end it. The language setting stays on the device.
+
+In the native app, signing back in with the same verified account on the same device reopens the saved bookings and favourites for that restaurant API. There is no cross-device history sync. The web preview holds the signed-in archive in memory. Guest bookings made without an account are local to the device and follow the first subsequent login. Demo logout clears the demo history.
+
+**Upgrading from 1.2.x**. Older versions could mix multiple guests in one local list. The native app keeps those unlinked reservations and favourites in a separate secure archive. It cannot safely assign them to the person currently signed in. Contact the restaurant to change an older booking. No reservation is cancelled by an upgrade or logout. The old unsent shopping carts are cleared.
+
 ### Offline test account
 
 - Email: `demo@seatmap.app`
@@ -36,7 +44,9 @@ Only offline demo mode shows a one-tap test account button. This is local demo a
 ## Features
 
 - Reference-matched dark/lavender discovery, restaurant detail, and interactive seat-map screens; bundled Inter font and restaurant photographs.
-- Five tabs cover discovery, search, bookings, orders and profile.
+- Swipe horizontally to move between discovery, search, bookings, orders and profile. Tap the selected tab again to return to the top. Back retraces tab history before leaving the home tab.
+- On secondary pages, swipe inward from either edge to return. Editing a booking, registration or profile prompts before discarding changes. Pull down to refresh bookings and waitlist offers.
+- The profile hides email by default and covers the screen in the iOS app switcher. Android 13 and later disable task screenshots in Recents.
 - One public directory request loads all restaurant cards. Search covers names, addresses, areas and available cuisine metadata. City options come from the directory. Records without an assigned city have a separate group.
 - An offline directory snapshot is marked with its timestamp and expires after 24 hours. Live opening hours load on the restaurant screen. Availability is checked on the map and again at submission.
 - The current floor plan sets the online party limit. Larger groups see the restaurant contact option. The booking adapter checks the latest floor plan before submitting.
@@ -46,7 +56,7 @@ Only offline demo mode shows a one-tap test account button. This is local demo a
 - Cofein's native architectural map preserves the website's walls, windows, bar, booths and table geometry in SeatMap's dark/lavender palette. Interior and exterior each have two detail views, pinch/pan, zoom buttons and fit-to-view. API table edits and availability refresh without resetting the camera; occupied tables and closed halls are hidden.
 - Booking result, email confirmation status refresh, device booking history, and real guest cancellation at least three hours before the reservation. Restaurant contact and tap-to-call after the cutoff.
 - **Bookings → My preorders** lists saved carts with dishes, quantities, notes and totals. Editing reopens the menu with the saved quantities and preserves notes and serving time when returning to add dishes. Saving updates the same draft; the API checks the private booking capability, revision, active reservation and 30-minute cutoff. Unavailable dishes require explicit removal. Demo drafts persist locally. These remain unpaid drafts until a real payment/fulfillment integration exists. Deploy the API update endpoint before distributing the updated mobile app.
-- Short fade/slide route transitions, button press feedback and guest-count transitions respect reduced-motion settings.
+- Page transitions, button feedback and guest-count animations respect reduced-motion settings. iOS supports interactive swipe-back.
 - Real guest registration with email code verification, login, full editable server profile, email password recovery, password change, session revocation and account deletion.
 - Foreground seat maps refresh every three seconds, including table edits, seasonal room closures and dated restaurant closures. See [email and live-map behavior](../docs/guest-email-and-live-map.md).
 - Persisted local favourites, an offline test account and a labelled demo reminder preference.

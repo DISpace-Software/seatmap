@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/language.dart';
 import 'theme.dart';
 import 'motion.dart';
 
@@ -330,15 +331,84 @@ Future<T?> showSeatMapSheet<T>(
       24,
       24 + MediaQuery.viewInsetsOf(context).bottom,
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 22),
-        child,
-        const SizedBox(height: 10),
-      ],
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 22),
+          child,
+          const SizedBox(height: 10),
+        ],
+      ),
     ),
   ),
 );
+
+/// Keep the same exit decision for a toolbar arrow, the system Back button
+/// and either edge gesture. Successful submissions pop explicitly.
+class ConfirmFormExit extends StatefulWidget {
+  const ConfirmFormExit({
+    super.key,
+    required this.child,
+    required this.dirty,
+    required this.busy,
+    this.title,
+    this.hint,
+  });
+
+  final Widget child;
+  final bool dirty, busy;
+  final String? title, hint;
+
+  @override
+  State<ConfirmFormExit> createState() => _ConfirmFormExitState();
+}
+
+class _ConfirmFormExitState extends State<ConfirmFormExit> {
+  bool _confirming = false;
+  Future<void> _confirmDiscard() async {
+    if (_confirming || widget.busy || !widget.dirty || !mounted) return;
+    _confirming = true;
+    FocusScope.of(context).unfocus();
+    try {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(widget.title ?? context.l10n.guestDiscardChanges),
+          content: Text(widget.hint ?? context.l10n.guestDiscardChangesHint),
+          actions: [
+            TextButton(
+              key: const ValueKey('form-discard'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.guestDiscardForm),
+            ),
+            FilledButton(
+              key: const ValueKey('form-continue'),
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.guestKeepEditing),
+            ),
+          ],
+        ),
+      );
+      if (mounted &&
+          discard == true &&
+          ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context);
+      }
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !widget.busy && !widget.dirty,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _confirmDiscard();
+    },
+    child: widget.child,
+  );
+}

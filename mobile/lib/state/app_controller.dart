@@ -7,11 +7,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/booking_access_store.dart';
 import '../data/booking_response_mapper.dart';
 import '../data/guest_account_repository.dart';
+import '../data/preorder_cart_key.dart';
 import '../data/seatmap_repository.dart';
 import '../data/restaurant_directory.dart';
 import '../data/waitlist_inbox_snapshot.dart';
 import '../domain/models.dart';
 import '../l10n/language.dart';
+
+typedef _LocalHistory = ({List<Booking> bookings, Set<String> favorites});
 
 class AppController extends ChangeNotifier {
   int preorderRevision = 0;
@@ -80,7 +83,9 @@ class AppController extends ChangeNotifier {
   String? bookingsError;
   int _bookingRevision = 0;
   late final GuestAccountRepository accounts =
-      _accountsOverride ?? GuestAccountRepository(baseUrl: repository.baseUrl);
+      (_accountsOverride ?? GuestAccountRepository(baseUrl: repository.baseUrl))
+        ..onSessionExpired = (clearing) =>
+            _endSession('expired', clearing: clearing);
   final SeatMapRepository repository;
   SharedPreferences? _preferences;
   List<Restaurant> restaurants = [];
@@ -130,72 +135,377 @@ class AppController extends ChangeNotifier {
   int guestCount = 2;
   bool _initialized = false;
 
+  // Session changes synchronously invalidate every route, in-flight booking,
+  // cart and account request. Native storage work is serialized separately.
+  int _revision = 0;
+  int get sessionRevision => _revision;
+  String sessionEndReason = '';
+  bool get sessionExpired => sessionEndReason == 'expired';
+  bool sessionCleanupWarning = false;
+  bool legacyBookingsHidden = false;
+  String? _pendingVerification;
+  String? takePendingVerification() {
+    final email = _pendingVerification;
+    _pendingVerification = null;
+    return email;
+  }
+
+  int _authAttempt = 0;
+  bool _disposed = false;
+  String? _owner;
+  bool _archiveReadable = true;
+  late final _history = GuestHistoryStore(repository.baseUrl);
+  static const _scope = 'seatmap.sessionScope.v1';
+  String get _publicScope =>
+      demoMode ? 'demo' : 'anonymous:${repository.baseUrl}';
+  String _privateScope(String owner) =>
+      'account:${jsonEncode([repository.baseUrl, owner])}';
+  Future<void> _tail = Future<void>.value();
+  Future<void> get sessionReady => _tail;
+
+  Future<void> _serialize(Future<void> Function() work) {
+    final result = _tail.then((_) => work());
+    _tail = result.catchError((Object _) {});
+    return result;
+  }
+
+  bool _current(int revision) => !_disposed && revision == _revision;
+  bool _currentAttempt(int attempt) => !_disposed && attempt == _authAttempt;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    accounts.onSessionExpired = null;
+    super.dispose();
+  }
+
+  Future<void> _setScope(String value) async {
+    if (await _preferences?.setString(_scope, value) == false) {
+      throw StateError('Unable to persist session state');
+    }
+  }
+
+  Future<void> _removeLocal({
+    bool carts = true,
+    List<String> tokenIds = const [],
+  }) async {
+    final prefs = _preferences;
+    if (prefs == null) return;
+    Future<void> remove(String key) async {
+      if (prefs.containsKey(key) && !await prefs.remove(key)) {
+        throw StateError('Unable to remove private data');
+      }
+    }
+
+    final access = bookingAccess;
+    await Future.wait([
+      for (final key in [
+        'seatmap.bookings',
+        'seatmap.favorites',
+        'seatmap.profile',
+        'seatmap.demoLogin',
+        'seatmap.demoNotifications',
+      ])
+        remove(key),
+      if (carts) clearPreorderCarts(prefs),
+      if (access is SecureBookingAccessStore)
+        for (final id in tokenIds) access.remove(id),
+    ]);
+  }
+
+  void _detach(String reason, {String? email}) {
+    _revision++;
+    _authAttempt++;
+    sessionEndReason = reason;
+    _pendingVerification = email;
+    sessionCleanupWarning = false;
+    legacyBookingsHidden = false;
+    _owner = null;
+    _archiveReadable = true;
+    isLoggedIn = false;
+    accountError = null;
+    profile = const GuestProfile();
+    bookings = [];
+    favorites = {};
+    demoNotifications = false;
+    _bookingRevision++;
+    preorderRevision++;
+    refreshingBookings = false;
+    bookingsError = null;
+    waitlistEntries = [];
+    waitlistError = null;
+    refreshingWaitlist = false;
+    waitlistClockOffset = Duration.zero;
+    _city = cityIds.where((id) => id.isNotEmpty).firstOrNull;
+    selectedDate = _initialDate();
+    selectedTime = '19:30';
+    guestCount = 2;
+  }
+
+  /// Keep an on-disk sign-out marker until all device cleanup succeeds.
+  /// If the keychain is unavailable, the next cold start cannot auto-login.
+  Future<void> _endSession(
+    String reason, {
+    String? email,
+    Future<void>? clearing,
+    bool keepAnonymous = false,
+  }) {
+    final anonymousBookings = bookings;
+    final anonymousFavorites = favorites;
+    final owner = _owner;
+    final tokenIds = owner == null
+        ? bookings.where((b) => !b.demo).map((b) => b.id).toList()
+        : const <String>[];
+    _detach(reason, email: email);
+    if (keepAnonymous) {
+      bookings = anonymousBookings;
+      favorites = anonymousFavorites;
+    }
+    final revision = _revision;
+    final forget =
+        clearing ??
+        (demoMode
+            ? Future<void>.value()
+            : reason == 'logout'
+            ? accounts.logout()
+            : accounts.forgetSession());
+    final work = _serialize(() async {
+      var failed = false;
+      Future<void> attempt(Future<void> Function() action) async {
+        try {
+          await action();
+        } catch (_) {
+          failed = true;
+        }
+      }
+
+      await attempt(
+        () => _setScope(keepAnonymous ? 'clearingGuest' : 'clearing'),
+      );
+      await attempt(() => forget);
+      if (!demoMode && accounts.storageClearFailed) failed = true;
+      if (reason == 'deleted' && owner != null) {
+        await attempt(() => _history.delete(owner));
+      }
+      if (!keepAnonymous) {
+        await attempt(() => _removeLocal(tokenIds: tokenIds));
+      } else if (_preferences case final prefs?) {
+        await attempt(() => clearPreorderCarts(prefs));
+      }
+      if (!failed) await attempt(() => _setScope(_publicScope));
+      if (_current(revision) && failed) {
+        sessionCleanupWarning = true;
+        notifyListeners();
+      }
+    });
+    if (!_disposed) notifyListeners();
+    return work;
+  }
+
+  GuestProfile _demoProfile() => GuestProfile(
+    name: appStrings.msgAlexander,
+    firstName: appStrings.msgAlexander,
+    lastName: appStrings.msgIvanov,
+    email: 'demo@seatmap.app',
+    phone: '+359888123456',
+  );
+
+  Future<_LocalHistory> _localHistory({bool migrate = false}) async {
+    final prefs = _preferences!;
+    final raw = prefs.getString('seatmap.bookings');
+    final items = raw == null
+        ? <Booking>[]
+        : (jsonDecode(raw) as List)
+              .map((v) => Booking.fromJson(Map<String, dynamic>.from(v as Map)))
+              .where((b) => b.demo == demoMode)
+              .toList();
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].demo) continue;
+      try {
+        final token = await bookingAccess.read(items[i].id);
+        if (token != null) items[i] = items[i].copyWith(managementToken: token);
+      } catch (_) {
+        // Never retire the previous copy unless we can read its keys.
+        if (migrate) rethrow;
+        // Preserve the contact-only row if keychain access is unavailable.
+      }
+    }
+    return (
+      bookings: items,
+      favorites: (prefs.getStringList('seatmap.favorites') ?? []).toSet(),
+    );
+  }
+
+  /// Older releases stored anonymous and signed-in rows under one key,
+  /// including after logout. Back them up before /me can return a 401.
+  /// Even a valid /me cannot prove who made an old reservation on a shared
+  /// device. Never merge unscoped rows into any profile automatically.
+  Future<void> _migrateLegacy(int attempt) async {
+    final local = await _localHistory(migrate: true);
+    final hasHistory = local.bookings.isNotEmpty || local.favorites.isNotEmpty;
+    if (hasHistory) {
+      await _history.quarantine(local.bookings, local.favorites);
+    }
+    await _removeLocal(tokenIds: local.bookings.map((b) => b.id).toList());
+    await _setScope(_publicScope);
+    if (_currentAttempt(attempt)) {
+      legacyBookingsHidden = local.bookings.isNotEmpty;
+    }
+  }
+
+  Future<void> _readLocal(int attempt) async {
+    final prefs = _preferences!;
+    final local = await _localHistory();
+    if (!_currentAttempt(attempt)) return;
+    bookings = local.bookings;
+    favorites = local.favorites;
+    if (demoMode) {
+      isLoggedIn = prefs.getBool('seatmap.demoLogin') ?? false;
+      demoNotifications = prefs.getBool('seatmap.demoNotifications') ?? false;
+      if (isLoggedIn) {
+        final stored = prefs.getString('seatmap.profile');
+        profile = stored == null
+            ? _demoProfile()
+            : GuestProfile.fromJson(jsonDecode(stored) as Map<String, dynamic>);
+      }
+    }
+  }
+
+  /// Open only the server-confirmed owner's archive. Existing bookings made
+  /// anonymously on this phone follow the first login. No profile or token
+  /// from an earlier account can be adopted by a subsequent guest.
+  Future<void> _open(GuestProfile next, int attempt) async {
+    if (!_currentAttempt(attempt)) return;
+    final owner = next.id;
+    if (owner == null || owner.trim().isEmpty) {
+      throw GuestAccountException(
+        appStrings.msgTheServerReturnedIncompleteAccountDetails,
+      );
+    }
+    final switching = isLoggedIn && _owner != owner;
+    if (switching) {
+      _detach('switched');
+      attempt = _authAttempt;
+    }
+    final work = _serialize(() async {
+      if (!_currentAttempt(attempt)) return;
+      final local = bookings;
+      final localFavorites = favorites;
+      var combined = local;
+      var combinedFavorites = localFavorites;
+      var readable = true;
+      var failed = false;
+      try {
+        if (switching) await _removeLocal();
+        await _setScope(_privateScope(owner));
+        final saved = await _history.load(owner);
+        if (!_currentAttempt(attempt)) return;
+        final ids = local.map((b) => b.id).toSet();
+        combined = [
+          ...local,
+          ...saved.bookings.where((b) => !ids.contains(b.id)),
+        ];
+        combinedFavorites = {...localFavorites, ...saved.favorites};
+        if (local.isNotEmpty || localFavorites.isNotEmpty) {
+          await _history.save(owner, combined, combinedFavorites);
+        }
+        await _removeLocal(
+          carts: false,
+          tokenIds: local.map((b) => b.id).toList(),
+        );
+      } catch (_) {
+        // Do not replace an unreadable encrypted archive with an empty list.
+        readable = false;
+        failed = true;
+      }
+      if (!_currentAttempt(attempt)) return;
+      _archiveReadable = readable;
+      _owner = owner;
+      profile = next;
+      bookings = combined;
+      favorites = combinedFavorites;
+      _bookingRevision++;
+      accountError = null;
+      isLoggedIn = true;
+      _pendingVerification = null;
+      if (!switching) sessionEndReason = '';
+      sessionCleanupWarning = failed;
+      notifyListeners();
+    });
+    if (switching) notifyListeners();
+    await work;
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
+    final attempt = _authAttempt;
     try {
       _preferences = await SharedPreferences.getInstance();
       _savedLanguage = _preferences!.getString('seatmap.appLanguage');
       _applyLanguage();
-      isLoggedIn =
-          demoMode && (_preferences!.getBool('seatmap.demoLogin') ?? false);
+      if (!_currentAttempt(attempt)) return;
+      final scope = _preferences!.getString(_scope);
+      if (scope == 'clearing' || scope == 'clearingGuest') {
+        final keepAnonymous = !demoMode && scope == 'clearingGuest';
+        if (keepAnonymous) await _readLocal(attempt);
+        if (!_currentAttempt(attempt)) return;
+        await _endSession('logout', keepAnonymous: keepAnonymous);
+        return;
+      }
       if (demoMode) {
-        profile = GuestProfile(
-          name: appStrings.msgAlexander,
-          firstName: appStrings.msgAlexander,
-          lastName: appStrings.msgIvanov,
-          email: 'demo@seatmap.app',
-          phone: '+359888123456',
-        );
-      }
-      demoNotifications =
-          _preferences!.getBool('seatmap.demoNotifications') ?? false;
-      favorites = (_preferences!.getStringList('seatmap.favorites') ?? [])
-          .toSet();
-      final storedProfile = _preferences!.getString('seatmap.profile');
-      if (demoMode && storedProfile != null) {
-        profile = GuestProfile.fromJson(
-          jsonDecode(storedProfile) as Map<String, dynamic>,
-        );
-      }
-      final storedBookings = _preferences!.getString('seatmap.bookings');
-      if (storedBookings != null) {
-        bookings = (jsonDecode(storedBookings) as List)
-            .map(
-              (value) =>
-                  Booking.fromJson(Map<String, dynamic>.from(value as Map)),
-            )
-            .toList();
+        if (scope == null || scope == _publicScope) {
+          await _readLocal(attempt);
+        } else {
+          await _removeLocal();
+        }
+        await _setScope(_publicScope);
+      } else {
+        if (scope == null) {
+          await _serialize(() => _migrateLegacy(attempt));
+          if (!_currentAttempt(attempt)) return;
+        }
+        _country = await repository.detectCountry();
+        if (!_currentAttempt(attempt)) return;
+        _applyLanguage();
+        GuestProfile? restored;
+        try {
+          restored = await accounts.restore();
+        } catch (exception) {
+          if (!_currentAttempt(attempt)) return;
+          accountError = _message(exception);
+          // A transient network error is not proof of identity. Do not expose
+          // cached account data or delete the only saved booking capability.
+          if (scope != _publicScope) {
+            await _removeLocal();
+            await _setScope(_publicScope);
+            return;
+          }
+        }
+        if (!_currentAttempt(attempt)) return;
+        if (scope == _publicScope) {
+          await _readLocal(attempt);
+        } else if (scope != null &&
+            (restored?.id == null || scope != _privateScope(restored!.id!))) {
+          await _removeLocal();
+        }
+        if (!_currentAttempt(attempt)) return;
+        if (restored != null && restored.id?.trim().isNotEmpty == true) {
+          await _open(restored, attempt);
+        } else {
+          await _setScope(_publicScope);
+        }
       }
     } catch (_) {
-      error = appStrings.msgCouldNotRestoreSavedDataYouCanContinue;
-    }
-    if (!demoMode) {
-      _country = await repository.detectCountry();
-      _applyLanguage();
-      try {
-        final restored = await accounts.restore();
-        if (restored != null) {
-          profile = restored;
-          isLoggedIn = true;
-        }
-      } catch (exception) {
-        accountError = _message(exception);
+      if (_currentAttempt(attempt)) {
+        error = appStrings.msgCouldNotRestoreSavedDataYouCanContinue;
+      }
+    } finally {
+      if (!_disposed) {
+        await refreshRestaurants();
+        if (!_disposed) await refreshBookings();
       }
     }
-    for (var i = 0; i < bookings.length; i++) {
-      if (bookings[i].demo) continue;
-      try {
-        final token = await bookingAccess.read(bookings[i].id);
-        if (token != null) {
-          bookings[i] = bookings[i].copyWith(managementToken: token);
-        }
-      } catch (_) {
-        /* Old/local metadata still remains visible with restaurant contact. */
-      }
-    }
-    await refreshRestaurants();
-    await refreshBookings();
   }
 
   int _directoryRevision = 0;
@@ -247,7 +557,7 @@ class AppController extends ChangeNotifier {
         }
       }
     } finally {
-      if (revision == _directoryRevision) {
+      if (!_disposed && revision == _directoryRevision) {
         loading = false;
         notifyListeners();
       }
@@ -255,20 +565,27 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> login(String email, String password) async {
+    final attempt = ++_authAttempt;
+    await sessionReady;
+    if (!_currentAttempt(attempt)) return false;
     if (!demoMode) {
-      profile = await accounts.login(email, password);
-      isLoggedIn = true;
-      accountError = null;
-      notifyListeners();
-      return true;
+      final next = await accounts.login(email, password);
+      await _open(next, attempt);
+      return isLoggedIn && _owner == next.id;
     }
     await Future<void>.delayed(Duration(milliseconds: 450));
     if (email.trim().toLowerCase() != 'demo@seatmap.app' ||
         password != 'SeatMap2026!') {
       return false;
     }
+    if (!_currentAttempt(attempt)) return false;
     isLoggedIn = true;
-    await _preferences?.setBool('seatmap.demoLogin', true);
+    profile = _demoProfile();
+    sessionEndReason = '';
+    await _serialize(() async {
+      await _preferences?.setBool('seatmap.demoLogin', true);
+    });
+    if (!_currentAttempt(attempt)) return false;
     notifyListeners();
     return true;
   }
@@ -293,10 +610,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> verifyEmail(String challengeId, String code) async {
-    profile = await accounts.verifyEmail(challengeId, code);
-    isLoggedIn = true;
-    accountError = null;
-    notifyListeners();
+    final attempt = ++_authAttempt;
+    await sessionReady;
+    if (!_currentAttempt(attempt)) return;
+    await _open(await accounts.verifyEmail(challengeId, code), attempt);
   }
 
   Future<void> resetPassword(
@@ -305,41 +622,30 @@ class AppController extends ChangeNotifier {
     String password,
     String confirmation,
   ) async {
+    final revision = _revision;
     await accounts.resetPassword(challengeId, code, password, confirmation);
-    isLoggedIn = false;
-    waitlistEntries = [];
-    waitlistError = null;
-    profile = GuestProfile();
-    notifyListeners();
+    if (_current(revision) && isLoggedIn) await _endSession('passwordReset');
   }
 
-  Future<void> logout() async {
-    if (!demoMode) {
-      try {
-        await accounts.logout();
-      } on GuestAccountException catch (exception) {
-        if (exception.status != 401) rethrow;
-      }
-      await accounts.forgetSession();
-      profile = GuestProfile();
-    }
-    isLoggedIn = false;
-    waitlistEntries = [];
-    waitlistError = null;
-    await _preferences?.setBool('seatmap.demoLogin', false);
-    notifyListeners();
-  }
+  Future<void> logout() => _endSession(
+    'logout',
+    keepAnonymous: !demoMode && !isLoggedIn && accountError != null,
+  );
 
   Future<T> _authenticated<T>(Future<T> Function() action) async {
+    final revision = _revision;
     try {
-      return await action();
+      final result = await action();
+      if (!_current(revision)) {
+        throw GuestAccountException(
+          appStrings.msgPleaseSignIn,
+          code: 'SESSION_CHANGED',
+        );
+      }
+      return result;
     } on GuestAccountException catch (exception) {
-      if (exception.status == 401) {
-        isLoggedIn = false;
-        waitlistEntries = [];
-        waitlistError = null;
-        profile = GuestProfile();
-        notifyListeners();
+      if (exception.status == 401 && _current(revision)) {
+        await _endSession('expired');
       }
       rethrow;
     }
@@ -353,26 +659,24 @@ class AppController extends ChangeNotifier {
     await _authenticated(
       () => accounts.changePassword(current, password, confirmation),
     );
-    isLoggedIn = false;
-    waitlistEntries = [];
-    waitlistError = null;
-    profile = GuestProfile();
-    notifyListeners();
+    await _endSession('passwordChanged');
   }
 
   Future<void> deleteAccount(String password) async {
     await _authenticated(() => accounts.deleteAccount(password));
-    isLoggedIn = false;
-    waitlistEntries = [];
-    waitlistError = null;
-    profile = GuestProfile();
-    notifyListeners();
+    await _endSession('deleted');
   }
 
   Future<void> toggleFavorite(String restaurantId) async {
     if (!favorites.remove(restaurantId)) favorites.add(restaurantId);
+    final snapshot = favorites.toList();
+    final pending = _owner != null
+        ? _saveBookings()
+        : _serialize(() async {
+            await _preferences?.setStringList('seatmap.favorites', snapshot);
+          });
     notifyListeners();
-    await _preferences?.setStringList('seatmap.favorites', favorites.toList());
+    await pending;
   }
 
   Future<void> updateProfile(
@@ -380,24 +684,31 @@ class AppController extends ChangeNotifier {
     String? currentPassword,
   }) async {
     if (demoMode) {
+      final revision = _revision;
       profile = value;
-      await _preferences?.setString(
-        'seatmap.profile',
-        jsonEncode(profile.toJson()),
-      );
+      await _serialize(() async {
+        await _preferences?.setString(
+          'seatmap.profile',
+          jsonEncode(value.toJson()),
+        );
+      });
+      if (!_current(revision)) return;
     } else {
       final emailChanged =
           value.email.trim().toLowerCase() !=
           profile.email.trim().toLowerCase();
-      profile = await _authenticated(
+      final updated = await _authenticated(
         () => accounts.update(value, currentPassword: currentPassword),
       );
-      if (emailChanged) {
-        await accounts.forgetSession();
-        isLoggedIn = false;
-        waitlistEntries = [];
-        waitlistError = null;
+      if (_owner != null && updated.id != _owner) {
+        await _endSession('expired');
+        return;
       }
+      if (emailChanged) {
+        await _endSession('verification', email: updated.email);
+        return;
+      }
+      profile = updated;
     }
     notifyListeners();
   }
@@ -445,7 +756,11 @@ class AppController extends ChangeNotifier {
     String? notes,
   }) async {
     if (tableIds.isEmpty) throw Exception(appStrings.msgChooseATable275);
+    final revision = _revision;
     final currentPlan = await loadAvailability(restaurant);
+    if (!_current(revision)) {
+      throw GuestAccountException(appStrings.msgPleaseSignIn);
+    }
     final booking = await repository.createBooking(
       restaurant: restaurant.copyWith(floorPlan: currentPlan),
       tableIds: tableIds,
@@ -457,16 +772,29 @@ class AppController extends ChangeNotifier {
       email: email,
       notes: notes,
     );
-    if (booking.managementToken.isNotEmpty) {
+    if (!_current(revision)) {
+      throw GuestAccountException(appStrings.msgPleaseSignIn);
+    }
+    if (_owner == null && booking.managementToken.isNotEmpty) {
       try {
-        await bookingAccess.write(booking.id, booking.managementToken);
+        await _serialize(
+          () => bookingAccess.write(booking.id, booking.managementToken),
+        );
       } catch (_) {
-        bookingsError = appStrings.bookingAccessSaveFailed;
+        if (_current(revision)) {
+          bookingsError = appStrings.bookingAccessSaveFailed;
+        }
       }
+    }
+    if (!_current(revision)) {
+      throw GuestAccountException(appStrings.msgPleaseSignIn);
     }
     bookings.insert(0, booking);
     _bookingRevision++;
     await _saveBookings();
+    if (!_current(revision)) {
+      throw GuestAccountException(appStrings.msgPleaseSignIn);
+    }
     notifyListeners();
     return booking;
   }
@@ -485,11 +813,13 @@ class AppController extends ChangeNotifier {
       return;
     }
     refreshingWaitlist = true;
+    final revision = _revision;
     final owner = profile.id;
     final updated = <Map<String, dynamic>>[];
     String? failure;
     try {
       final data = await _authenticated(() => accounts.waitlistInbox());
+      if (!_current(revision) || owner != profile.id) return;
       final snapshot = WaitlistInboxSnapshot.fromJson(data);
       final serverTime = snapshot.serverTimeUtc;
       if (serverTime != null) {
@@ -501,6 +831,7 @@ class AppController extends ChangeNotifier {
       failure = appStrings.waitlistLoadFailed;
       updated.addAll(waitlistEntries);
     }
+    if (!_current(revision)) return;
     if (isLoggedIn && owner == profile.id) {
       waitlistEntries = updated;
       waitlistError = failure;
@@ -515,6 +846,7 @@ class AppController extends ChangeNotifier {
     String offerId,
   ) async {
     final owner = profile.id;
+    final revision = _revision;
     final ownerPhone = profile.phone;
     final response = await _authenticated(
       () => accounts.waitlist(
@@ -524,7 +856,7 @@ class AppController extends ChangeNotifier {
         body: {'offerId': offerId},
       ),
     );
-    if (!isLoggedIn || profile.id != owner) return;
+    if (!_current(revision) || !isLoggedIn || profile.id != owner) return;
     final booking = BookingResponseMapper.fromWaitlistConfirmation(
       restaurant: restaurant,
       response: response,
@@ -533,17 +865,24 @@ class AppController extends ChangeNotifier {
     // Confirmation has already committed on the server. A Keychain failure must
     // not hide the reservation or make the guest retry an accepted offer.
     try {
-      await bookingAccess.write(booking.id, booking.managementToken);
+      if (_owner == null) {
+        await _serialize(
+          () => bookingAccess.write(booking.id, booking.managementToken),
+        );
+      }
     } catch (_) {
-      bookingsError = appStrings.bookingAccessSaveFailed;
+      if (_current(revision)) {
+        bookingsError = appStrings.bookingAccessSaveFailed;
+      }
     }
-    if (!isLoggedIn || profile.id != owner) return;
+    if (!_current(revision) || !isLoggedIn || profile.id != owner) return;
     bookings.removeWhere((b) => b.id == booking.id);
     bookings.insert(0, booking);
     _bookingRevision++;
     await _saveBookings();
+    if (!_current(revision)) return;
     await refreshWaitlist();
-    notifyListeners();
+    if (_current(revision)) notifyListeners();
   }
 
   String restaurantPhoneFor(Booking booking) => restaurants
@@ -559,6 +898,7 @@ class AppController extends ChangeNotifier {
     refreshingBookings = true;
     bookingsError = null;
     final revision = _bookingRevision;
+    final session = _revision;
     notifyListeners();
     try {
       final updates = await Future.wait(
@@ -566,20 +906,24 @@ class AppController extends ChangeNotifier {
           try {
             return await repository.refreshBooking(booking);
           } catch (error) {
-            bookingsError = _message(error);
+            if (_current(session) && revision == _bookingRevision) {
+              bookingsError = _message(error);
+            }
             return booking;
           }
         }),
       );
-      if (revision == _bookingRevision) {
+      if (_current(session) && revision == _bookingRevision) {
         bookings = updates;
         await _saveBookings();
       }
     } catch (error) {
-      bookingsError = _message(error);
+      if (_current(session)) bookingsError = _message(error);
     } finally {
-      refreshingBookings = false;
-      notifyListeners();
+      if (_current(session)) {
+        refreshingBookings = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -587,6 +931,7 @@ class AppController extends ChangeNotifier {
     final index = bookings.indexWhere((booking) => booking.id == bookingId);
     if (index < 0) return;
     final original = bookings[index];
+    final session = _revision;
     _bookingRevision++;
 
     // New bookings can be inserted while the request is in flight. Resolve by
@@ -599,11 +944,14 @@ class AppController extends ChangeNotifier {
 
     try {
       final updated = await repository.cancelBooking(original);
+      if (!_current(session)) return;
       apply(updated);
       await _saveBookings();
     } catch (error) {
       try {
+        if (!_current(session)) return;
         final refreshed = await repository.refreshBooking(original);
+        if (!_current(session)) return;
         apply(refreshed);
         if (refreshed.status == 'cancelled') {
           await _saveBookings();
@@ -612,6 +960,7 @@ class AppController extends ChangeNotifier {
       } catch (_) {
         // Keep the last known status if the restaurant is unreachable.
       }
+      if (!_current(session)) return;
       if (error is SeatMapException && error.code == 'RESERVATION_NOT_FOUND') {
         final current = bookings.indexWhere(
           (booking) => booking.id == bookingId,
@@ -624,29 +973,48 @@ class AppController extends ChangeNotifier {
       }
       rethrow;
     } finally {
-      _bookingRevision++;
-      notifyListeners();
+      if (_current(session)) {
+        _bookingRevision++;
+        notifyListeners();
+      }
     }
   }
 
-  Future<void> _saveBookings() async {
-    // A completed server operation remains successful if device storage fails.
-    // Keep its result in memory and surface the persistence warning separately.
-    try {
-      final saved = await _preferences?.setString(
-        'seatmap.bookings',
-        jsonEncode(bookings.map((booking) => booking.toJson()).toList()),
-      );
-      if (saved == false) bookingsError = appStrings.bookingHistorySaveFailed;
-    } catch (_) {
-      bookingsError = appStrings.bookingHistorySaveFailed;
-    }
+  Future<void> _saveBookings() {
+    final revision = _revision;
+    final owner = _owner;
+    final archiveReadable = _archiveReadable;
+    final items = List<Booking>.of(bookings);
+    final savedFavorites = Set<String>.of(favorites);
+    return _serialize(() async {
+      // A completed server operation remains successful if device storage fails.
+      // Keep its result in memory and surface the persistence warning separately.
+      try {
+        if (owner != null) {
+          if (!archiveReadable) throw StateError('History unavailable');
+          await _history.save(owner, items, savedFavorites);
+        } else {
+          final saved = await _preferences?.setString(
+            'seatmap.bookings',
+            jsonEncode(items.map((booking) => booking.toJson()).toList()),
+          );
+          if (saved == false) throw StateError('Storage unavailable');
+        }
+      } catch (_) {
+        if (_current(revision)) {
+          bookingsError = appStrings.bookingHistorySaveFailed;
+        }
+      }
+    });
   }
 
   Future<void> setDemoNotifications(bool value) async {
     demoNotifications = value;
+    final pending = _serialize(() async {
+      await _preferences?.setBool('seatmap.demoNotifications', value);
+    });
     notifyListeners();
-    await _preferences?.setBool('seatmap.demoNotifications', value);
+    await pending;
   }
 
   static String _message(Object exception) => exception.toString().replaceFirst(

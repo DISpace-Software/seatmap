@@ -348,7 +348,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get msgYourLocalBookingsWillRemainOnThisDevice =>
-      'Your local bookings will remain on this device.';
+      'Your bookings will not be cancelled. Sign in with the same account on this device to see them again. Unsubmitted carts will be cleared.';
 
   @override
   String get msgStay => 'Stay';
@@ -1870,4 +1870,70 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get waitlistRecover => 'Restore booking in the app';
+
+  @override
+  String get guestSessionEnded => 'Signed out. Your account data is hidden.';
+
+  @override
+  String get guestSessionCleanup =>
+      'Some local changes could not be saved. Check your device storage before sharing this phone.';
+
+  @override
+  String get guestAccountDeleted =>
+      'Account deleted. Restaurant bookings have not been cancelled.';
+
+  @override
+  String get guestDemoSignOut =>
+      'Your test bookings, favourites and carts will be cleared.';
+
+  @override
+  String get guestShowEmail => 'Show email';
+
+  @override
+  String get guestHideEmail => 'Hide email';
+
+  @override
+  String get guestViewProfile => 'View and edit profile';
+
+  @override
+  String get guestBrowseHint =>
+      'Explore restaurants without signing in. Sign in to use your saved details.';
+
+  @override
+  String get guestPrivateEmail => 'Email hidden';
+
+  @override
+  String get guestDiscardBooking => 'Discard the booking form?';
+
+  @override
+  String get guestDiscardBookingHint =>
+      'Your contact details and notes on this form will be lost. Your table selection stays on the map.';
+
+  @override
+  String get guestKeepEditing => 'Keep editing';
+
+  @override
+  String get guestDiscardForm => 'Discard';
+
+  @override
+  String get guestClearFilters => 'Clear filters';
+
+  @override
+  String get guestRestoreFailed =>
+      'We could not verify the saved session. Your profile is hidden. Sign in again or end the previous session on this device.';
+
+  @override
+  String get guestUnlinkedBookings =>
+      'Older bookings without a linked account are hidden. The restaurant still has your bookings. Contact the restaurant to make changes.';
+
+  @override
+  String get guestDiscardChanges => 'Leave without saving?';
+
+  @override
+  String get guestDiscardChangesHint =>
+      'You will lose your changes to this form.';
+
+  @override
+  String get guestOfflineLogout =>
+      'End the saved session on this device? Unsubmitted carts will be cleared.';
 }

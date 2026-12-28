@@ -1,5 +1,4 @@
-import '../l10n/language.dart';
-
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../domain/models.dart';
+import '../l10n/language.dart';
 
 class GuestAccountException implements Exception {
   GuestAccountException(
@@ -32,7 +32,11 @@ class SecureGuestSessionStore implements GuestSessionStore {
   SecureGuestSessionStore(String origin)
     : key = 'seatmap.guest.${base64Url.encode(utf8.encode(origin))}';
   final String key;
-  static final _storage = FlutterSecureStorage();
+  static const _storage = FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accessibility: KeychainAccessibility.unlocked_this_device,
+    ),
+  );
   String? _webToken;
   // Native credentials use Keychain/encrypted Android storage. The review-only
   // browser session stays in memory, never SharedPreferences/localStorage.
@@ -70,6 +74,45 @@ class GuestAccountRepository {
   final http.Client _client;
   final GuestSessionStore _store;
   String? _token;
+  bool _loaded = false;
+  int _revision = 0;
+  Future<void>? _pendingStorage;
+  Future<void> Function(Future<void> clearing)? onSessionExpired;
+  bool storageClearFailed = false;
+
+  /// Serialize native writes so a sign-out cannot race a previous keychain
+  /// write or clear the credentials of a subsequent login.
+  Future<T> _storage<T>(Future<T> Function() work) {
+    final pending = _pendingStorage;
+    final result = pending == null ? work() : pending.then((_) => work());
+    _pendingStorage = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  void _requireCurrent(int revision) {
+    if (revision != _revision) {
+      throw GuestAccountException(
+        appStrings.msgPleaseSignIn,
+        code: 'SESSION_CHANGED',
+      );
+    }
+  }
+
+  Future<String?> _credential(int revision) async {
+    if (!_loaded) {
+      final token = await _storage(_store.read);
+      _requireCurrent(revision);
+      _token = token;
+      _loaded = true;
+    }
+    return _token;
+  }
+
+  Future<void> _expired(int revision) async {
+    _requireCurrent(revision);
+    final clear = forgetSession();
+    await (onSessionExpired?.call(clear) ?? clear);
+  }
 
   Future<dynamic> _request(
     String path, {
@@ -78,6 +121,7 @@ class GuestAccountRepository {
     bool authenticated = true,
     String? restaurantId,
   }) async {
+    final revision = _revision;
     final request = http.Request(
       method,
       Uri.parse(
@@ -86,20 +130,23 @@ class GuestAccountRepository {
             : '$baseUrl/api/v1/restaurants/${Uri.encodeComponent(restaurantId)}/waitlist$path',
       ),
     );
+    request.followRedirects = false;
     request.headers.addAll({
       'Accept': 'application/json',
       'Content-Type': 'application/json',
     });
     if (authenticated) {
-      _token ??= await _store.read();
-      if (_token == null) {
+      final token = await _credential(revision);
+      _requireCurrent(revision);
+      if (token == null) {
+        await _expired(revision);
         throw GuestAccountException(
           appStrings.msgPleaseSignIn,
           status: 401,
           code: 'SESSION_EXPIRED',
         );
       }
-      request.headers['Authorization'] = 'Bearer $_token';
+      request.headers['Authorization'] = 'Bearer $token';
     }
     if (body != null) request.body = jsonEncode(body);
     http.Response response;
@@ -115,6 +162,10 @@ class GuestAccountRepository {
         appStrings.msgCouldNotReachTheServerCheckYourConnection,
       );
     }
+    _requireCurrent(revision);
+    if (response.statusCode == 401 && authenticated) {
+      await _expired(revision);
+    }
     dynamic json;
     try {
       json = response.body.isEmpty ? null : jsonDecode(response.body);
@@ -123,7 +174,6 @@ class GuestAccountRepository {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final map = json is Map ? json : <String, dynamic>{};
-      if (response.statusCode == 401 && authenticated) await forgetSession();
       final fields = <String, String>{};
       if (map['errors'] is Map) {
         for (final entry in (map['errors'] as Map).entries) {
@@ -222,8 +272,10 @@ class GuestAccountRepository {
   );
 
   Future<GuestProfile?> restore() async {
-    _token = await _store.read();
-    if (_token == null) return null;
+    final revision = _revision;
+    final token = await _credential(revision);
+    _requireCurrent(revision);
+    if (token == null) return null;
     return fetchProfile();
   }
 
@@ -270,6 +322,7 @@ class GuestAccountRepository {
     String password,
     String confirmation,
   ) async {
+    final revision = _revision;
     await _request(
       'password/reset',
       method: 'POST',
@@ -281,6 +334,7 @@ class GuestAccountRepository {
         'confirmPassword': confirmation,
       },
     );
+    _requireCurrent(revision);
     await forgetSession();
   }
 
@@ -288,6 +342,7 @@ class GuestAccountRepository {
     String path,
     Map<String, dynamic> body,
   ) async {
+    final revision = ++_revision;
     final result = _requiredObject(
       await _request(path, method: 'POST', body: body, authenticated: false),
     );
@@ -300,8 +355,20 @@ class GuestAccountRepository {
     // Validate the profile before persisting credentials: a broken payload must
     // not leave a durable session behind when the UI reports login failed.
     final profile = _profile(result['profile']);
-    await _store.write(token);
+    if (profile.id?.trim().isNotEmpty != true) {
+      throw GuestAccountException(
+        appStrings.msgTheServerReturnedIncompleteAccountDetails,
+      );
+    }
+    _requireCurrent(revision);
+    await _storage(() async {
+      _requireCurrent(revision);
+      await _store.write(token);
+    });
+    _requireCurrent(revision);
     _token = token;
+    _loaded = true;
+    storageClearFailed = false;
     return profile;
   }
 
@@ -322,6 +389,7 @@ class GuestAccountRepository {
     String password,
     String confirmation,
   ) async {
+    final revision = _revision;
     await _request(
       'password',
       method: 'POST',
@@ -331,23 +399,72 @@ class GuestAccountRepository {
         'confirmPassword': confirmation,
       },
     );
+    _requireCurrent(revision);
     await forgetSession();
   }
 
   Future<void> deleteAccount(String password) async {
+    final revision = _revision;
     await _request('me', method: 'DELETE', body: {'currentPassword': password});
+    _requireCurrent(revision);
     await forgetSession();
   }
 
   Future<void> logout() async {
-    await _request('logout', method: 'POST');
-    await forgetSession();
+    // Capture only the outgoing token. A failed, late or unauthorized revoke
+    // must never clear credentials belonging to a later account.
+    final saved = _token;
+    final readSaved = !_loaded;
+    _invalidate();
+    await _storage(() async {
+      var token = saved;
+      if (readSaved) {
+        try {
+          token = await _store.read();
+        } catch (_) {
+          // Local deletion still takes priority when the token is unreadable.
+        }
+      }
+      if (token != null) unawaited(_revoke(token));
+      await _clear();
+    });
   }
 
-  Future<void> forgetSession() async {
+  Future<void> _revoke(String token) async {
+    try {
+      final request =
+          http.Request('POST', Uri.parse('$baseUrl/api/v1/guest/logout'))
+            ..followRedirects = false
+            ..headers['Authorization'] = 'Bearer $token';
+      final response = await _client.send(request).timeout(requestTimeout);
+      await response.stream.drain<void>().timeout(requestTimeout);
+    } catch (_) {
+      // The server may be unreachable. Never restore the local session.
+    }
+  }
+
+  void _invalidate() {
+    _revision++;
     _token = null;
-    await _store.clear();
+    _loaded = true;
   }
 
-  void close() => _client.close();
+  Future<void> _clear() async {
+    try {
+      await _store.clear();
+      storageClearFailed = false;
+    } catch (_) {
+      storageClearFailed = true;
+    }
+  }
+
+  Future<void> forgetSession() {
+    _invalidate();
+    return _storage(_clear);
+  }
+
+  void close() {
+    _invalidate();
+    _client.close();
+  }
 }

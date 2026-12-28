@@ -42,17 +42,49 @@ class SeatMapApp extends StatefulWidget {
 
 class _SeatMapAppState extends State<SeatMapApp> {
   bool _showLaunchIntro = true;
+  late int _revision;
+  late final _theme = seatMapTheme();
+
+  void _watchSession() {
+    _revision = widget.controller.sessionRevision;
+    widget.controller.addListener(_sessionChanged);
+    widget.controller.initialize();
+  }
+
+  void _sessionChanged() {
+    if (_revision == widget.controller.sessionRevision) return;
+    _revision = widget.controller.sessionRevision;
+    FocusManager.instance.primaryFocus?.unfocus();
+    TextInput.finishAutofillContext(shouldSave: false);
+  }
+
+  @override
+  void didUpdateWidget(SeatMapApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == widget.controller) return;
+    oldWidget.controller.removeListener(_sessionChanged);
+    _watchSession();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_sessionChanged);
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.controller.initialize();
+    _watchSession();
   }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.controller,
     builder: (context, _) => MaterialApp(
+      // A new navigator also drops private dialogs, overlays, form state,
+      // snackbars and page storage. Never animate through a previous session.
+      key: ValueKey((widget.controller, widget.controller.sessionRevision)),
       localizationsDelegates: [
         AppLocalizations.delegate,
         ...GlobalMaterialLocalizations.delegates,
@@ -61,7 +93,7 @@ class _SeatMapAppState extends State<SeatMapApp> {
       locale: widget.controller.locale,
       title: 'SeatMap',
       debugShowCheckedModeBanner: false,
-      theme: seatMapTheme(),
+      theme: _theme,
       home: AppShell(controller: widget.controller),
       builder: (context, child) => LayoutBuilder(
         builder: (context, constraints) {

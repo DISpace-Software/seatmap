@@ -57,6 +57,18 @@ a dependency cycle through the barrel. New callers should import the screen they
 actually use. A saved cart key is a persistence contract, not a route
 name; moving widgets must not change it.
 
+## Guest sessions and navigation
+
+The session revision is the boundary for private UI state. Logout, 401 responses to authenticated requests, credential changes and account switches invalidate the previous revision. The application keys its MaterialApp with that revision, so the previous Navigator, dialogs, snackbars, form controllers, search state, selected tabs and scroll offsets are disposed together. First login preserves the active workflow, including a waitlist sign-in. Email changes pass a one-use address to a fresh verification screen. Passwords and verification codes never cross this boundary.
+
+GuestAccountRepository serializes secure credential writes. The controller clears its visible state synchronously, then queues local cleanup and records an interrupted-cleanup marker. A new login waits for cleanup. Remote revocation uses only the captured outgoing token and cannot log a new user out. Revocation can fail when the server is unreachable. The old token is still removed locally and a failed storage operation surfaces a warning.
+
+GuestHistoryStore writes the signed-in reservation list, management capabilities and favourites as one secure record scoped by API origin and the server-confirmed guest ID. A null owner is a separate legacy archive with no automatic import path. A valid current session cannot establish ownership of a booking from the old shared list. Access tokens and private histories in the web preview live only in memory. Anonymous and demo metadata, public directory caches and pending cart contents use SharedPreferences. PreorderStorage serializes pending writes and cleanup and rejects operations from an obsolete session.
+
+TabDeck keeps the five tab trees mounted and disables focus and tickers on hidden tabs. The edge recognizer waits for the map pan threshold. Back uses maybePop so ConfirmFormExit and in-flight submission guards run. The native iOS leading-edge gesture applies to unguarded pages with motion enabled.
+
+Regression coverage lives in navigation_session_test.dart, guest_session_isolation_test.dart, guest_login_experience_test.dart and preorder_session_test.dart. Test both a fresh installation and an upgrade from a version that saved shared booking data before distributing a build.
+
 ## Invariants to preserve
 
 - `Booking.id` combines restaurant ID and server reservation ID. A guest-status

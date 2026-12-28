@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../motion.dart';
+import '../widgets/tab_deck.dart';
 import '../widgets/restaurant_cover.dart';
 import '../widgets/selection_motion.dart';
 import '../widgets/visit_times.dart';
@@ -16,8 +17,10 @@ import '../components.dart';
 import '../theme.dart';
 import 'seat_map_screen.dart';
 import 'menu_screen.dart';
+import 'lunch_screen.dart';
 import 'sommelier_screen.dart';
 import 'support_screens.dart';
+import 'account_screens.dart' show EmailCodeScreen;
 
 String shortDate(DateTime date, {bool withToday = true}) {
   final today = DateTime.now();
@@ -57,6 +60,35 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    final reason = widget.controller.sessionEndReason;
+    if (reason.isNotEmpty && reason != 'switched') {
+      tab = 4;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.controller.isLoggedIn) return;
+        final email = widget.controller.takePendingVerification();
+        if (email != null) {
+          Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) =>
+                  EmailCodeScreen(controller: widget.controller, email: email),
+            ),
+          );
+          return;
+        }
+        final l = context.l10n;
+        final notice = switch (reason) {
+          'expired' => l.msgYourSessionHasExpiredPleaseSignInAgain,
+          'passwordChanged' ||
+          'passwordReset' => l.msgPasswordChangedSignInAgainOnAllYour,
+          'deleted' => l.guestAccountDeleted,
+          _ => l.guestSessionEnded,
+        };
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(notice), duration: const Duration(seconds: 3)),
+        );
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     waitlistTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (foreground) widget.controller.refreshWaitlist();
@@ -68,6 +100,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    for (final controller in _scrolls) {
+      controller.dispose();
+    }
     waitlistTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -85,121 +120,196 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int tab = 0;
   int activeOrders = 0;
   bool favoritesOnly = false;
-  void openRestaurant(Restaurant restaurant) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => RestaurantScreen(
-        controller: widget.controller,
-        restaurant: restaurant,
-        onViewBookings: () {
-          if (mounted) setState(() => tab = 2);
-        },
-      ),
-    ),
-  );
+  final _scrolls = List.generate(5, (_) => ScrollController());
+  final _history = <int>[];
+  bool _opening = false;
+
+  void _top(int index) {
+    final scroll = _scrolls[index];
+    if (scroll.positions.length != 1) return;
+    if (reduceSeatMapMotion(context)) {
+      scroll.jumpTo(scroll.position.minScrollExtent);
+    } else {
+      scroll.animateTo(
+        scroll.position.minScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _select(int next, {bool remember = true, bool? favorites}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (next == tab) {
+      _top(tab);
+    } else if (remember) {
+      if (next == 0) {
+        _history.clear();
+      } else {
+        _history.remove(next);
+        _history.add(tab);
+      }
+    }
+    setState(() {
+      tab = next;
+      if (favorites != null) favoritesOnly = favorites;
+    });
+    if (next == 2) {
+      widget.controller.refreshBookings();
+      widget.controller.refreshWaitlist();
+    }
+    if (favorites == true) _top(1);
+  }
+
+  Future<void> openRestaurant(Restaurant restaurant) async {
+    if (_opening || ModalRoute.isCurrentOf(context) != true) return;
+    _opening = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => RestaurantScreen(
+            controller: widget.controller,
+            restaurant: restaurant,
+            onViewBookings: () {
+              if (mounted) _select(2);
+            },
+          ),
+        ),
+      );
+    } finally {
+      _opening = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.controller,
-    builder: (context, _) => Scaffold(
-      body: Padding(
-        padding: EdgeInsets.only(top: topInset(context)),
-        child: IndexedStack(
-          index: tab,
-          children: [
-            // The indexed stack keeps both lists mounted. Only the visible
-            // list may provide a photo for a shared-element transition.
-            HeroMode(
-              enabled: tab == 0,
-              child: DiscoveryScreen(
-                controller: widget.controller,
-                onOpen: openRestaurant,
-                onSearch: () => setState(() {
-                  favoritesOnly = false;
-                  tab = 1;
-                }),
+    builder: (context, _) => PopScope(
+      canPop: tab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && tab != 0 && mounted) {
+          _select(
+            _history.isEmpty ? 0 : _history.removeLast(),
+            remember: false,
+          );
+        }
+      },
+      child: Scaffold(
+        body: Padding(
+          padding: EdgeInsets.only(top: topInset(context)),
+          child: TabDeck(
+            index: tab,
+            onChange: (index) => _select(index),
+            scrollControllers: _scrolls,
+            children: [
+              // The indexed stack keeps both lists mounted. Only the visible
+              // list may provide a photo for a shared-element transition.
+              HeroMode(
+                enabled: tab == 0,
+                child: DiscoveryScreen(
+                  controller: widget.controller,
+                  onOpen: openRestaurant,
+                  onViewBookings: () => _select(2),
+                  onSearch: () => _select(1, favorites: false),
+                ),
               ),
-            ),
-            HeroMode(
-              enabled: tab == 1,
-              child: SearchScreen(
-                controller: widget.controller,
-                onOpen: openRestaurant,
-                favoritesOnly: favoritesOnly,
-                onFavoritesChange: (value) =>
-                    setState(() => favoritesOnly = value),
+              HeroMode(
+                enabled: tab == 1,
+                child: SearchScreen(
+                  controller: widget.controller,
+                  onOpen: openRestaurant,
+                  favoritesOnly: favoritesOnly,
+                  onFavoritesChange: (value) =>
+                      setState(() => favoritesOnly = value),
+                ),
               ),
-            ),
-            BookingsScreen(
-              controller: widget.controller,
-              onOpenRestaurant: (id) {
-                final matches = widget.controller.restaurants.where(
-                  (restaurant) => restaurant.id == id,
-                );
-                if (matches.isNotEmpty) openRestaurant(matches.first);
-              },
-            ),
-            PreordersScreen(
-              controller: widget.controller,
-              embedded: true,
-              active: tab == 3,
-              onActiveCountChanged: (count) {
-                if (mounted && count != activeOrders) {
-                  setState(() => activeOrders = count);
-                }
-              },
-            ),
-            ProfileScreen(
-              controller: widget.controller,
-              onFavorites: () => setState(() {
-                favoritesOnly = true;
-                tab = 1;
-              }),
-            ),
-          ],
+              BookingsScreen(
+                controller: widget.controller,
+                onOpenRestaurant: (id) {
+                  final matches = widget.controller.restaurants.where(
+                    (restaurant) => restaurant.id == id,
+                  );
+                  if (matches.isNotEmpty) openRestaurant(matches.first);
+                },
+              ),
+              PreordersScreen(
+                controller: widget.controller,
+                embedded: true,
+                active: tab == 3,
+                onActiveCountChanged: (count) {
+                  if (mounted && count != activeOrders) {
+                    setState(() => activeOrders = count);
+                  }
+                },
+              ),
+              ProfileScreen(
+                active: tab == 4,
+                controller: widget.controller,
+                onFavorites: () => _select(1, favorites: true),
+              ),
+            ],
+          ),
         ),
-      ),
-      bottomSheet:
-          tab != 2 &&
-              widget.controller.isLoggedIn &&
-              widget.controller.waitlistEntries.any(
-                (e) =>
-                    e['status'] == 'offered' &&
-                    (DateTime.tryParse(e['expiresAtUtc'] ?? '')?.isAfter(
-                          DateTime.now().toUtc().add(
-                            widget.controller.waitlistClockOffset,
-                          ),
-                        ) ??
-                        false),
-              )
-          ? SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (tab != 2 &&
+                widget.controller.isLoggedIn &&
+                widget.controller.waitlistEntries.any(
+                  (e) =>
+                      e['status'] == 'offered' &&
+                      (DateTime.tryParse(e['expiresAtUtc'] ?? '')?.isAfter(
+                            DateTime.now().toUtc().add(
+                              widget.controller.waitlistClockOffset,
+                            ),
+                          ) ??
+                          false),
+                ))
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 child: FilledButton.icon(
-                  onPressed: () => setState(() => tab = 2),
+                  onPressed: () => _select(2),
                   icon: const Icon(Icons.notifications_active_outlined),
                   label: Text(context.l10n.waitlistOpen),
                 ),
               ),
-            )
-          : null,
-      bottomNavigationBar: Container(
-        key: const ValueKey('app-bottom-navigation'),
-        // Keep the tab content above Android buttons and the iOS home indicator.
-        height:
-            64 +
-            (MediaQuery.textScalerOf(context).scale(10) - 10).clamp(0, 24) +
-            bottomInset(context),
-        padding: EdgeInsets.fromLTRB(13, 7, 13, bottomInset(context) + 1),
-        decoration: BoxDecoration(
-          color: SeatMapColors.background,
-          border: Border(top: BorderSide(color: SeatMapColors.line)),
-        ),
-        child: Row(
-          children: [
-            _nav(0, Icons.home_outlined, context.l10n.msgDiscover),
-            _nav(1, Icons.search_rounded, context.l10n.msgSearch),
-            _nav(2, Icons.calendar_month_outlined, context.l10n.msgBookings),
-            _nav(3, Icons.shopping_bag_outlined, context.l10n.ordersTab),
-            _nav(4, Icons.person_outline_rounded, context.l10n.msgProfile),
+            Container(
+              key: const ValueKey('app-bottom-navigation'),
+              // Keep the tab content above Android buttons and the iOS home indicator.
+              height:
+                  64 +
+                  (MediaQuery.textScalerOf(context).scale(10) - 10).clamp(
+                    0,
+                    24,
+                  ) +
+                  bottomInset(context),
+              padding: EdgeInsets.fromLTRB(13, 7, 13, bottomInset(context) + 1),
+              decoration: BoxDecoration(
+                color: SeatMapColors.background,
+                border: Border(top: BorderSide(color: SeatMapColors.line)),
+              ),
+              child: Row(
+                children: [
+                  _nav(0, Icons.home_outlined, context.l10n.msgDiscover),
+                  _nav(1, Icons.search_rounded, context.l10n.msgSearch),
+                  _nav(
+                    2,
+                    Icons.calendar_month_outlined,
+                    context.l10n.msgBookings,
+                  ),
+                  _nav(3, Icons.shopping_bag_outlined, context.l10n.ordersTab),
+                  _nav(
+                    4,
+                    Icons.person_outline_rounded,
+                    context.l10n.msgProfile,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -211,14 +321,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       child: Semantics(
         key: ValueKey('navigation-tab-$index'),
         selected: selected,
+        label: index == 3 && activeOrders > 0 ? '$label, $activeOrders' : label,
+        excludeSemantics: true,
+        onTap: () => _select(index, favorites: index == 1 ? false : null),
         button: true,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => setState(() {
-            tab = index;
-            if (index == 1) favoritesOnly = false;
-            if (index == 2) widget.controller.refreshBookings();
-          }),
+          onTap: () => _select(index, favorites: index == 1 ? false : null),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -278,16 +387,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               ),
               SizedBox(height: 5),
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: selected
-                      ? SeatMapColors.lavender
-                      : SeatMapColors.muted,
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: selected
+                          ? SeatMapColors.lavender
+                          : SeatMapColors.muted,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -304,10 +417,12 @@ class DiscoveryScreen extends StatelessWidget {
     required this.controller,
     required this.onOpen,
     required this.onSearch,
+    this.onViewBookings,
   });
   final AppController controller;
   final ValueChanged<Restaurant> onOpen;
   final VoidCallback onSearch;
+  final VoidCallback? onViewBookings;
   @override
   Widget build(BuildContext context) => RefreshIndicator(
     color: SeatMapColors.lavender,
@@ -404,6 +519,12 @@ class DiscoveryScreen extends StatelessWidget {
         ],
         SizedBox(height: 17),
         SearchParameters(controller: controller, onSearch: onSearch),
+        if (!controller.demoMode && controller.visibleRestaurants.isNotEmpty)
+          LunchEntry(
+            controller: controller,
+            restaurants: controller.visibleRestaurants,
+            onViewBookings: onViewBookings,
+          ),
         SizedBox(height: 24),
         Row(
           children: [
@@ -935,7 +1056,32 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
+  final _field = TextEditingController();
   String query = '', cuisine = '';
+
+  void _clear({bool all = false}) {
+    _field.clear();
+    setState(() {
+      query = '';
+      if (all) cuisine = '';
+    });
+  }
+
+  @override
+  void didUpdateWidget(SearchScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.favoritesOnly && widget.favoritesOnly) {
+      _field.clear();
+      query = cuisine = '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
   String? lastLanguage;
   @override
   void didChangeDependencies() {
@@ -965,6 +1111,7 @@ class _SearchScreenState extends State<SearchScreen> {
         )
         .toList();
     return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverToBoxAdapter(
           child: Column(
@@ -982,8 +1129,18 @@ class _SearchScreenState extends State<SearchScreen> {
                 child: Column(
                   children: [
                     TextField(
-                      onChanged: (value) => setState(() => query = value),
+                      controller: _field,
+                      autocorrect: false,
+                      onChanged: (value) =>
+                          setState(() => query = value.trim()),
                       decoration: InputDecoration(
+                        suffixIcon: _field.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: context.l10n.clearMenuSearch,
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () => _clear(),
+                              ),
                         hintText: context.l10n.msgRestaurantCuisineOrArea,
                         prefixIcon: Icon(
                           Icons.search_rounded,
@@ -1084,7 +1241,22 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           )
         else if (restaurants.isEmpty)
-          SliverFillRemaining(hasScrollBody: false, child: EmptyPlaces())
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const EmptyPlaces(),
+                if (query.isNotEmpty ||
+                    (cuisine.isNotEmpty && cuisine != context.l10n.msgAll))
+                  TextButton.icon(
+                    onPressed: () => _clear(all: true),
+                    icon: const Icon(Icons.filter_alt_off_outlined),
+                    label: Text(context.l10n.guestClearFilters),
+                  ),
+              ],
+            ),
+          )
         else
           SliverPadding(
             padding: EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -1488,6 +1660,12 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                     ),
                     SizedBox(height: 21),
                   ],
+                  if (!widget.controller.demoMode)
+                    LunchEntry(
+                      controller: widget.controller,
+                      restaurants: [restaurant],
+                      onViewBookings: widget.onViewBookings,
+                    ),
                   InkWell(
                     onTap: () => _menu(context),
                     borderRadius: BorderRadius.circular(15),

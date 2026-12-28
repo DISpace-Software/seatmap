@@ -53,6 +53,7 @@ class _WaitlistScreenState extends State<WaitlistScreen> {
   }
 
   Future<void> save() async {
+    if (busy || ModalRoute.isCurrentOf(context) != true) return;
     if (!widget.controller.isLoggedIn) {
       await Navigator.push(
         context,
@@ -117,95 +118,101 @@ class _WaitlistScreenState extends State<WaitlistScreen> {
             .firstOrNull
             ?.name ??
         widget.area;
-    return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.waitlistTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Icon(
-            Icons.notifications_active_outlined,
-            size: 48,
-            color: SeatMapColors.lavender,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            widget.restaurant.name,
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '${shortDate(date, withToday: false)} · ${guestLabel(guests)} · $zone',
-            style: const TextStyle(color: SeatMapColors.muted),
-          ),
-          const SizedBox(height: 24),
-          Text(context.l10n.waitlistIntro, style: const TextStyle(height: 1.5)),
-          const SizedBox(height: 24),
-          Text(context.l10n.waitlistTimes),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: times
-                .map(
-                  (t) => FilterChip(
-                    label: Text(t),
-                    selected: selected.contains(t),
-                    onSelected: busy
-                        ? null
-                        : (yes) => setState(() {
-                            if (yes && selected.length < 5) {
-                              selected.add(t);
-                            } else if (!yes) {
-                              selected.remove(t);
-                            }
-                          }),
-                  ),
-                )
-                .toList(),
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: SeatMapColors.surface,
-              borderRadius: BorderRadius.circular(20),
+    return PopScope(
+      canPop: !busy,
+      child: Scaffold(
+        appBar: AppBar(title: Text(context.l10n.waitlistTitle)),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const Icon(
+              Icons.notifications_active_outlined,
+              size: 48,
+              color: SeatMapColors.lavender,
             ),
-            child: Text(
-              context.l10n.waitlistNotice,
-              style: const TextStyle(height: 1.5, color: SeatMapColors.muted),
+            const SizedBox(height: 24),
+            Text(
+              widget.restaurant.name,
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
             ),
-          ),
-          if (!widget.controller.isLoggedIn)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Text(context.l10n.waitlistLogin),
+            const SizedBox(height: 12),
+            Text(
+              '${shortDate(date, withToday: false)} · ${guestLabel(guests)} · $zone',
+              style: const TextStyle(color: SeatMapColors.muted),
             ),
-          if (widget.entry != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Text(context.l10n.waitlistEditNotice),
+            const SizedBox(height: 24),
+            Text(
+              context.l10n.waitlistIntro,
+              style: const TextStyle(height: 1.5),
             ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 16),
+            const SizedBox(height: 24),
+            Text(context.l10n.waitlistTimes),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: times
+                  .map(
+                    (t) => FilterChip(
+                      label: Text(t),
+                      selected: selected.contains(t),
+                      onSelected: busy
+                          ? null
+                          : (yes) => setState(() {
+                              if (yes && selected.length < 5) {
+                                selected.add(t);
+                              } else if (!yes) {
+                                selected.remove(t);
+                              }
+                            }),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: SeatMapColors.surface,
+                borderRadius: BorderRadius.circular(20),
+              ),
               child: Text(
-                error!,
-                style: const TextStyle(color: Colors.orangeAccent),
+                context.l10n.waitlistNotice,
+                style: const TextStyle(height: 1.5, color: SeatMapColors.muted),
               ),
             ),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: busy || selected.isEmpty ? null : save,
-            icon: const Icon(Icons.notifications_outlined),
-            label: Text(
-              busy
-                  ? '…'
-                  : widget.entry == null
-                  ? context.l10n.waitlistJoin
-                  : context.l10n.waitlistEdit,
+            if (!widget.controller.isLoggedIn)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(context.l10n.waitlistLogin),
+              ),
+            if (widget.entry != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(context.l10n.waitlistEditNotice),
+              ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Text(
+                  error!,
+                  style: const TextStyle(color: Colors.orangeAccent),
+                ),
+              ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: busy || selected.isEmpty ? null : save,
+              icon: const Icon(Icons.notifications_outlined),
+              label: Text(
+                busy
+                    ? '…'
+                    : widget.entry == null
+                    ? context.l10n.waitlistJoin
+                    : context.l10n.waitlistEdit,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

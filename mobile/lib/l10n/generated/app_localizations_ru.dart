@@ -349,7 +349,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get msgYourLocalBookingsWillRemainOnThisDevice =>
-      'Ваши локальные брони останутся на этом устройстве.';
+      'Брони останутся в силе. Чтобы увидеть их снова, войдите в тот же аккаунт на этом устройстве. Неотправленные корзины будут очищены.';
 
   @override
   String get msgStay => 'Остаться';
@@ -1877,4 +1877,70 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get waitlistRecover => 'Восстановить бронь в приложении';
+
+  @override
+  String get guestSessionEnded => 'Вы вышли. Данные аккаунта скрыты.';
+
+  @override
+  String get guestSessionCleanup =>
+      'Не удалось сохранить часть изменений. Проверьте хранилище, прежде чем передавать телефон другому человеку.';
+
+  @override
+  String get guestAccountDeleted =>
+      'Аккаунт удалён. Брони в ресторанах остаются в силе.';
+
+  @override
+  String get guestDemoSignOut =>
+      'Тестовые брони, избранное и корзины будут очищены.';
+
+  @override
+  String get guestShowEmail => 'Показать почту';
+
+  @override
+  String get guestHideEmail => 'Скрыть почту';
+
+  @override
+  String get guestViewProfile => 'Посмотреть и изменить профиль';
+
+  @override
+  String get guestBrowseHint =>
+      'Ищите рестораны без входа. Войдите, чтобы подставлять свои данные в брони.';
+
+  @override
+  String get guestPrivateEmail => 'Почта скрыта';
+
+  @override
+  String get guestDiscardBooking => 'Очистить форму бронирования?';
+
+  @override
+  String get guestDiscardBookingHint =>
+      'Введённые контакты и пожелания не сохранятся. Выбранный стол останется на карте.';
+
+  @override
+  String get guestKeepEditing => 'Продолжить редактирование';
+
+  @override
+  String get guestDiscardForm => 'Сбросить';
+
+  @override
+  String get guestClearFilters => 'Сбросить фильтры';
+
+  @override
+  String get guestRestoreFailed =>
+      'Не удалось проверить сохранённый вход. Данные профиля скрыты. Войдите снова или завершите предыдущий сеанс на этом устройстве.';
+
+  @override
+  String get guestUnlinkedBookings =>
+      'Старые брони без привязки к аккаунту скрыты. Брони в ресторанах остаются в силе. Для изменений свяжитесь с рестораном.';
+
+  @override
+  String get guestDiscardChanges => 'Выйти без сохранения?';
+
+  @override
+  String get guestDiscardChangesHint =>
+      'Изменения в этой форме будут потеряны.';
+
+  @override
+  String get guestOfflineLogout =>
+      'Завершить сохранённый сеанс на этом устройстве? Неотправленные корзины будут очищены.';
 }

@@ -1,9 +1,7 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/preorder_cart_key.dart';
+import '../../data/seatmap_repository.dart';
 import '../../domain/menu.dart';
 import '../../domain/models.dart';
 import '../../l10n/language.dart';
@@ -14,6 +12,7 @@ import '../theme.dart';
 import '../widgets/dish_photo.dart';
 import '../widgets/wine_glass.dart';
 import 'preorder_cart_screen.dart';
+import 'preorder_session.dart';
 import 'sommelier_screen.dart';
 
 class MenuScreen extends StatefulWidget {
@@ -34,6 +33,10 @@ class MenuScreen extends StatefulWidget {
 
 class _MenuScreenState extends State<MenuScreen> {
   final search = TextEditingController();
+  late final PreorderStorage _storage;
+  bool get _active => mounted && _storage.isCurrent();
+  bool _openingCart = false;
+  final portionNotes = <int, List<String>>{};
   Map<String, dynamic>? editingDraft;
   String? editingNotes;
   int? editingOffset;
@@ -56,6 +59,7 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   void initState() {
     super.initState();
+    _storage = preorderSession(widget.controller);
     editingDraft = widget.draft;
     editingNotes = widget.draft?['notes'] as String? ?? '';
     editingOffset = widget.draft?['serveOffsetMinutes'] as int? ?? 0;
@@ -73,66 +77,86 @@ class _MenuScreenState extends State<MenuScreen> {
       quantities[item['menuItemId'] as int] =
           (quantities[item['menuItemId'] as int] ?? 0) +
           (item['quantity'] as int);
-      lineNotes[item['menuItemId'] as int] = item['notes'] as String? ?? '';
+      portionNotes
+          .putIfAbsent(item['menuItemId'] as int, () => [])
+          .addAll(
+            List.filled(
+              item['quantity'] as int,
+              item['notes'] as String? ?? '',
+            ),
+          );
     }
     _restore();
   }
 
+  String get _cartKey => preorderCartKey(widget.booking!, widget.draft);
+
   Future<void> _restore({bool initial = true}) async {
     if (widget.booking != null) {
       try {
-        final prefs = await SharedPreferences.getInstance();
-        final raw = prefs.getString(
-          preorderCartKey(widget.booking!, widget.draft),
-        );
-        if (raw != null) {
-          final data = jsonDecode(raw) as Map<String, dynamic>;
+        final data = await _storage.read(_cartKey);
+        if (!_active) return;
+        if (data != null) {
           final stored = data['draft'] as Map<String, dynamic>?;
           if (initial &&
               data['pending'] == null &&
               widget.draft != null &&
               stored?['revision'] != widget.draft?['revision']) {
-            await prefs.remove(preorderCartKey(widget.booking!, widget.draft));
-            if (mounted) await _load();
-            return;
+            await _storage.remove(_cartKey);
+          } else {
+            final restoredQuantities = (data['quantities'] as Map).map(
+              (k, v) => MapEntry(int.parse(k as String), v as int),
+            );
+            final restoredLines = (data['lineNotes'] as Map? ?? {}).map(
+              (k, v) => MapEntry(int.parse(k as String), v as String),
+            );
+            final restoredPortions = (data['portionNotes'] as Map?)?.map(
+              (k, v) => MapEntry(
+                int.parse(k as String),
+                List<String>.from(v as List),
+              ),
+            );
+            quantities
+              ..clear()
+              ..addAll(restoredQuantities);
+            lineNotes
+              ..clear()
+              ..addAll(restoredLines);
+            if (restoredPortions != null) {
+              portionNotes
+                ..clear()
+                ..addAll(restoredPortions);
+            }
+            editingDraft = stored ?? editingDraft;
+            editingNotes = data['notes'] as String?;
+            editingOffset = data['offset'] as int?;
+            pendingSave = data['pending'] != null;
           }
-          quantities.clear();
-          (data['quantities'] as Map).forEach(
-            (k, v) => quantities[int.parse(k)] = v as int,
-          );
-          (data['lineNotes'] as Map? ?? {}).forEach(
-            (k, v) => lineNotes[int.parse(k)] = v as String,
-          );
-          editingDraft = data['draft'] as Map<String, dynamic>? ?? editingDraft;
-          editingNotes = data['notes'] as String?;
-          editingOffset = data['offset'] as int?;
-          pendingSave = data['pending'] != null;
         }
       } catch (_) {
-        /* Keep server draft if a local snapshot is corrupt. */
+        // Keep the server copy when the on-device snapshot is unreadable.
       }
     }
-    if (mounted) await _load();
+    if (!_active) return;
+    if (initial) {
+      await _load();
+    } else {
+      // Returning from the cart changes the quantities, not the menu. Preserve
+      // the guest's position, filters and search even on a slow connection.
+      setState(() {});
+    }
   }
 
   Future<void> _persist() async {
-    if (widget.booking == null || pendingSave) return;
-    final prefs = await SharedPreferences.getInstance();
-    final existing = jsonDecode(
-      prefs.getString(preorderCartKey(widget.booking!, widget.draft)) ?? '{}',
-    ) as Map<String, dynamic>;
-    final ok = await prefs.setString(
-      preorderCartKey(widget.booking!, widget.draft),
-      jsonEncode({
-        ...existing,
-        'quantities': quantities.map((k, v) => MapEntry('$k', v)),
-        'lineNotes': lineNotes.map((k, v) => MapEntry('$k', v)),
-        'draft': editingDraft,
-        'notes': editingNotes ?? '',
-        'offset': editingOffset ?? 0,
-      }),
-    );
-    if (!ok) throw StateError('Could not save cart on this device');
+    if (!_active || widget.booking == null || pendingSave) return;
+    await _storage.save(_cartKey, {
+      'quantities': quantities.map((k, v) => MapEntry('$k', v)),
+      'lineNotes': lineNotes.map((k, v) => MapEntry('$k', v)),
+      'portionNotes': portionNotes.map((k, v) => MapEntry('$k', v)),
+      'draft': editingDraft,
+      'notes': editingNotes ?? '',
+      'offset': editingOffset ?? 0,
+    });
   }
 
   @override
@@ -150,9 +174,11 @@ class _MenuScreenState extends State<MenuScreen> {
       final result = await widget.controller.repository.loadMenu(
         widget.restaurant,
       );
+      if (!_active) return;
       final settings = await widget.controller.repository
           .preorderSettings(widget.restaurant)
           .catchError((_) => const PreorderSettings());
+      if (!_active) return;
       final missing = quantities.keys
           .where(
             (id) => !result.any((dish) => dish.id == id && dish.priceMinor > 0),
@@ -178,19 +204,34 @@ class _MenuScreenState extends State<MenuScreen> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (_active) {
         setState(
-          () => error = e is StateError
-              ? context.l10n.preorderLocalSaveFailed
-              : e.toString(),
+          () => error = e is SeatMapException
+              ? e.toString()
+              : context.l10n.msgCouldNotLoadTheMenuPleaseTryLater,
         );
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (_active) setState(() => loading = false);
+    }
+  }
+
+  void _setQuantity(int id, int quantity) {
+    if (quantity == 0) {
+      quantities.remove(id);
+      lineNotes.remove(id);
+      portionNotes.remove(id);
+    } else {
+      quantities[id] = quantity;
+      final portions = portionNotes[id];
+      if (portions != null && portions.length > quantity) {
+        portions.removeRange(quantity, portions.length);
+      }
     }
   }
 
   void _quantity(MenuDish dish, int delta) {
+    if (!_active || _openingCart) return;
     if (pendingSave) {
       _cart();
       return;
@@ -205,87 +246,90 @@ class _MenuScreenState extends State<MenuScreen> {
     }
     setState(() {
       final next = ((quantities[dish.id] ?? 0) + delta).clamp(0, 20);
-      if (next == 0) {
-        quantities.remove(dish.id);
-      } else {
-        quantities[dish.id] = next;
-      }
+      _setQuantity(dish.id, next);
     });
-    _persist().catchError((Object e) {
-      if (mounted) {
-        setState(
-          () => error = e is StateError
-              ? context.l10n.preorderLocalSaveFailed
-              : e.toString(),
-        );
+    _persist().catchError((Object _) {
+      if (mounted && _active) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(context.l10n.preorderLocalSaveFailed)),
+          );
       }
     });
   }
 
-  Future<void> _detail(MenuDish dish) => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheet) => SingleChildScrollView(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(24, 12, 24, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: SizedBox(
-                height: 220,
-                width: double.infinity,
-                child: DishPhoto(dish: dish),
+  Future<void> _detail(MenuDish dish) async {
+    if (!_active || ModalRoute.isCurrentOf(context) != true) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => SingleChildScrollView(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, 12, 24, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: SizedBox(
+                  height: 220,
+                  width: double.infinity,
+                  child: DishPhoto(dish: dish),
+                ),
               ),
-            ),
-            SizedBox(height: 20),
-            Text(
-              dish.name,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-            ),
-            SizedBox(height: 10),
-            Text(
-              dish.description,
-              style: TextStyle(color: SeatMapColors.muted, height: 1.5),
-            ),
-            SizedBox(height: 14),
-            Text(
-              '${dish.weight}${dish.weight.isEmpty ? '' : ' · '}${dish.price} €',
-              style: TextStyle(
-                color: SeatMapColors.lavender,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+              SizedBox(height: 20),
+              Text(
+                dish.name,
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
               ),
-            ),
-            if (!dish.drink)
-              TextButton.icon(
+              SizedBox(height: 10),
+              Text(
+                dish.description,
+                style: TextStyle(color: SeatMapColors.muted, height: 1.5),
+              ),
+              SizedBox(height: 14),
+              Text(
+                '${dish.weight}${dish.weight.isEmpty ? '' : ' · '}${dish.price} €',
+                style: TextStyle(
+                  color: SeatMapColors.lavender,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (!dish.drink)
+                TextButton.icon(
+                  onPressed: () {
+                    if (ModalRoute.isCurrentOf(sheet) != true) return;
+                    Navigator.pop(sheet);
+                    _sommelier(dish);
+                  },
+                  icon: const Icon(Icons.wine_bar_outlined),
+                  label: Text(context.l10n.sommelierFind),
+                ),
+              SizedBox(height: 22),
+              PrimaryButton(
+                label: canOrder && dish.priceMinor > 0
+                    ? context.l10n.addToPreorder
+                    : context.l10n.closeMenuItem,
                 onPressed: () {
+                  if (ModalRoute.isCurrentOf(sheet) != true) return;
                   Navigator.pop(sheet);
-                  _sommelier(dish);
+                  if (canOrder && dish.priceMinor > 0) _quantity(dish, 1);
                 },
-                icon: const Icon(Icons.wine_bar_outlined),
-                label: Text(context.l10n.sommelierFind),
               ),
-            SizedBox(height: 22),
-            PrimaryButton(
-              label: canOrder && dish.priceMinor > 0
-                  ? context.l10n.addToPreorder
-                  : context.l10n.closeMenuItem,
-              onPressed: () {
-                if (canOrder && dish.priceMinor > 0) _quantity(dish, 1);
-                Navigator.pop(sheet);
-              },
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
+
   Future<void> _sommelier([MenuDish? dish]) async {
-    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (!_active || ModalRoute.of(context)?.isCurrent != true) return;
     final id = await Navigator.push<int>(
       context,
       MaterialPageRoute(
@@ -298,7 +342,7 @@ class _MenuScreenState extends State<MenuScreen> {
         ),
       ),
     );
-    if (!mounted || id == null) return;
+    if (!_active || id == null) return;
     final wine = dishes.where((d) => d.id == id).firstOrNull;
     if (wine != null &&
         wine.drink &&
@@ -310,38 +354,55 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 
   Future<void> _cart() async {
-    final result = await Navigator.push<Map<String, dynamic>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PreorderCartScreen(
-          controller: widget.controller,
-          restaurant: widget.restaurant,
-          booking: widget.booking!,
-          dishes: dishes,
-          quantities: quantities,
-          lineNotes: lineNotes,
-          storageKey: preorderCartKey(widget.booking!, widget.draft),
-          draft: editingDraft,
-          initialNotes: editingNotes,
-          initialOffset: editingOffset,
-          onFormChanged: (draft, text, shift) {
-            editingDraft = draft;
-            editingNotes = text;
-            editingOffset = shift;
-          },
-          policy: policy,
+    if (!_active || _openingCart || ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    _openingCart = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final result = await Navigator.push<Map<String, dynamic>>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PreorderCartScreen(
+            controller: widget.controller,
+            restaurant: widget.restaurant,
+            booking: widget.booking!,
+            dishes: dishes,
+            quantities: quantities,
+            lineNotes: lineNotes,
+            storageKey: _cartKey,
+            draft: editingDraft,
+            initialNotes: editingNotes,
+            initialOffset: editingOffset,
+            onFormChanged: (draft, text, shift) {
+              if (!_active) return;
+              editingDraft = draft;
+              editingNotes = text;
+              editingOffset = shift;
+            },
+            policy: policy,
+          ),
         ),
-      ),
-    );
-    if (result != null && mounted) {
-      Navigator.pop(context, result);
-    } else if (mounted) {
-      await _restore(initial: false);
+      );
+      if (!mounted || !_active) return;
+      if (result != null && ModalRoute.isCurrentOf(context) == true) {
+        await Navigator.maybePop(context, result);
+      } else {
+        await _restore(initial: false);
+      }
+    } finally {
+      _openingCart = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (_, child) => _active ? child! : const SizedBox.shrink(),
+    child: _menuContent(context),
+  );
+
+  Widget _menuContent(BuildContext context) {
     final departmentItems = dishes
         .where((item) => item.drink == (department == 1))
         .toList();
@@ -373,7 +434,7 @@ class _MenuScreenState extends State<MenuScreen> {
           ? Center(child: CircularProgressIndicator())
           : error != null
           ? Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -389,10 +450,25 @@ class _MenuScreenState extends State<MenuScreen> {
                         label: Text(
                           '${context.l10n.removeMenuItem}: ${(editingDraft?['items'] as List? ?? []).where((item) => item['menuItemId'] == id).firstOrNull?['name'] ?? id}',
                         ),
-                        onPressed: () {
-                          quantities.remove(id);
-                          _load();
-                        },
+                        onPressed: pendingSave
+                            ? null
+                            : () async {
+                                _setQuantity(id, 0);
+                                try {
+                                  await _persist();
+                                } catch (_) {
+                                  if (context.mounted && _active) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          context.l10n.preorderLocalSaveFailed,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                                if (_active) await _load();
+                              },
                       ),
                     SizedBox(height: 16),
                     TextButton(
@@ -404,6 +480,7 @@ class _MenuScreenState extends State<MenuScreen> {
               ),
             )
           : CustomScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
@@ -496,6 +573,7 @@ class _MenuScreenState extends State<MenuScreen> {
                         SizedBox(height: 20),
                         TextField(
                           controller: search,
+                          textInputAction: TextInputAction.search,
                           onChanged: (v) => setState(() => query = v),
                           decoration: InputDecoration(
                             hintText: context.l10n.searchMenu,
@@ -599,12 +677,17 @@ class _MenuScreenState extends State<MenuScreen> {
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: MediaQuery.sizeOf(context).width > 600
                             ? 3
+                            : MediaQuery.sizeOf(context).width < 340 ||
+                                  MediaQuery.textScalerOf(context).scale(14) >
+                                      20
+                            ? 1
                             : 2,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 14,
                         mainAxisExtent:
                             (canOrder ? 330.0 : 269.0) +
-                            (MediaQuery.textScalerOf(context).scale(40) - 40),
+                            (MediaQuery.textScalerOf(context).scale(90) - 90)
+                                .clamp(0, double.infinity),
                       ),
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final dish = visible[index];

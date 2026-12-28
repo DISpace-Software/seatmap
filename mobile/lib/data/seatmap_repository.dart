@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:timezone/data/latest.dart' as tzdata;
 
 import '../domain/menu.dart';
+import '../domain/lunch.dart';
 import '../domain/models.dart';
 import '../domain/reservation_policy.dart';
 import '../l10n/data_messages.dart';
@@ -652,6 +653,14 @@ class SeatMapRepository {
         weight: _string(item['weight']),
       );
     }).toList();
+  }
+
+  Future<LunchMenu?> lunch(Restaurant restaurant) async {
+    if (demoMode) return null;
+    final response = await _request(
+      '${_path(restaurant)}/pickup?language=$languageCode',
+    );
+    return LunchMenu.parse(_object(response));
   }
 
   Future<PreorderSettings> preorderSettings(Restaurant restaurant) async =>

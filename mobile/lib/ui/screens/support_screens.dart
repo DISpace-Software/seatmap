@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../restaurant_contact.dart';
+import '../motion.dart';
 import '../../l10n/language.dart';
 import 'account_screens.dart';
 import 'menu_screen.dart';
@@ -16,12 +17,12 @@ import 'package:flutter/services.dart';
 import '../../domain/models.dart';
 import '../../state/app_controller.dart';
 import '../../data/seatmap_repository.dart';
-import '../../data/guest_account_repository.dart';
 import '../components.dart';
 import '../theme.dart';
 
+export 'account_screens.dart' show LoginScreen;
+
 final _demoEmail = 'demo@seatmap.app';
-final _demoPassword = 'SeatMap2026!';
 String _date(DateTime date) {
   final months = [
     appStrings.msgJanuary,
@@ -131,11 +132,11 @@ class _Back extends StatelessWidget {
     alignment: Alignment.centerLeft,
     child: IconButton.outlined(
       tooltip: context.l10n.msgBack,
-      onPressed: () => Navigator.pop(context),
+      onPressed: () => Navigator.maybePop(context),
       icon: Icon(Icons.chevron_left_rounded),
       style: IconButton.styleFrom(
         side: BorderSide(color: SeatMapColors.line),
-        fixedSize: Size(40, 40),
+        minimumSize: Size(46, 46),
       ),
     ),
   );
@@ -179,271 +180,75 @@ Future<void> _info(BuildContext context, String title, String text) =>
       ),
     );
 
-class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.controller});
-  final AppController controller;
-  @override
-  State<LoginScreen> createState() => _LoginScreenState();
-}
-
-class _LoginScreenState extends State<LoginScreen> {
-  final form = GlobalKey<FormState>();
-  final email = TextEditingController(), password = TextEditingController();
-  bool busy = false, obscure = true;
-  String? error;
-  @override
-  void dispose() {
-    email.dispose();
-    password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _login({bool demo = false}) async {
-    if (busy) return;
-    if (demo) {
-      email.text = _demoEmail;
-      password.text = _demoPassword;
-    }
-    if (!form.currentState!.validate()) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      final success = await widget.controller.login(
-        email.text.trim(),
-        password.text,
-      );
-      if (!mounted) return;
-      if (success) {
-        Navigator.pop(context, true);
-      } else {
-        setState(() => error = context.l10n.msgIncorrectEmailOrPassword);
-      }
-    } catch (exception) {
-      if (!mounted) return;
-      if (exception is GuestAccountException &&
-          exception.code == 'EMAIL_NOT_VERIFIED') {
-        final verified = await Navigator.push<bool>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => EmailCodeScreen(
-              controller: widget.controller,
-              email: email.text.trim(),
-            ),
-          ),
-        );
-        if (mounted && verified == true) Navigator.pop(context, true);
-      } else {
-        setState(() => error = _error(exception));
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Padding(
-      padding: EdgeInsets.only(top: topInset(context)),
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(24, 12, 24, 35),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        children: [
-          _Back(),
-          SizedBox(height: 29),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: const SeatMapMark(width: 96),
-          ),
-          SizedBox(height: 23),
-          Text(
-            context.l10n.msgYourTableIsWaiting,
-            style: TextStyle(
-              fontSize: 35,
-              height: 1.12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -1,
-            ),
-          ),
-          SizedBox(height: 13),
-          Text(
-            context.l10n.msgFavouritePlacesAndEveningPlansAllInOne,
-            style: TextStyle(
-              color: SeatMapColors.muted,
-              fontSize: 14,
-              height: 1.6,
-            ),
-          ),
-          SizedBox(height: 27),
-          Form(
-            key: form,
-            child: AutofillGroup(
-              child: Column(
-                children: [
-                  TextFormField(
-                    controller: email,
-                    enabled: !busy,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: [AutofillHints.username],
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: 'Email',
-                      prefixIcon: Icon(Icons.alternate_email_rounded, size: 20),
-                    ),
-                    validator: (value) =>
-                        value == null ||
-                            !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                .hasMatch(value.trim())
-                        ? context.l10n.msgEnterAValidEmail
-                        : null,
-                  ),
-                  SizedBox(height: 14),
-                  TextFormField(
-                    controller: password,
-                    enabled: !busy,
-                    obscureText: obscure,
-                    autofillHints: [AutofillHints.password],
-                    onFieldSubmitted: (_) => _login(),
-                    decoration: InputDecoration(
-                      labelText: context.l10n.msgPassword,
-                      prefixIcon: Icon(Icons.lock_outline_rounded, size: 20),
-                      suffixIcon: IconButton(
-                        tooltip: context.l10n.msgShowOrHidePassword,
-                        onPressed: () => setState(() => obscure = !obscure),
-                        icon: Icon(
-                          obscure
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 19,
-                        ),
-                      ),
-                    ),
-                    validator: (value) => value == null || value.isEmpty
-                        ? context.l10n.msgEnterYourPassword
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (error != null) ...[
-            SizedBox(height: 15),
-            DemoNotice(error!, error: true),
-          ],
-          SizedBox(height: 23),
-          PrimaryButton(
-            label: context.l10n.msgSignIn,
-            loading: busy,
-            onPressed: _login,
-          ),
-          SizedBox(height: 24),
-          if (!widget.controller.demoMode) ...[
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () => Navigator.push<bool>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => EmailCodeScreen(
-                          controller: widget.controller,
-                          email: email.text.trim(),
-                          reset: true,
-                        ),
-                      ),
-                    ),
-              child: Text(context.l10n.forgotPassword),
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      final created = await Navigator.push<bool>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              RegisterScreen(controller: widget.controller),
-                        ),
-                      );
-                      if (created == true && context.mounted) {
-                        Navigator.pop(context, true);
-                      }
-                    },
-              child: Text(context.l10n.msgNoAccountSignUp),
-            ),
-            SizedBox(height: 12),
-            Text(
-              context.l10n.msgEnterTheEmailAndPasswordForYourSeatMap,
-              style: TextStyle(color: SeatMapColors.muted, fontSize: 12),
-              textAlign: TextAlign.center,
-            ),
-          ],
-          if (widget.controller.demoMode)
-            _Panel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Badge(context.l10n.msgTESTACCOUNT),
-                  SizedBox(height: 14),
-                  Text(
-                    context.l10n.msgMeetSeatMap,
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    context.l10n.msgDemoSignInWorksOnlyOnThisDevice,
-                    style: TextStyle(
-                      color: SeatMapColors.muted,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
-                  ),
-                  SizedBox(height: 15),
-                  SelectableText(
-                    context.l10n.msgEmailDemoSeatmapAppPasswordSeatMap,
-                    style: TextStyle(
-                      color: SeatMapColors.lavender,
-                      fontSize: 12,
-                      height: 1.8,
-                    ),
-                  ),
-                  SizedBox(height: 8),
-                  TextButton(
-                    onPressed: busy ? null : () => _login(demo: true),
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    child: Text(
-                      context.l10n.msgSignInToTheTestAccount,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          SizedBox(height: 20),
-          Text(
-            context.l10n.msgYouCanBrowseRestaurantsAndTablesWithoutSigning,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: SeatMapColors.muted, fontSize: 11),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.controller, this.onFavorites});
+  const ProfileScreen({
+    super.key,
+    required this.controller,
+    this.onFavorites,
+    this.active = true,
+  });
+  final bool active;
   final AppController controller;
   final VoidCallback? onFavorites;
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen>
+    with WidgetsBindingObserver {
+  bool _revealed = false;
+  bool _confirming = false;
+  bool _opening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active || widget.controller != oldWidget.controller) {
+      _revealed = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false) _revealed = false;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _revealed) {
+      setState(() => _revealed = false);
+    }
+  }
+
+  Future<void> _open(Widget page) async {
+    if (_opening || _confirming || ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    _opening = true;
+    try {
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => page),
+      );
+    } finally {
+      _opening = false;
+    }
+  }
+
   Future<void> _chooseLanguage() async {
     await showSeatMapSheet<void>(
       context,
@@ -479,158 +284,208 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<void> _editProfile() => Navigator.push<void>(
-    context,
-    MaterialPageRoute(
-      builder: (_) => EditGuestProfileScreen(controller: widget.controller),
-    ),
-  );
+  bool get _hasSession =>
+      widget.controller.isLoggedIn || widget.controller.accountError != null;
 
   Future<void> _logout() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.msgSignOutOfYourAccount),
-        content: Text(context.l10n.msgYourLocalBookingsWillRemainOnThisDevice),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.msgStay),
+    if (_confirming || _opening || !_hasSession) return;
+    _confirming = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          icon: const Icon(Icons.logout_rounded),
+          title: Text(context.l10n.msgSignOutOfYourAccount),
+          content: Text(
+            !widget.controller.isLoggedIn
+                ? context.l10n.guestOfflineLogout
+                : widget.controller.demoMode
+                ? context.l10n.guestDemoSignOut
+                : context.l10n.msgYourLocalBookingsWillRemainOnThisDevice,
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.msgSignOut),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.msgStay),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-sign-out'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.msgSignOut),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || !_hasSession) {
+        return;
+      }
+      await widget.controller.logout();
+    } finally {
+      _confirming = false;
+    }
+  }
+
+  Widget _identity(BuildContext context) {
+    final c = widget.controller;
+    final l = context.l10n;
+    final name = c.profile.displayName.trim();
+    final signedIn = c.isLoggedIn;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFF494060)),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [SeatMapColors.lavenderSoft, SeatMapColors.surface],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (signedIn)
+                ExcludeSemantics(
+                  child: CircleAvatar(
+                    radius: 26,
+                    backgroundColor: SeatMapColors.lavender,
+                    foregroundColor: SeatMapColors.background,
+                    child: Text(
+                      name.isEmpty ? 'S' : name.characters.first.toUpperCase(),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 22,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SeatMapMark(width: 54),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (signedIn) ...[
+                      _Badge(
+                        c.demoMode ? l.msgTESTPROFILE : l.msgSEATMAPACCOUNT,
+                      ),
+                      const SizedBox(height: 5),
+                    ],
+                    Text(
+                      signedIn && name.isNotEmpty
+                          ? name
+                          : signedIn
+                          ? l.msgMyDetails
+                          : l.msgSeatMapGuest,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ],
+                ),
+              ),
+              if (signedIn)
+                IconButton(
+                  tooltip: l.guestViewProfile,
+                  onPressed: () => _open(EditGuestProfileScreen(controller: c)),
+                  icon: const Icon(Icons.edit_outlined, size: 20),
+                ),
+            ],
           ),
+          if (signedIn) ...[
+            if (c.profile.email.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.alternate_email_rounded,
+                    size: 18,
+                    color: SeatMapColors.muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _revealed ? c.profile.email : l.guestPrivateEmail,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: SeatMapColors.text,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('profile-email-visibility'),
+                    tooltip: _revealed ? l.guestHideEmail : l.guestShowEmail,
+                    icon: Icon(
+                      _revealed
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 21,
+                    ),
+                    onPressed: () => setState(() => _revealed = !_revealed),
+                  ),
+                ],
+              ),
+            ],
+            const Divider(height: 18),
+            TextButton.icon(
+              key: const ValueKey('profile-sign-out'),
+              onPressed: _logout,
+              style: TextButton.styleFrom(
+                foregroundColor: SeatMapColors.peach,
+                minimumSize: const Size(48, 46),
+              ),
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: Text(l.msgSignOutOfAccount),
+            ),
+          ] else ...[
+            const SizedBox(height: 14),
+            Text(
+              c.accountError == null ? l.guestBrowseHint : l.guestRestoreFailed,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: Color(0xFFD4CFE6),
+              ),
+            ),
+            const SizedBox(height: 18),
+            PrimaryButton(
+              label: l.msgSignInToSeatMap,
+              onPressed: () => _open(LoginScreen(controller: c)),
+            ),
+            if (c.accountError != null)
+              TextButton.icon(
+                key: const ValueKey('end-unverified-session'),
+                onPressed: _logout,
+                icon: const Icon(Icons.logout_rounded),
+                label: Text(l.msgSignOutOfAccount),
+              ),
+          ],
         ],
       ),
     );
-    if (confirmed == true) {
-      try {
-        await widget.controller.logout();
-      } catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(accountError(error))));
-        }
-      }
-    }
   }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.controller,
     builder: (context, _) {
-      final signedIn = widget.controller.isLoggedIn,
-          profile = widget.controller.profile;
+      final signedIn = widget.controller.isLoggedIn;
       return ListView(
-        padding: EdgeInsets.only(bottom: 30),
+        padding: const EdgeInsets.only(bottom: 30),
         children: [
-          PageHeading(
-            context.l10n.msgProfile,
-            subtitle: context.l10n.msgFavouritePlacesSpecialMomentsAllHere,
-          ),
+          PageHeading(context.l10n.msgProfile),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Panel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 62,
-                            height: 62,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: SeatMapColors.lavenderSoft,
-                              borderRadius: BorderRadius.circular(22),
-                            ),
-                            child: signedIn
-                                ? Text(
-                                    profile.displayName.isEmpty
-                                        ? 'S'
-                                        : profile.displayName.characters.first
-                                              .toUpperCase(),
-                                    style: TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w600,
-                                      color: SeatMapColors.lavender,
-                                    ),
-                                  )
-                                : Icon(
-                                    Icons.person_outline_rounded,
-                                    color: SeatMapColors.lavender,
-                                    size: 30,
-                                  ),
-                          ),
-                          SizedBox(width: 15),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  signedIn
-                                      ? profile.displayName
-                                      : context.l10n.msgSeatMapGuest,
-                                  style: TextStyle(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SizedBox(height: 5),
-                                Text(
-                                  signedIn
-                                      ? profile.email
-                                      : context
-                                            .l10n
-                                            .msgYourNextEveningStartsHere,
-                                  style: TextStyle(
-                                    color: SeatMapColors.muted,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(height: 20),
-                      if (signedIn) ...[
-                        _Badge(
-                          widget.controller.demoMode
-                              ? context.l10n.msgTESTPROFILE
-                              : context.l10n.msgSEATMAPACCOUNT,
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          widget.controller.demoMode
-                              ? context.l10n.msgDataIsSavedOnThisDevice
-                              : context
-                                    .l10n
-                                    .msgYourProfileIsSavedOnTheServerYour,
-                          style: TextStyle(
-                            color: SeatMapColors.muted,
-                            fontSize: 12,
-                            height: 1.5,
-                          ),
-                        ),
-                      ] else
-                        PrimaryButton(
-                          label: context.l10n.msgSignInToSeatMap,
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  LoginScreen(controller: widget.controller),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                if (widget.controller.sessionCleanupWarning) ...[
+                  DemoNotice(context.l10n.guestSessionCleanup, error: true),
+                  const SizedBox(height: 12),
+                ],
+                _identity(context),
                 SizedBox(height: 26),
                 Text(
                   context.l10n.msgYourSeatMap,
@@ -660,52 +515,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                         onTap: widget.onFavorites,
                       ),
-                      Divider(height: 1, indent: 17, endIndent: 17),
-                      _ProfileRow(
-                        icon: Icons.person_outline_rounded,
-                        title: context.l10n.msgMyDetails,
-                        subtitle: context
-                            .l10n
-                            .msgPersonalDetailsContactsAndPreferences,
-                        onTap: signedIn
-                            ? _editProfile
-                            : () => Navigator.push(
-                                context,
-                                MaterialPageRoute<void>(
-                                  builder: (_) => LoginScreen(
-                                    controller: widget.controller,
-                                  ),
-                                ),
-                              ),
-                      ),
-                      Divider(height: 1, indent: 17, endIndent: 17),
-                      if (signedIn && !widget.controller.demoMode) ...[
+                      if (signedIn) ...[
+                        const Divider(height: 1, indent: 17, endIndent: 17),
                         _ProfileRow(
-                          icon: Icons.lock_outline_rounded,
-                          title: context.l10n.msgSecurity,
-                          subtitle: context.l10n.msgPasswordAndAccountDeletion,
-                          onTap: () => Navigator.push<void>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => GuestSecurityScreen(
-                                controller: widget.controller,
-                              ),
+                          icon: Icons.person_outline_rounded,
+                          title: context.l10n.msgMyDetails,
+                          subtitle: context
+                              .l10n
+                              .msgPersonalDetailsContactsAndPreferences,
+                          onTap: () => _open(
+                            EditGuestProfileScreen(
+                              controller: widget.controller,
                             ),
                           ),
                         ),
-                        Divider(height: 1, indent: 17, endIndent: 17),
+                        const Divider(height: 1, indent: 17, endIndent: 17),
+                        if (!widget.controller.demoMode)
+                          _ProfileRow(
+                            icon: Icons.lock_outline_rounded,
+                            title: context.l10n.msgSecurity,
+                            subtitle:
+                                context.l10n.msgPasswordAndAccountDeletion,
+                            onTap: () => _open(
+                              GuestSecurityScreen(
+                                controller: widget.controller,
+                              ),
+                            ),
+                          )
+                        else
+                          _ProfileRow(
+                            icon: Icons.notifications_none_rounded,
+                            title: context.l10n.msgReminders,
+                            subtitle: context.l10n.msgDemoNoNotificationsSent,
+                            trailing: Switch.adaptive(
+                              value: widget.controller.demoNotifications,
+                              activeTrackColor: SeatMapColors.lavender,
+                              onChanged: widget.controller.setDemoNotifications,
+                            ),
+                          ),
                       ],
-                      _ProfileRow(
-                        icon: Icons.notifications_none_rounded,
-                        title: context.l10n.msgReminders,
-                        subtitle: context.l10n.msgDemoNoNotificationsSent,
-                        trailing: Switch.adaptive(
-                          value: widget.controller.demoNotifications,
-                          activeTrackColor: SeatMapColors.lavender,
-                          onChanged: (value) =>
-                              widget.controller.setDemoNotifications(value),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -751,25 +599,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ],
                   ),
                 ),
-                if (signedIn)
-                  Padding(
-                    padding: EdgeInsets.only(top: 16),
-                    child: TextButton.icon(
-                      onPressed: _logout,
-                      icon: Icon(
-                        Icons.logout_rounded,
-                        size: 18,
-                        color: SeatMapColors.muted,
-                      ),
-                      label: Text(
-                        context.l10n.msgSignOutOfAccount,
-                        style: TextStyle(
-                          color: SeatMapColors.muted,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ),
                 SizedBox(height: 25),
                 Center(
                   child: Text(
@@ -840,7 +669,7 @@ class _BookingsScreenState extends State<BookingsScreen> {
   void initState() {
     super.initState();
     _clock = Timer.periodic(Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+      if (mounted && TickerMode.valuesOf(context).enabled) setState(() {});
     });
   }
 
@@ -848,6 +677,38 @@ class _BookingsScreenState extends State<BookingsScreen> {
   void dispose() {
     _clock?.cancel();
     super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    await Future.wait([
+      widget.controller.refreshBookings(),
+      widget.controller.refreshWaitlist(),
+    ]);
+  }
+
+  // Offer only the public directory. Never infer the venue from a legacy row.
+  Future<void> _chooseContact() async {
+    final venue = await showSeatMapSheet<Restaurant>(
+      context,
+      title: context.l10n.msgContactRestaurant,
+      child: Column(
+        children: [
+          for (final item in widget.controller.restaurants)
+            ListTile(
+              title: Text(item.name),
+              subtitle: item.address.isEmpty ? null : Text(item.address),
+              trailing: const Icon(Icons.phone_outlined),
+              onTap: () => Navigator.pop(context, item),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || venue == null) return;
+    await showRestaurantContact(
+      context,
+      restaurantName: venue.name,
+      phone: venue.phone,
+    );
   }
 
   Future<void> _contact(Booking booking) => showRestaurantContact(
@@ -932,307 +793,325 @@ class _BookingsScreenState extends State<BookingsScreen> {
       final bookings = widget.controller.bookings
           .where((booking) => _past(booking) == history)
           .toList();
-      return ListView(
-        padding: EdgeInsets.only(bottom: 30),
-        children: [
-          PageHeading(
-            context.l10n.msgMyBookings,
-            subtitle: context.l10n.msgAllYourPlansForAGreatEvening,
-            trailing: IconButton(
-              tooltip: context.l10n.refreshBookings,
-              onPressed: widget.controller.refreshingBookings
-                  ? null
-                  : () async {
-                      await widget.controller.refreshBookings();
-                      await widget.controller.refreshWaitlist();
-                    },
-              icon: widget.controller.refreshingBookings
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(Icons.refresh_rounded),
+      return RefreshIndicator.adaptive(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.only(bottom: 30),
+          children: [
+            PageHeading(
+              context.l10n.msgMyBookings,
+              subtitle: context.l10n.msgAllYourPlansForAGreatEvening,
+              trailing: IconButton(
+                tooltip: context.l10n.refreshBookings,
+                onPressed: widget.controller.refreshingBookings
+                    ? null
+                    : _refresh,
+                icon: widget.controller.refreshingBookings
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(Icons.refresh_rounded),
+              ),
             ),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              children: [
-                Container(
-                  padding: EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: SeatMapColors.surface,
-                    borderRadius: BorderRadius.circular(17),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: ChoicePill(
-                          context.l10n.msgUpcoming,
-                          selected: !history,
-                          onTap: () => setState(() => history = false),
-                          padding: 0,
-                          height: 39,
-                        ),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                children: [
+                  if (widget.controller.legacyBookingsHidden) ...[
+                    DemoNotice(context.l10n.guestUnlinkedBookings),
+                    if (widget.controller.restaurants.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: _chooseContact,
+                        icon: const Icon(Icons.phone_outlined),
+                        label: Text(context.l10n.msgContactRestaurant),
                       ),
-                      SizedBox(width: 5),
-                      Expanded(
-                        child: ChoicePill(
-                          context.l10n.msgHistory,
-                          selected: history,
-                          onTap: () => setState(() => history = true),
-                          padding: 0,
-                          height: 39,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 22),
-                WaitlistCards(controller: widget.controller, history: history),
-                if (bookings.isEmpty &&
-                    !widget.controller.waitlistEntries.any(
-                      (e) =>
-                          history ==
-                          [
-                            'booked',
-                            'cancelled',
-                            'expired',
-                          ].contains(e['status']),
-                    ))
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 45),
-                    child: Column(
+                    const SizedBox(height: 10),
+                  ],
+                  Container(
+                    padding: EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: SeatMapColors.surface,
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    child: Row(
                       children: [
-                        Container(
-                          width: 83,
-                          height: 83,
-                          decoration: BoxDecoration(
-                            color: SeatMapColors.surface,
-                            borderRadius: BorderRadius.circular(29),
-                          ),
-                          child: Icon(
-                            Icons.calendar_month_outlined,
-                            color: SeatMapColors.lavender,
-                            size: 35,
+                        Expanded(
+                          child: ChoicePill(
+                            context.l10n.msgUpcoming,
+                            selected: !history,
+                            onTap: () => setState(() => history = false),
+                            padding: 0,
+                            height: 39,
                           ),
                         ),
-                        SizedBox(height: 24),
-                        Text(
-                          history
-                              ? context.l10n.msgNoBookingHistoryYet
-                              : context.l10n.msgYourEveningIsStillOpen,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
+                        SizedBox(width: 5),
+                        Expanded(
+                          child: ChoicePill(
+                            context.l10n.msgHistory,
+                            selected: history,
+                            onTap: () => setState(() => history = true),
+                            padding: 0,
+                            height: 39,
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                        SizedBox(height: 11),
-                        Text(
-                          history
-                              ? context
-                                    .l10n
-                                    .msgPastAndCancelledBookingsWillAppearHere
-                              : context
-                                    .l10n
-                                    .msgChooseARestaurantAndYourFavouriteTableWe,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: SeatMapColors.muted,
-                            height: 1.7,
-                          ),
-                          textAlign: TextAlign.center,
                         ),
                       ],
                     ),
                   ),
-                ...bookings.map(
-                  (booking) => Padding(
-                    padding: EdgeInsets.only(bottom: 16),
-                    child: _Panel(
-                      padding: 16,
+                  SizedBox(height: 22),
+                  WaitlistCards(
+                    controller: widget.controller,
+                    history: history,
+                  ),
+                  if (bookings.isEmpty &&
+                      !widget.controller.waitlistEntries.any(
+                        (e) =>
+                            history ==
+                            [
+                              'booked',
+                              'cancelled',
+                              'expired',
+                            ].contains(e['status']),
+                      ))
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: 45),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(13),
-                                child: RestaurantPhoto(
-                                  booking.restaurantImage,
-                                  width: 70,
-                                  height: 75,
-                                ),
-                              ),
-                              SizedBox(width: 13),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      booking.restaurantName,
-                                      style: TextStyle(
-                                        fontSize: 19,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    SizedBox(height: 6),
-                                    Text(
-                                      '${_date(booking.date)} · ${booking.time}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: SeatMapColors.muted,
-                                      ),
-                                    ),
-                                    SizedBox(height: 5),
-                                    Text(
-                                      context.l10n.msgPGuests(
-                                        booking.guests.toString(),
-                                      ),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: SeatMapColors.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (booking.demo) _Badge(context.l10n.msgDEMO),
-                            ],
-                          ),
-                          SizedBox(height: 17),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.circle,
-                                size: 6,
-                                color: booking.status == 'confirmed'
-                                    ? Color(0xFF95DBB7)
-                                    : SeatMapColors.peach,
-                              ),
-                              SizedBox(width: 7),
-                              Flexible(
-                                child: Text(
-                                  booking.status == 'cancelled'
-                                      ? context.l10n.msgCancelled
-                                      : booking.status == 'pending'
-                                      ? context
-                                            .l10n
-                                            .msgConfirmYourBookingByEmail
-                                      : booking.status == 'completed'
-                                      ? context.l10n.bookingCompleted
-                                      : context.l10n.msgConfirmed,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: booking.status == 'confirmed'
-                                        ? Color(0xFF95DBB7)
-                                        : SeatMapColors.peach,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (!history) ...[
-                            SizedBox(height: 12),
-                            Text(
-                              context.l10n.cancellationRuleHours(
-                                (booking.cancellationLeadMinutes / 60)
-                                    .toStringAsFixed(0),
-                              ),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: SeatMapColors.muted,
-                                height: 1.5,
-                              ),
+                          Container(
+                            width: 83,
+                            height: 83,
+                            decoration: BoxDecoration(
+                              color: SeatMapColors.surface,
+                              borderRadius: BorderRadius.circular(29),
                             ),
-                            if (widget.controller.repository.canCancelBooking(
-                              booking,
-                            )) ...[
-                              SizedBox(height: 5),
-                              Text(
-                                context.l10n.cancellationDeadlineLabel(
-                                  _deadline(booking),
-                                ),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: SeatMapColors.lavender,
-                                ),
-                              ),
-                            ],
-                            if (widget.controller
-                                .restaurantPhoneFor(booking)
-                                .isNotEmpty)
-                              TextButton.icon(
-                                onPressed: () => _contact(booking),
-                                icon: Icon(Icons.phone_outlined, size: 15),
-                                label: Text(
-                                  widget.controller.restaurantPhoneFor(booking),
-                                ),
-                              ),
-                            Divider(height: 20),
+                            child: Icon(
+                              Icons.calendar_month_outlined,
+                              color: SeatMapColors.lavender,
+                              size: 35,
+                            ),
+                          ),
+                          SizedBox(height: 24),
+                          Text(
+                            history
+                                ? context.l10n.msgNoBookingHistoryYet
+                                : context.l10n.msgYourEveningIsStillOpen,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          SizedBox(height: 11),
+                          Text(
+                            history
+                                ? context
+                                      .l10n
+                                      .msgPastAndCancelledBookingsWillAppearHere
+                                : context
+                                      .l10n
+                                      .msgChooseARestaurantAndYourFavouriteTableWe,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: SeatMapColors.muted,
+                              height: 1.7,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ...bookings.map(
+                    (booking) => Padding(
+                      padding: EdgeInsets.only(bottom: 16),
+                      child: _Panel(
+                        padding: 16,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Row(
                               children: [
-                                Expanded(
-                                  child: TextButton(
-                                    onPressed: widget.onOpenRestaurant == null
-                                        ? null
-                                        : () => widget.onOpenRestaurant!(
-                                            booking.restaurantId,
-                                          ),
-                                    child: Text(
-                                      context.l10n.msgAboutTheRestaurant,
-                                      style: TextStyle(fontSize: 12),
-                                    ),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(13),
+                                  child: RestaurantPhoto(
+                                    booking.restaurantImage,
+                                    width: 70,
+                                    height: 75,
                                   ),
                                 ),
-                                Container(
-                                  width: 1,
-                                  height: 19,
-                                  color: SeatMapColors.line,
-                                ),
+                                SizedBox(width: 13),
                                 Expanded(
-                                  child: TextButton(
-                                    onPressed: cancelling.contains(booking.id)
-                                        ? null
-                                        : () => _cancel(booking),
-                                    child: Text(
-                                      cancelling.contains(booking.id)
-                                          ? context.l10n.cancellingBooking
-                                          : widget.controller.repository
-                                                .canCancelBooking(booking)
-                                          ? context.l10n.msgCancel
-                                          : context.l10n.msgContact,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color:
-                                            widget.controller.repository
-                                                .canCancelBooking(booking)
-                                            ? SeatMapColors.lavender
-                                            : SeatMapColors.muted,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        booking.restaurantName,
+                                        style: TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
+                                      SizedBox(height: 6),
+                                      Text(
+                                        '${_date(booking.date)} · ${booking.time}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: SeatMapColors.muted,
+                                        ),
+                                      ),
+                                      SizedBox(height: 5),
+                                      Text(
+                                        context.l10n.msgPGuests(
+                                          booking.guests.toString(),
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: SeatMapColors.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (booking.demo) _Badge(context.l10n.msgDEMO),
+                              ],
+                            ),
+                            SizedBox(height: 17),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.circle,
+                                  size: 6,
+                                  color: booking.status == 'confirmed'
+                                      ? Color(0xFF95DBB7)
+                                      : SeatMapColors.peach,
+                                ),
+                                SizedBox(width: 7),
+                                Flexible(
+                                  child: Text(
+                                    booking.status == 'cancelled'
+                                        ? context.l10n.msgCancelled
+                                        : booking.status == 'pending'
+                                        ? context
+                                              .l10n
+                                              .msgConfirmYourBookingByEmail
+                                        : booking.status == 'completed'
+                                        ? context.l10n.bookingCompleted
+                                        : context.l10n.msgConfirmed,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: booking.status == 'confirmed'
+                                          ? Color(0xFF95DBB7)
+                                          : SeatMapColors.peach,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
+                            if (!history) ...[
+                              SizedBox(height: 12),
+                              Text(
+                                context.l10n.cancellationRuleHours(
+                                  (booking.cancellationLeadMinutes / 60)
+                                      .toStringAsFixed(0),
+                                ),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: SeatMapColors.muted,
+                                  height: 1.5,
+                                ),
+                              ),
+                              if (widget.controller.repository.canCancelBooking(
+                                booking,
+                              )) ...[
+                                SizedBox(height: 5),
+                                Text(
+                                  context.l10n.cancellationDeadlineLabel(
+                                    _deadline(booking),
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: SeatMapColors.lavender,
+                                  ),
+                                ),
+                              ],
+                              if (widget.controller
+                                  .restaurantPhoneFor(booking)
+                                  .isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: () => _contact(booking),
+                                  icon: Icon(Icons.phone_outlined, size: 15),
+                                  label: Text(
+                                    widget.controller.restaurantPhoneFor(
+                                      booking,
+                                    ),
+                                  ),
+                                ),
+                              Divider(height: 20),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextButton(
+                                      onPressed: widget.onOpenRestaurant == null
+                                          ? null
+                                          : () => widget.onOpenRestaurant!(
+                                              booking.restaurantId,
+                                            ),
+                                      child: Text(
+                                        context.l10n.msgAboutTheRestaurant,
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    width: 1,
+                                    height: 19,
+                                    color: SeatMapColors.line,
+                                  ),
+                                  Expanded(
+                                    child: TextButton(
+                                      onPressed: cancelling.contains(booking.id)
+                                          ? null
+                                          : () => _cancel(booking),
+                                      child: Text(
+                                        cancelling.contains(booking.id)
+                                            ? context.l10n.cancellingBooking
+                                            : widget.controller.repository
+                                                  .canCancelBooking(booking)
+                                            ? context.l10n.msgCancel
+                                            : context.l10n.msgContact,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color:
+                                              widget.controller.repository
+                                                  .canCancelBooking(booking)
+                                              ? SeatMapColors.lavender
+                                              : SeatMapColors.muted,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                SizedBox(height: 15),
-                if (widget.controller.bookingsError != null)
-                  DemoNotice(widget.controller.bookingsError!),
-                DemoNotice(
-                  context.l10n.msgBookingsAreStoredOnThisDeviceTestBookings,
-                ),
-              ],
+                  SizedBox(height: 15),
+                  if (widget.controller.bookingsError != null)
+                    DemoNotice(widget.controller.bookingsError!),
+                  if (widget.controller.demoMode)
+                    DemoNotice(
+                      context.l10n.msgBookingsAreStoredOnThisDeviceTestBookings,
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     },
   );
@@ -1245,11 +1124,13 @@ class BookingFormScreen extends StatefulWidget {
     required this.tables,
     required this.controller,
     this.onViewBookings,
+    this.lunchNote = '',
   });
   final Restaurant restaurant;
   final List<SeatTable> tables;
   final AppController controller;
   final VoidCallback? onViewBookings;
+  final String lunchNote;
   @override
   State<BookingFormScreen> createState() => _BookingFormScreenState();
 }
@@ -1259,6 +1140,16 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   late final TextEditingController name, phone, email;
   final notes = TextEditingController();
   bool consent = false, busy = false, uncertain = false;
+  bool _dirty = false, _completed = false;
+  late final (String, String, String, String) _initial;
+  (String, String, String, String) get _values =>
+      (name.text, phone.text, email.text, notes.text);
+
+  void _changed() {
+    final dirty = _values != _initial;
+    if (dirty != _dirty) setState(() => _dirty = dirty);
+  }
+
   String? error;
   @override
   void initState() {
@@ -1269,6 +1160,11 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
     name = TextEditingController(text: profile?.displayName ?? '');
     phone = TextEditingController(text: profile?.phone ?? '');
     email = TextEditingController(text: profile?.email ?? '');
+    notes.text = widget.lunchNote;
+    _initial = _values;
+    for (final input in [name, phone, email, notes]) {
+      input.addListener(_changed);
+    }
   }
 
   @override
@@ -1281,9 +1177,24 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
   }
 
   Future<void> _submit() async {
-    if (busy) return;
+    if (busy || _completed || uncertain) return;
     FocusScope.of(context).unfocus();
-    if (!form.currentState!.validate()) return;
+    final invalid = form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      final target = invalid.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && target.mounted) {
+          Scrollable.ensureVisible(
+            target.context,
+            alignment: .25,
+            duration: reduceSeatMapMotion(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+          );
+        }
+      });
+      return;
+    }
     if (!consent) {
       setState(
         () => error = context.l10n.msgPleaseConsentToSharingYourDetailsWithThe,
@@ -1303,7 +1214,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         email: email.text.trim(),
         notes: notes.text.trim(),
       );
-      if (!mounted) return;
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      _completed = true;
       HapticFeedback.mediumImpact();
       Navigator.pushReplacement(
         context,
@@ -1324,13 +1236,16 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
         });
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted && !_completed) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
+  Widget build(BuildContext context) => ConfirmFormExit(
+    dirty: _dirty || consent,
+    busy: busy || _completed,
+    title: context.l10n.guestDiscardBooking,
+    hint: context.l10n.guestDiscardBookingHint,
     child: Scaffold(
       body: Padding(
         padding: EdgeInsets.only(top: topInset(context)),
@@ -1444,6 +1359,7 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
             Form(
               key: form,
               child: AutofillGroup(
+                onDisposeAction: AutofillContextAction.cancel,
                 child: Column(
                   children: [
                     TextFormField(
@@ -1489,6 +1405,8 @@ class _BookingFormScreenState extends State<BookingFormScreen> {
                       enabled: !busy,
                       autofillHints: [AutofillHints.email],
                       keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
                         labelText: 'Email',

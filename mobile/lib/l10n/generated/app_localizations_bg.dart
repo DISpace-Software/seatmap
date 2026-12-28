@@ -349,7 +349,7 @@ class AppLocalizationsBg extends AppLocalizations {
 
   @override
   String get msgYourLocalBookingsWillRemainOnThisDevice =>
-      'Локалните ви резервации ще останат на това устройство.';
+      'Резервациите остават в сила. За да ги видите отново, влезте със същия профил на това устройство. Неизпратените колички ще се изчистят.';
 
   @override
   String get msgStay => 'Остани';
@@ -1876,4 +1876,71 @@ class AppLocalizationsBg extends AppLocalizations {
 
   @override
   String get waitlistRecover => 'Възстанови резервацията в приложението';
+
+  @override
+  String get guestSessionEnded =>
+      'Излязохте от профила. Личните ви данни са скрити.';
+
+  @override
+  String get guestSessionCleanup =>
+      'Има незапазени промени. Проверете паметта на устройството, преди да дадете телефона на друг.';
+
+  @override
+  String get guestAccountDeleted =>
+      'Профилът е изтрит. Резервациите остават в сила.';
+
+  @override
+  String get guestDemoSignOut =>
+      'Тестовите резервации, любими и колички ще бъдат изчистени.';
+
+  @override
+  String get guestShowEmail => 'Покажи имейла';
+
+  @override
+  String get guestHideEmail => 'Скрий имейла';
+
+  @override
+  String get guestViewProfile => 'Преглед и промяна на профила';
+
+  @override
+  String get guestBrowseHint =>
+      'Разглеждайте без вход. Влезте, за да използвате запазените си данни.';
+
+  @override
+  String get guestPrivateEmail => 'Скрит имейл';
+
+  @override
+  String get guestDiscardBooking => 'Да изчистим ли формуляра?';
+
+  @override
+  String get guestDiscardBookingHint =>
+      'Въведените данни и бележки ще се изчистят. Изборът на маса ще остане на картата.';
+
+  @override
+  String get guestKeepEditing => 'Продължи редакцията';
+
+  @override
+  String get guestDiscardForm => 'Изчисти';
+
+  @override
+  String get guestClearFilters => 'Изчисти филтрите';
+
+  @override
+  String get guestRestoreFailed =>
+      'Не успяхме да проверим запазената сесия. Данните са скрити. Влезте отново или прекратете предишната сесия на това устройство.';
+
+  @override
+  String get guestUnlinkedBookings =>
+      'Старите резервации без връзка с профил са скрити. Те остават в сила. За промени се свържете с ресторанта.';
+
+  @override
+  String get guestDiscardChanges => 'Да излезем без запазване?';
+
+  @override
+  String get guestDiscardChangesHint =>
+      'Промените в този формуляр ще се загубят.';
+
+  @override
+  String get guestOfflineLogout =>
+      'Да прекратим ли запазената сесия на това устройство? Неизпратените колички ще бъдат изчистени.';
 }

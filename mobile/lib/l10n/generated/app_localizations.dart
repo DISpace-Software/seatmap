@@ -739,7 +739,7 @@ abstract class AppLocalizations {
   /// No description provided for @msgYourLocalBookingsWillRemainOnThisDevice.
   ///
   /// In ru, this message translates to:
-  /// **'Ваши локальные брони останутся на этом устройстве.'**
+  /// **'Брони останутся в силе. Чтобы увидеть их снова, войдите в тот же аккаунт на этом устройстве. Неотправленные корзины будут очищены.'**
   String get msgYourLocalBookingsWillRemainOnThisDevice;
 
   /// No description provided for @msgStay.
@@ -3397,6 +3397,120 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Восстановить бронь в приложении'**
   String get waitlistRecover;
+
+  /// No description provided for @guestSessionEnded.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вы вышли. Данные аккаунта скрыты.'**
+  String get guestSessionEnded;
+
+  /// No description provided for @guestSessionCleanup.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось сохранить часть изменений. Проверьте хранилище, прежде чем передавать телефон другому человеку.'**
+  String get guestSessionCleanup;
+
+  /// No description provided for @guestAccountDeleted.
+  ///
+  /// In ru, this message translates to:
+  /// **'Аккаунт удалён. Брони в ресторанах остаются в силе.'**
+  String get guestAccountDeleted;
+
+  /// No description provided for @guestDemoSignOut.
+  ///
+  /// In ru, this message translates to:
+  /// **'Тестовые брони, избранное и корзины будут очищены.'**
+  String get guestDemoSignOut;
+
+  /// No description provided for @guestShowEmail.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать почту'**
+  String get guestShowEmail;
+
+  /// No description provided for @guestHideEmail.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скрыть почту'**
+  String get guestHideEmail;
+
+  /// No description provided for @guestViewProfile.
+  ///
+  /// In ru, this message translates to:
+  /// **'Посмотреть и изменить профиль'**
+  String get guestViewProfile;
+
+  /// No description provided for @guestBrowseHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ищите рестораны без входа. Войдите, чтобы подставлять свои данные в брони.'**
+  String get guestBrowseHint;
+
+  /// No description provided for @guestPrivateEmail.
+  ///
+  /// In ru, this message translates to:
+  /// **'Почта скрыта'**
+  String get guestPrivateEmail;
+
+  /// No description provided for @guestDiscardBooking.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очистить форму бронирования?'**
+  String get guestDiscardBooking;
+
+  /// No description provided for @guestDiscardBookingHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Введённые контакты и пожелания не сохранятся. Выбранный стол останется на карте.'**
+  String get guestDiscardBookingHint;
+
+  /// No description provided for @guestKeepEditing.
+  ///
+  /// In ru, this message translates to:
+  /// **'Продолжить редактирование'**
+  String get guestKeepEditing;
+
+  /// No description provided for @guestDiscardForm.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить'**
+  String get guestDiscardForm;
+
+  /// No description provided for @guestClearFilters.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить фильтры'**
+  String get guestClearFilters;
+
+  /// No description provided for @guestRestoreFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось проверить сохранённый вход. Данные профиля скрыты. Войдите снова или завершите предыдущий сеанс на этом устройстве.'**
+  String get guestRestoreFailed;
+
+  /// No description provided for @guestUnlinkedBookings.
+  ///
+  /// In ru, this message translates to:
+  /// **'Старые брони без привязки к аккаунту скрыты. Брони в ресторанах остаются в силе. Для изменений свяжитесь с рестораном.'**
+  String get guestUnlinkedBookings;
+
+  /// No description provided for @guestDiscardChanges.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выйти без сохранения?'**
+  String get guestDiscardChanges;
+
+  /// No description provided for @guestDiscardChangesHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Изменения в этой форме будут потеряны.'**
+  String get guestDiscardChangesHint;
+
+  /// No description provided for @guestOfflineLogout.
+  ///
+  /// In ru, this message translates to:
+  /// **'Завершить сохранённый сеанс на этом устройстве? Неотправленные корзины будут очищены.'**
+  String get guestOfflineLogout;
 }
 
 class _AppLocalizationsDelegate

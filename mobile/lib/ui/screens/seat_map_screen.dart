@@ -23,10 +23,12 @@ class SeatMapScreen extends StatefulWidget {
     required this.controller,
     required this.restaurant,
     this.onViewBookings,
+    this.lunchNote = '',
   });
   final AppController controller;
   final Restaurant restaurant;
   final VoidCallback? onViewBookings;
+  final String lunchNote;
   @override
   State<SeatMapScreen> createState() => _SeatMapScreenState();
 }
@@ -591,6 +593,7 @@ class _SeatMapScreenState extends State<SeatMapScreen>
                               floorPlan: plan,
                             ),
                             tables: selection,
+                            lunchNote: widget.lunchNote,
                             controller: widget.controller,
                             onViewBookings: widget.onViewBookings,
                           ),

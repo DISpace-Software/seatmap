@@ -1,9 +1,7 @@
-import 'dart:convert';
-
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/preorder_cart_key.dart';
 import '../../data/seatmap_repository.dart';
 import '../../domain/menu.dart';
 import '../../domain/models.dart';
@@ -14,6 +12,7 @@ import '../restaurant_contact.dart';
 import '../theme.dart';
 import '../widgets/dish_photo.dart';
 import 'menu_browsing_screen.dart' show MenuScreen;
+import 'preorder_session.dart';
 
 class PreordersScreen extends StatefulWidget {
   const PreordersScreen({
@@ -32,6 +31,8 @@ class PreordersScreen extends StatefulWidget {
 
 class _PreordersScreenState extends State<PreordersScreen>
     with WidgetsBindingObserver {
+  late PreorderStorage _storage;
+  bool _editing = false;
   final entries = <({Booking booking, Map<String, dynamic> draft})>[];
   final issues = <({Booking booking, bool accessDenied})>[];
   bool loading = true;
@@ -43,14 +44,29 @@ class _PreordersScreenState extends State<PreordersScreen>
     final bookings = widget.controller.bookings
         .map(
           (b) =>
-              '${b.restaurantId}:${b.id}:${b.status}:${b.startsAtUtc}:${b.managementToken}',
+              '${b.restaurantId}:${b.id}:${b.status}:${b.startsAtUtc}:${b.managementToken.hashCode}',
         )
         .join('|');
     return '${widget.controller.preorderRevision}:$bookings';
   }
 
   void _bookingsChanged() {
-    if (_signature() != bookingSignature) _load();
+    if (!_storage.isCurrent()) {
+      _resetSession();
+      _load();
+    } else if (_signature() != bookingSignature) {
+      _load();
+    }
+  }
+
+  void _resetSession() {
+    ++loadGeneration;
+    _storage = preorderSession(widget.controller);
+    entries.clear();
+    issues.clear();
+    photos.clear();
+    history = false;
+    _editing = false;
   }
 
   @override
@@ -61,7 +77,14 @@ class _PreordersScreenState extends State<PreordersScreen>
   @override
   void didUpdateWidget(covariant PreordersScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _load();
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_bookingsChanged);
+      widget.controller.addListener(_bookingsChanged);
+      _resetSession();
+      _load();
+    } else if (widget.active && !oldWidget.active && !loading) {
+      _load();
+    }
   }
 
   @override
@@ -78,10 +101,12 @@ class _PreordersScreenState extends State<PreordersScreen>
       !['cancelled', 'completed', 'no_show'].contains(b.status) &&
       !['Cancelled', 'Completed', 'Refunded'].contains(draft['status']) &&
       _starts(b).isAfter(DateTime.now());
-  void _reportCount() {
+  void _reportCount(int generation) {
     final count = entries.where((e) => _isActive(e.booking, e.draft)).length;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onActiveCountChanged?.call(count);
+      if (mounted && generation == loadGeneration && _storage.isCurrent()) {
+        widget.onActiveCountChanged?.call(count);
+      }
     });
   }
 
@@ -89,6 +114,7 @@ class _PreordersScreenState extends State<PreordersScreen>
   @override
   void initState() {
     super.initState();
+    _storage = preorderSession(widget.controller);
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_bookingsChanged);
     _load();
@@ -96,38 +122,63 @@ class _PreordersScreenState extends State<PreordersScreen>
 
   Future<void> _load() async {
     final generation = ++loadGeneration;
+    final storage = _storage;
+    bool current() =>
+        mounted && generation == loadGeneration && storage.isCurrent();
     bookingSignature = _signature();
+    final bookings = List<Booking>.of(widget.controller.bookings);
+    final remaining = {for (final b in bookings) b.id: b};
+    bool revoked(Booking previous) {
+      final current = remaining[previous.id];
+      return current == null ||
+          current.demo != previous.demo ||
+          current.managementToken != previous.managementToken;
+    }
+
     setState(() {
+      entries.removeWhere((e) => revoked(e.booking));
+      issues.removeWhere((e) => revoked(e.booking));
       loading = true;
       error = null;
     });
     final next = <({Booking booking, Map<String, dynamic> draft})>[];
     final failures = <({Booking booking, bool accessDenied})>[];
     try {
-      final prefs = await SharedPreferences.getInstance();
-      for (final booking in List<Booking>.of(widget.controller.bookings)) {
-        if (!booking.demo && booking.managementToken.isEmpty) {
-          failures.add((booking: booking, accessDenied: true));
-          continue;
-        }
-        try {
-          final drafts = booking.demo
-              ? (jsonDecode(
-                  prefs.getString('demo-preorders-${booking.id}') ?? '[]',
-                ) as List).cast<Map<String, dynamic>>()
-              : await widget.controller.repository.preorderDrafts(booking);
-          for (final draft in drafts) {
-            next.add((booking: booking, draft: draft));
+      await storage.ready;
+      if (!current()) return;
+      // Avoid serial waits for guests with many visits, while bounding API
+      // concurrency and stopping new work immediately on logout or refresh.
+      int cursor = 0;
+      Future<void> worker() async {
+        while (current() && cursor < bookings.length) {
+          final booking = bookings[cursor++];
+          if (!booking.demo && booking.managementToken.isEmpty) {
+            failures.add((booking: booking, accessDenied: true));
+            continue;
           }
-        } catch (e) {
-          failures.add((
-            booking: booking,
-            accessDenied:
-                e is SeatMapException && e.code == 'RESERVATION_NOT_FOUND',
-          ));
+          try {
+            final drafts = booking.demo
+                ? await storage.demoDrafts(booking)
+                : await widget.controller.repository.preorderDrafts(booking);
+            if (!current()) return;
+            for (final draft in drafts) {
+              next.add((booking: booking, draft: draft));
+            }
+          } catch (e) {
+            if (!current()) return;
+            failures.add((
+              booking: booking,
+              accessDenied:
+                  e is SeatMapException && e.code == 'RESERVATION_NOT_FOUND',
+            ));
+          }
         }
       }
-      if (mounted && generation == loadGeneration) {
+
+      await Future.wait([
+        for (var i = 0; i < bookings.length && i < 3; i++) worker(),
+      ]);
+      if (current()) {
         setState(() {
           issues
             ..clear()
@@ -138,8 +189,11 @@ class _PreordersScreenState extends State<PreordersScreen>
             (a, b) => _starts(b.booking).compareTo(_starts(a.booking)),
           );
         });
-        _reportCount();
+        _reportCount(generation);
+        // Order details are useful immediately, even when photos are slow.
+        setState(() => loading = false);
         for (final id in next.map((e) => e.booking.restaurantId).toSet()) {
+          if (!current()) return;
           final restaurant = widget.controller.restaurants
               .where((r) => r.id == id)
               .firstOrNull;
@@ -148,7 +202,7 @@ class _PreordersScreenState extends State<PreordersScreen>
             final menu = await widget.controller.repository.loadMenu(
               restaurant,
             );
-            if (mounted && generation == loadGeneration) {
+            if (current()) {
               setState(
                 () => photos[id] = {for (final dish in menu) dish.id: dish},
               );
@@ -158,16 +212,12 @@ class _PreordersScreenState extends State<PreordersScreen>
           }
         }
       }
-    } catch (e) {
-      if (mounted && generation == loadGeneration) {
-        setState(
-          () => error = e is StateError
-              ? context.l10n.preorderLocalSaveFailed
-              : e.toString(),
-        );
+    } catch (_) {
+      if (mounted && current()) {
+        setState(() => error = context.l10n.ordersLoadFailed);
       }
     } finally {
-      if (mounted && generation == loadGeneration) {
+      if (current() && loading) {
         setState(() => loading = false);
       }
     }
@@ -183,6 +233,12 @@ class _PreordersScreenState extends State<PreordersScreen>
                   .isAfter(DateTime.now())));
 
   Future<void> _edit(Booking booking, Map<String, dynamic> draft) async {
+    final storage = _storage;
+    if (_editing ||
+        !storage.isCurrent() ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
     final restaurant = widget.controller.restaurants
         .where((r) => r.id == booking.restaurantId)
         .firstOrNull;
@@ -194,18 +250,29 @@ class _PreordersScreenState extends State<PreordersScreen>
       );
       return;
     }
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MenuScreen(
-          controller: widget.controller,
-          restaurant: restaurant,
-          booking: booking,
-          draft: draft,
+    _editing = true;
+    final revision = widget.controller.preorderRevision;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MenuScreen(
+            controller: widget.controller,
+            restaurant: restaurant,
+            booking: booking,
+            draft: draft,
+          ),
         ),
-      ),
-    );
-    if (mounted) await _load();
+      );
+    } finally {
+      if (mounted && storage.isCurrent()) _editing = false;
+    }
+    // A successful save has already triggered _bookingsChanged.
+    if (mounted &&
+        storage.isCurrent() &&
+        revision == widget.controller.preorderRevision) {
+      await _load();
+    }
   }
 
   @override

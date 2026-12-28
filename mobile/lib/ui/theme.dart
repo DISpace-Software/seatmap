@@ -55,6 +55,12 @@ ThemeData seatMapTheme() => ThemeData(
     elevation: 0,
   ),
   dividerColor: SeatMapColors.line,
+  dividerTheme: const DividerThemeData(color: SeatMapColors.line),
+  outlinedButtonTheme: OutlinedButtonThemeData(
+    style: OutlinedButton.styleFrom(
+      side: const BorderSide(color: Color(0xFF655687)),
+    ),
+  ),
   bottomSheetTheme: const BottomSheetThemeData(
     backgroundColor: SeatMapColors.surface,
     showDragHandle: true,

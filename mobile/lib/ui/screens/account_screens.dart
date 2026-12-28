@@ -1,5 +1,3 @@
-import '../../l10n/language.dart';
-
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,77 +5,18 @@ import 'package:flutter/services.dart';
 
 import '../../data/guest_account_repository.dart';
 import '../../domain/models.dart';
+import '../../l10n/language.dart';
 import '../../state/app_controller.dart';
 import '../components.dart';
-import '../theme.dart';
+import '../motion.dart';
 
-String accountError(Object error) =>
-    error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+part 'account_form_widgets.dart';
+part 'email_code_screen.dart';
+part 'login_screen.dart';
 
-Future<bool> _validateAccountForm(GlobalKey<FormState> key) async {
-  final invalid = key.currentState!.validateGranularly();
-  if (invalid.isEmpty) return true;
-  await Scrollable.ensureVisible(
-    invalid.first.context,
-    duration: Duration(milliseconds: 250),
-    alignment: 0.15,
-  );
-  return false;
-}
-
-class _AccountFrame extends StatelessWidget {
-  const _AccountFrame({
-    required this.title,
-    required this.subtitle,
-    required this.children,
-  });
-  final String title, subtitle;
-  final List<Widget> children;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(title),
-      backgroundColor: SeatMapColors.background,
-    ),
-    body: ListView(
-      padding: EdgeInsets.fromLTRB(24, 12, 24, 40),
-      children: [
-        Text(
-          subtitle,
-          style: TextStyle(color: SeatMapColors.muted, height: 1.5),
-        ),
-        SizedBox(height: 24),
-        ...children,
-      ],
-    ),
-  );
-}
-
-class _Failure extends StatelessWidget {
-  const _Failure(this.message);
-  final String? message;
-  @override
-  Widget build(BuildContext context) => message == null
-      ? SizedBox.shrink()
-      : Padding(
-          padding: EdgeInsets.symmetric(vertical: 14),
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              message!,
-              style: TextStyle(color: Color(0xFFFFB8B8), height: 1.5),
-            ),
-          ),
-        );
-}
-
-Widget _section(String title) => Padding(
-  padding: EdgeInsets.only(top: 12, bottom: 16),
-  child: Text(
-    title,
-    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-  ),
-);
+String accountError(Object error) => error is GuestAccountException
+    ? error.message
+    : appStrings.msgTheServerIsTemporarilyUnavailablePleaseTryLater;
 
 class _ProfileInputs {
   _ProfileInputs(GuestProfile value)
@@ -92,13 +31,47 @@ class _ProfileInputs {
       city = TextEditingController(text: value.city),
       country = TextEditingController(text: value.country),
       birth = value.dateOfBirth,
-      language = value.preferredLanguage,
+      language = ['ru', 'bg', 'en'].contains(value.preferredLanguage)
+          ? value.preferredLanguage
+          : 'bg',
       marketing = value.marketingConsent;
   final TextEditingController first, last, email, phone, city, country;
   DateTime? birth;
   String language;
   bool marketing;
-  Map<String, String> serverFields = {};
+  // Capture before the form is first displayed, excluding credentials.
+  (String, String, String, String, String, String, DateTime?, String, bool)
+  get snapshot => (
+    first.text,
+    last.text,
+    email.text,
+    phone.text,
+    city.text,
+    country.text,
+    birth,
+    language,
+    marketing,
+  );
+
+  final _fieldKeys = <String, GlobalKey>{};
+  final serverFields = <String>{};
+
+  void markInvalid(GuestAccountException exception) {
+    serverFields.addAll(exception.fields.keys);
+    if (serverFields.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final entry in _fieldKeys.entries) {
+        final field = entry.value.currentContext;
+        if (field != null &&
+            field.mounted &&
+            serverFields.contains(entry.key)) {
+          _revealField(field);
+          return;
+        }
+      }
+    });
+  }
+
   void dispose() {
     for (final item in [first, last, email, phone, city, country]) {
       item.dispose();
@@ -135,9 +108,12 @@ class _ProfileInputs {
     }) => Padding(
       padding: EdgeInsets.only(bottom: 14),
       child: TextFormField(
+        key: _fieldKeys.putIfAbsent(key, () => GlobalKey()),
         controller: controller,
         enabled: !busy,
         keyboardType: type,
+        autocorrect: false,
+        enableSuggestions: false,
         autofillHints: autofill,
         textInputAction: TextInputAction.next,
         maxLength: max,
@@ -152,7 +128,10 @@ class _ProfileInputs {
           labelText: label,
           hintText: hint,
           counterText: '',
-          errorText: serverFields[key],
+          errorMaxLines: 5,
+          errorText: serverFields.contains(key)
+              ? context.l10n.msgCheckTheDetailsYouEntered
+              : null,
         ),
         validator: validate,
       ),
@@ -185,10 +164,7 @@ class _ProfileInputs {
         max: 254,
         type: TextInputType.emailAddress,
         autofill: [AutofillHints.email],
-        validate: (v) =>
-            RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v?.trim() ?? '')
-            ? null
-            : context.l10n.msgEnterAValidEmail,
+        validate: (v) => _emailError(context, v),
       ),
       input(
         phone,
@@ -228,6 +204,7 @@ class _ProfileInputs {
               onPressed: busy
                   ? null
                   : () async {
+                      FocusScope.of(context).unfocus();
                       final today = DateTime.now();
                       final selected = await showDatePicker(
                         context: context,
@@ -273,6 +250,7 @@ class _ProfileInputs {
       SizedBox(height: 16),
       DropdownButtonFormField<String>(
         initialValue: language,
+        isExpanded: true,
         decoration: InputDecoration(
           labelText: context.l10n.msgCommunicationLanguage,
         ),
@@ -291,7 +269,11 @@ class _ProfileInputs {
       SizedBox(height: 12),
       Text(
         context.l10n.msgYourCommunicationLanguageIsSavedInYourProfile,
-        style: TextStyle(color: SeatMapColors.muted, fontSize: 12, height: 1.5),
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontSize: 12,
+          height: 1.5,
+        ),
       ),
       SizedBox(height: 12),
       SwitchListTile(
@@ -309,7 +291,10 @@ class _ProfileInputs {
         ),
         subtitle: Text(
           context.l10n.msgOptionalYouCanTurnThisOffAtAny,
-          style: TextStyle(color: SeatMapColors.muted, fontSize: 12),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 12,
+          ),
         ),
       ),
     ];
@@ -324,7 +309,10 @@ class _ProfileInputs {
           ),
           subtitle: Text(
             context.l10n.msgCityBirthdayAndPreferencesOptional,
-            style: TextStyle(color: SeatMapColors.muted, fontSize: 12),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
           ),
           children: additional,
         )
@@ -332,89 +320,6 @@ class _ProfileInputs {
         ...additional,
     ];
   }
-}
-
-class _PasswordField extends StatelessWidget {
-  const _PasswordField({
-    required this.controller,
-    required this.label,
-    this.newPassword = false,
-    this.confirmation,
-    this.enabled = true,
-  });
-  final TextEditingController controller;
-  final String label;
-  final bool newPassword, enabled;
-  final TextEditingController? confirmation;
-  @override
-  Widget build(BuildContext context) => _VisiblePassword(
-    controller: controller,
-    label: label,
-    newPassword: newPassword,
-    confirmation: confirmation,
-    enabled: enabled,
-  );
-}
-
-class _VisiblePassword extends StatefulWidget {
-  const _VisiblePassword({
-    required this.controller,
-    required this.label,
-    required this.newPassword,
-    required this.enabled,
-    this.confirmation,
-  });
-  final TextEditingController controller;
-  final String label;
-  final bool newPassword, enabled;
-  final TextEditingController? confirmation;
-  @override
-  State<_VisiblePassword> createState() => _VisiblePasswordState();
-}
-
-class _VisiblePasswordState extends State<_VisiblePassword> {
-  bool obscure = true;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: 14),
-    child: TextFormField(
-      controller: widget.controller,
-      enabled: widget.enabled,
-      obscureText: obscure,
-      enableSuggestions: false,
-      autocorrect: false,
-      autofillHints: [
-        widget.newPassword ? AutofillHints.newPassword : AutofillHints.password,
-      ],
-      maxLength: 128,
-      textInputAction: TextInputAction.next,
-      decoration: InputDecoration(
-        labelText: widget.label,
-        counterText: '',
-        suffixIcon: IconButton(
-          tooltip: obscure
-              ? context.l10n.msgShowPassword
-              : context.l10n.msgHidePassword,
-          onPressed: () => setState(() => obscure = !obscure),
-          icon: Icon(
-            obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-          ),
-        ),
-      ),
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return context.l10n.msgEnterYourPassword;
-        }
-        if (widget.confirmation != null && value != widget.confirmation!.text) {
-          return context.l10n.msgPasswordsDoNotMatch;
-        }
-        if (widget.newPassword && value.length < 12) {
-          return context.l10n.msgUseAtLeastCharacters;
-        }
-        return null;
-      },
-    ),
-  );
 }
 
 void showGuestPrivacy(BuildContext context) => showDialog<void>(
@@ -447,8 +352,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   );
   final password = TextEditingController(),
       confirmation = TextEditingController();
-  bool busy = false, consent = false, consentError = false;
+  bool busy = false, consent = false;
   String? error;
+  late final _original = inputs.snapshot;
+
   @override
   void dispose() {
     inputs.dispose();
@@ -460,7 +367,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> submit() async {
     if (busy) return;
     setState(() {
-      consentError = !consent;
       inputs.serverFields.clear();
       error = null;
     });
@@ -486,13 +392,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ),
       );
-      if (mounted && verified == true) Navigator.pop(context, true);
+      if (mounted && verified == true) {
+        TextInput.finishAutofillContext();
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       if (mounted) {
         setState(() {
           error = accountError(e);
           if (e is GuestAccountException) {
-            inputs.serverFields = Map.of(e.fields);
+            inputs.markInvalid(e);
           }
         });
       }
@@ -502,78 +411,96 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => _AccountFrame(
-    title: context.l10n.msgCreateAccount,
-    subtitle: context.l10n.msgYourDetailsMakeBookingEasierFieldsMarkedWith,
-    children: [
-      Form(
-        key: form,
-        child: AutofillGroup(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...inputs.fields(
-                context,
-                () => setState(() {}),
-                busy: busy,
-                optionalCollapsed: true,
-              ),
-              _section(context.l10n.msgSecurity),
-              _PasswordField(
-                controller: password,
-                label: context.l10n.msgPassword216,
-                newPassword: true,
-                enabled: !busy,
-              ),
-              Padding(
-                padding: EdgeInsets.only(bottom: 14),
-                child: Text(
-                  context.l10n.msgAtLeastCharactersUseALongUniquePassphrase,
-                  style: TextStyle(color: SeatMapColors.muted, fontSize: 12),
+  Widget build(BuildContext context) => ConfirmFormExit(
+    busy: busy,
+    dirty: _original != inputs.snapshot || consent,
+    child: _AccountFrame(
+      busy: busy,
+      title: context.l10n.msgCreateAccount,
+      subtitle: context.l10n.msgYourDetailsMakeBookingEasierFieldsMarkedWith,
+      children: [
+        _AccountForm(
+          form: form,
+          children: [
+            ...inputs.fields(
+              context,
+              () => setState(() {}),
+              busy: busy,
+              optionalCollapsed: true,
+            ),
+            _section(context.l10n.msgSecurity),
+            _PasswordField(
+              controller: password,
+              label: context.l10n.msgPassword216,
+              newPassword: true,
+              enabled: !busy,
+            ),
+            Padding(
+              padding: EdgeInsets.only(bottom: 14),
+              child: Text(
+                context.l10n.msgAtLeastCharactersUseALongUniquePassphrase,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontSize: 12,
                 ),
               ),
-              _PasswordField(
-                controller: confirmation,
-                label: context.l10n.msgConfirmPassword,
-                confirmation: password,
-                enabled: !busy,
-              ),
-              CheckboxListTile(
+            ),
+            _PasswordField(
+              controller: confirmation,
+              label: context.l10n.msgConfirmPassword,
+              confirmation: password,
+              enabled: !busy,
+              last: true,
+              onSubmit: submit,
+            ),
+            FormField<bool>(
+              initialValue: consent,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              validator: (value) => value == true
+                  ? null
+                  : context.l10n.msgPleaseConsentToProcessingYourData,
+              builder: (state) => CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
-                value: consent,
+                value: state.value,
                 onChanged: busy
                     ? null
-                    : (v) => setState(() {
-                        consent = v ?? false;
-                        consentError = false;
-                      }),
+                    : (value) {
+                        setState(() => consent = value ?? false);
+                        state.didChange(consent);
+                      },
                 title: Text(
                   context.l10n.msgIConsentToProcessingMyAccountData,
                   style: TextStyle(fontSize: 13),
                 ),
+                subtitle: state.hasError
+                    ? Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          state.errorText!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      )
+                    : null,
               ),
-              if (consentError)
-                Text(
-                  context.l10n.msgPleaseConsentToProcessingYourData,
-                  style: TextStyle(color: Color(0xFFFFB8B8)),
-                ),
-              TextButton(
-                onPressed: () => showGuestPrivacy(context),
-                child: Text(context.l10n.msgHowMyDataIsUsed),
-              ),
-              _Failure(error),
-              SizedBox(height: 12),
-              PrimaryButton(
-                label: context.l10n.msgCreateAccount,
-                loading: busy,
-                onPressed: submit,
-              ),
-            ],
-          ),
+            ),
+            TextButton(
+              onPressed: busy ? null : () => showGuestPrivacy(context),
+              child: Text(context.l10n.msgHowMyDataIsUsed),
+            ),
+            _Failure(error),
+            SizedBox(height: 12),
+            PrimaryButton(
+              label: context.l10n.msgCreateAccount,
+              loading: busy,
+              onPressed: submit,
+            ),
+          ],
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -593,6 +520,8 @@ class _EditGuestProfileScreenState extends State<EditGuestProfileScreen> {
   bool get changingEmail =>
       inputs.email.text.trim().toLowerCase() !=
       widget.controller.profile.email.trim().toLowerCase();
+  late final _original = inputs.snapshot;
+
   @override
   void dispose() {
     inputs.dispose();
@@ -611,35 +540,24 @@ class _EditGuestProfileScreenState extends State<EditGuestProfileScreen> {
     FocusScope.of(context).unfocus();
     setState(() => busy = true);
     try {
-      final emailChanged = changingEmail;
+      final emailChanged = changingEmail && !widget.controller.demoMode;
       await widget.controller.updateProfile(
         inputs.value(),
         currentPassword: changingEmail ? password.text : null,
       );
-      if (mounted) {
-        if (emailChanged) {
-          await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(
-              builder: (_) => EmailCodeScreen(
-                controller: widget.controller,
-                email: inputs.email.text.trim(),
-              ),
-            ),
-          );
-          if (!mounted) return;
-        }
+      // A changed address starts verification on a fresh anonymous navigator.
+      if (mounted && !emailChanged) {
+        final messenger = ScaffoldMessenger.of(context);
+        final notice = context.l10n.msgProfileSaved;
         Navigator.pop(context);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(context.l10n.msgProfileSaved)));
+        messenger.showSnackBar(SnackBar(content: Text(notice)));
       }
     } catch (e) {
       if (mounted) {
         setState(() {
           error = accountError(e);
           if (e is GuestAccountException) {
-            inputs.serverFields = Map.of(e.fields);
+            inputs.markInvalid(e);
           }
         });
       }
@@ -649,46 +567,53 @@ class _EditGuestProfileScreenState extends State<EditGuestProfileScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => _AccountFrame(
-    title: context.l10n.msgMyDetails,
-    subtitle: widget.controller.demoMode
-        ? context.l10n.msgDemoProfileOnThisDevice
-        : context.l10n.msgYourProfileIsSavedOnTheServerYour224,
-    children: [
-      Form(
-        key: form,
-        child: AutofillGroup(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...inputs.fields(context, () => setState(() {}), busy: busy),
-              if (changingEmail && !widget.controller.demoMode) ...[
-                _section(context.l10n.msgConfirmEmailChange),
-                Padding(
-                  padding: EdgeInsets.only(bottom: 14),
-                  child: Text(
-                    context.l10n.msgAfterSavingUseYourNewEmailToSign,
-                    style: TextStyle(color: SeatMapColors.muted),
+  Widget build(BuildContext context) => ConfirmFormExit(
+    busy: busy,
+    dirty: _original != inputs.snapshot,
+    child: _AccountFrame(
+      busy: busy,
+      title: context.l10n.msgMyDetails,
+      subtitle: widget.controller.demoMode
+          ? context.l10n.msgDemoProfileOnThisDevice
+          : context.l10n.msgYourProfileIsSavedOnTheServerYour224,
+      children: [
+        _AccountForm(
+          form: form,
+          children: [
+            ...inputs.fields(context, () {
+              if (!changingEmail && password.text.isNotEmpty) password.clear();
+              setState(() => error = null);
+            }, busy: busy),
+            if (changingEmail && !widget.controller.demoMode) ...[
+              _section(context.l10n.msgConfirmEmailChange),
+              Padding(
+                padding: EdgeInsets.only(bottom: 14),
+                child: Text(
+                  context.l10n.msgAfterSavingUseYourNewEmailToSign,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
-                _PasswordField(
-                  controller: password,
-                  label: context.l10n.msgCurrentPassword,
-                  enabled: !busy,
-                ),
-              ],
-              _Failure(error),
-              SizedBox(height: 20),
-              PrimaryButton(
-                label: context.l10n.msgSaveChanges,
-                loading: busy,
-                onPressed: save,
+              ),
+              _PasswordField(
+                controller: password,
+                label: context.l10n.msgCurrentPassword,
+                enabled: !busy,
+                last: true,
+                onSubmit: save,
               ),
             ],
-          ),
+            _Failure(error),
+            SizedBox(height: 20),
+            PrimaryButton(
+              label: context.l10n.msgSaveChanges,
+              loading: busy,
+              onPressed: save,
+            ),
+          ],
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -705,8 +630,8 @@ class _GuestSecurityScreenState extends State<GuestSecurityScreen> {
       password = TextEditingController(),
       confirmation = TextEditingController(),
       deletionPassword = TextEditingController();
-  String? error;
-  bool busy = false;
+  String? error, deletionError;
+  bool busy = false, deleting = false;
   @override
   void dispose() {
     for (final c in [current, password, confirmation, deletionPassword]) {
@@ -716,8 +641,8 @@ class _GuestSecurityScreenState extends State<GuestSecurityScreen> {
   }
 
   Future<void> change() async {
-    if (busy || !await _validateAccountForm(form)) return;
-    if (!mounted || busy) return;
+    if (busy || !await _validateAccountForm(form) || !mounted || busy) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
       error = null;
@@ -728,14 +653,9 @@ class _GuestSecurityScreenState extends State<GuestSecurityScreen> {
         password.text,
         confirmation.text,
       );
-      if (mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.msgPasswordChangedSignInAgainOnAllYour),
-          ),
-        );
-      }
+      if (!mounted) return;
+      TextInput.finishAutofillContext();
+      // The session boundary replaces the entire authenticated navigator.
     } catch (e) {
       if (mounted) setState(() => error = accountError(e));
     } finally {
@@ -744,342 +664,153 @@ class _GuestSecurityScreenState extends State<GuestSecurityScreen> {
   }
 
   Future<void> delete() async {
-    if (busy || !await _validateAccountForm(deletionForm)) return;
-    if (!mounted || busy) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.l10n.msgDeleteYourAccountPermanently),
-        content: Text(
-          context.l10n.msgYourProfileAndSessionsWillBeDeletedRestaurant,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.l10n.msgKeepAccount),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.l10n.msgDeletePermanently),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
+    if (busy || !await _validateAccountForm(deletionForm) || !mounted || busy) {
+      return;
+    }
+    FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
-      error = null;
+      deleting = true;
+      deletionError = null;
     });
     try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(context.l10n.msgDeleteYourAccountPermanently),
+          content: Text(
+            context.l10n.msgYourProfileAndSessionsWillBeDeletedRestaurant,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.l10n.msgKeepAccount),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.l10n.msgDeletePermanently),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
       await widget.controller.deleteAccount(deletionPassword.text);
-      if (mounted) Navigator.pop(context);
     } catch (e) {
-      if (mounted) setState(() => error = accountError(e));
+      if (mounted) setState(() => deletionError = accountError(e));
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        deletionPassword.clear();
+        setState(() {
+          busy = false;
+          deleting = false;
+        });
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => _AccountFrame(
-    title: context.l10n.msgSecurity,
-    subtitle: context.l10n.msgPasswordsAreNotStoredInTheAppChanging,
-    children: [
-      Form(
-        key: form,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final strings = context.l10n;
+    return _AccountFrame(
+      title: strings.msgSecurity,
+      subtitle: strings.msgPasswordsAreNotStoredInTheAppChanging,
+      busy: busy,
+      children: [
+        _section(strings.msgChangePassword),
+        _AccountForm(
+          form: form,
           children: [
-            _section(context.l10n.msgChangePassword),
             _PasswordField(
               controller: current,
-              label: context.l10n.msgCurrentPassword,
+              label: strings.msgCurrentPassword,
               enabled: !busy,
             ),
             _PasswordField(
               controller: password,
-              label: context.l10n.msgNewPassword,
+              label: strings.msgNewPassword,
               newPassword: true,
               enabled: !busy,
+              helper: strings.passwordLengthHint,
             ),
             _PasswordField(
               controller: confirmation,
-              label: context.l10n.msgConfirmNewPassword,
+              label: strings.msgConfirmNewPassword,
               confirmation: password,
               enabled: !busy,
-            ),
-            PrimaryButton(
-              label: context.l10n.msgChangePassword,
-              loading: busy,
-              onPressed: change,
+              last: true,
+              onSubmit: change,
             ),
           ],
         ),
-      ),
-      _Failure(error),
-      SizedBox(height: 30),
-      Divider(),
-      _section(context.l10n.msgDeleteAccount),
-      Text(
-        context.l10n.msgThisDeletesYourGlobalSeatMapProfileContactEach,
-        style: TextStyle(color: SeatMapColors.muted, height: 1.5),
-      ),
-      SizedBox(height: 16),
-      Form(
-        key: deletionForm,
-        child: _PasswordField(
-          controller: deletionPassword,
-          label: context.l10n.msgPasswordToDeleteAccount,
-          enabled: !busy,
+        _Failure(error),
+        PrimaryButton(
+          label: strings.msgChangePassword,
+          loading: busy && !deleting,
+          onPressed: busy ? null : change,
         ),
-      ),
-      OutlinedButton(
-        onPressed: busy ? null : delete,
-        child: Text(
-          context.l10n.msgDeleteMyAccount,
-          style: TextStyle(color: Color(0xFFFFB8B8)),
-        ),
-      ),
-    ],
-  );
-}
-
-class EmailCodeScreen extends StatefulWidget {
-  const EmailCodeScreen({
-    super.key,
-    required this.controller,
-    required this.email,
-    this.challenge,
-    this.reset = false,
-  });
-  final AppController controller;
-  final String email;
-  final Map<String, dynamic>? challenge;
-  final bool reset;
-  @override
-  State<EmailCodeScreen> createState() => _EmailCodeScreenState();
-}
-
-class _EmailCodeScreenState extends State<EmailCodeScreen> {
-  final form = GlobalKey<FormState>();
-  late final email = TextEditingController(text: widget.email);
-  final code = TextEditingController(),
-      password = TextEditingController(),
-      confirmation = TextEditingController();
-  String? challengeId, error;
-  bool busy = false, complete = false, obscure = true;
-  int resendSeconds = 0;
-  Timer? timer;
-  @override
-  void initState() {
-    super.initState();
-    if (widget.challenge != null) _accept(widget.challenge!);
-    timer = Timer.periodic(Duration(seconds: 1), (_) {
-      if (mounted && resendSeconds > 0) setState(() => resendSeconds--);
-    });
-  }
-
-  void _accept(Map<String, dynamic> result) {
-    challengeId = result['challengeId'] as String;
-    resendSeconds = (result['resendAfterSeconds'] as num?)?.toInt() ?? 60;
-    code.clear();
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    for (final controller in [email, code, password, confirmation]) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    if (busy || resendSeconds > 0) return;
-    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email.text.trim())) {
-      setState(() => error = context.l10n.msgEnterAValidEmail);
-      return;
-    }
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      final result = await widget.controller.accounts.sendEmailCode(
-        email.text,
-        reset: widget.reset,
-      );
-      if (mounted) setState(() => _accept(result));
-    } catch (e) {
-      if (mounted) setState(() => error = accountError(e));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> _verify() async {
-    if (busy || !form.currentState!.validate()) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      if (widget.reset) {
-        await widget.controller.resetPassword(
-          challengeId!,
-          code.text,
-          password.text,
-          confirmation.text,
-        );
-        if (mounted) setState(() => complete = true);
-      } else {
-        await widget.controller.verifyEmail(challengeId!, code.text);
-        if (mounted) Navigator.pop(context, true);
-      }
-    } catch (e) {
-      if (mounted) setState(() => error = accountError(e));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => _AccountFrame(
-    title: widget.reset
-        ? context.l10n.resetPasswordTitle
-        : context.l10n.verifyEmailTitle,
-    subtitle: complete
-        ? context.l10n.passwordResetComplete
-        : challengeId == null
-        ? (widget.reset
-              ? context.l10n.resetEmailIntro
-              : context.l10n.verifyEmailIntro)
-        : context.l10n.emailCodeSent(email.text.trim()),
-    children: complete
-        ? [
-            PrimaryButton(
-              label: context.l10n.msgSignIn,
-              onPressed: () => Navigator.pop(context),
-            ),
-          ]
-        : [
-            Form(
-              key: form,
-              child: AutofillGroup(
-                child: Column(
-                  children: [
-                    TextFormField(
-                      controller: email,
-                      enabled: !busy && challengeId == null,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: [AutofillHints.email],
-                      decoration: InputDecoration(labelText: 'Email'),
-                    ),
-                    if (challengeId != null) ...[
-                      SizedBox(height: 22),
-                      TextFormField(
-                        controller: code,
-                        enabled: !busy,
-                        autofocus: true,
-                        keyboardType: TextInputType.number,
-                        autofillHints: [AutofillHints.oneTimeCode],
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                        style: TextStyle(
-                          fontSize: 28,
-                          letterSpacing: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: context.l10n.emailCodeLabel,
-                          helperText: context.l10n.emailCodeExpiry,
-                        ),
-                        validator: (value) =>
-                            RegExp(r'^\d{6}$').hasMatch(value ?? '')
-                            ? null
-                            : context.l10n.invalidEmailCode,
-                      ),
-                      if (widget.reset) ...[
-                        SizedBox(height: 22),
-                        TextFormField(
-                          controller: password,
-                          enabled: !busy,
-                          obscureText: obscure,
-                          maxLength: 128,
-                          autofillHints: [AutofillHints.newPassword],
-                          decoration: InputDecoration(
-                            labelText: context.l10n.msgNewPassword,
-                            helperText: context.l10n.passwordLengthHint,
-                            suffixIcon: IconButton(
-                              tooltip: context.l10n.msgShowOrHidePassword,
-                              onPressed: () =>
-                                  setState(() => obscure = !obscure),
-                              icon: Icon(
-                                obscure
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                              ),
-                            ),
-                          ),
-                          validator: (value) => (value ?? '').length >= 12
-                              ? null
-                              : context.l10n.passwordLengthHint,
-                        ),
-                        SizedBox(height: 14),
-                        TextFormField(
-                          controller: confirmation,
-                          enabled: !busy,
-                          obscureText: obscure,
-                          autofillHints: [AutofillHints.newPassword],
-                          maxLength: 128,
-                          decoration: InputDecoration(
-                            labelText: context.l10n.confirmNewPassword,
-                          ),
-                          validator: (value) => value == password.text
-                              ? null
-                              : context.l10n.passwordsMustMatch,
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
+        const SizedBox(height: 32),
+        Material(
+          color: colors.error.withValues(alpha: .055),
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(18),
+          child: ExpansionTile(
+            enabled: !busy,
+            shape: const Border(),
+            leading: Icon(Icons.delete_outline_rounded, color: colors.error),
+            title: Text(
+              strings.msgDeleteAccount,
+              style: TextStyle(
+                color: colors.error,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            _Failure(error),
-            SizedBox(height: 24),
-            PrimaryButton(
-              label: challengeId == null
-                  ? context.l10n.sendEmailCode
-                  : widget.reset
-                  ? context.l10n.resetPasswordTitle
-                  : context.l10n.verifyEmailTitle,
-              loading: busy,
-              onPressed: challengeId == null ? _send : _verify,
-            ),
-            if (challengeId != null) ...[
-              SizedBox(height: 12),
-              TextButton(
-                onPressed: busy || resendSeconds > 0 ? null : _send,
+            onExpansionChanged: (expanded) {
+              FocusScope.of(context).unfocus();
+              if (!expanded) {
+                deletionPassword.clear();
+                setState(() => deletionError = null);
+              }
+            },
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              Text(
+                strings.msgThisDeletesYourGlobalSeatMapProfileContactEach,
+                style: TextStyle(color: colors.onSurfaceVariant, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              _AccountForm(
+                form: deletionForm,
+                children: [
+                  _PasswordField(
+                    controller: deletionPassword,
+                    label: strings.msgPasswordToDeleteAccount,
+                    enabled: !busy,
+                    allowAutofill: false,
+                    last: true,
+                  ),
+                ],
+              ),
+              _Failure(deletionError),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: colors.error,
+                ),
+                onPressed: busy ? null : delete,
                 child: Text(
-                  resendSeconds > 0
-                      ? context.l10n.resendIn(resendSeconds.toString())
-                      : context.l10n.resendEmailCode,
+                  strings.msgDeleteMyAccount,
+                  textAlign: TextAlign.center,
                 ),
-              ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                        challengeId = null;
-                        resendSeconds = 0;
-                        error = null;
-                      }),
-                child: Text(context.l10n.changeEmailAddress),
               ),
             ],
-          ],
-  );
+          ),
+        ),
+      ],
+    );
+  }
 }

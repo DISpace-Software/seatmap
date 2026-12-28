@@ -1,8 +1,6 @@
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/preorder_cart_key.dart';
 import '../../data/seatmap_repository.dart';
@@ -13,6 +11,7 @@ import '../../state/app_controller.dart';
 import '../components.dart';
 import '../theme.dart';
 import '../widgets/dish_photo.dart';
+import 'preorder_session.dart';
 
 class PreorderCartScreen extends StatefulWidget {
   const PreorderCartScreen({
@@ -47,6 +46,9 @@ class PreorderCartScreen extends StatefulWidget {
 }
 
 class _PreorderCartScreenState extends State<PreorderCartScreen> {
+  late final PreorderStorage _storage;
+  bool get _active => mounted && _storage.isCurrent();
+  bool _closing = false;
   final notes = TextEditingController();
   late final Map<int, int> quantities = Map.of(widget.quantities);
   Map<String, dynamic>? activeDraft;
@@ -60,9 +62,11 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
       for (var i = 0; i < quantities[dish.id]!; i++) {
         final portions = portionNotes[dish.id];
         final note =
-            (portions != null && i < portions.length
+            (portions == null
+                    ? dishNotes[dish.id] ?? ''
+                    : i < portions.length
                     ? portions[i]
-                    : dishNotes[dish.id] ?? '')
+                    : '')
                 .trim();
         grouped[note] = (grouped[note] ?? 0) + 1;
       }
@@ -81,34 +85,28 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
   bool get locked => busy || restoring || pending != null;
   String get storageKey =>
       widget.storageKey ?? preorderCartKey(widget.booking, widget.draft);
-  Future<void> _persistCart() async {
-    final prefs = await SharedPreferences.getInstance();
-    final ok = await prefs.setString(
-      storageKey,
-      jsonEncode({
-        'quantities': quantities.map((k, v) => MapEntry('$k', v)),
-        'lineNotes': dishNotes.map((k, v) => MapEntry('$k', v)),
-        'portionNotes': portionNotes.map((k, v) => MapEntry('$k', v)),
-        'draft': activeDraft,
-        'notes': notes.text,
-        'offset': offset,
-        'pending': pending,
-      }),
-    );
-    if (!ok) throw StateError('Could not save cart on this device');
-  }
+  Future<void> _persistCart() => _storage.save(storageKey, {
+    'quantities': quantities.map((k, v) => MapEntry('$k', v)),
+    'lineNotes': dishNotes.map((k, v) => MapEntry('$k', v)),
+    'portionNotes': portionNotes.map((k, v) => MapEntry('$k', v)),
+    'draft': activeDraft,
+    'notes': notes.text,
+    'offset': offset,
+    'pending': pending,
+  });
 
   Future<void> _restoreCart() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(storageKey);
-      if (raw != null) {
-        final data = jsonDecode(raw) as Map<String, dynamic>;
+      final data = await _storage.read(storageKey);
+      if (!_active) return;
+      if (data != null) {
         pending = data['pending'] as Map<String, dynamic>?;
         quantities.clear();
         (data['quantities'] as Map? ?? {}).forEach(
           (k, v) => quantities[int.parse(k)] = v as int,
         );
+        if (data['portionNotes'] != null) portionNotes.clear();
+        if (data['lineNotes'] != null) dishNotes.clear();
         (data['portionNotes'] as Map? ?? {}).forEach(
           (k, v) => portionNotes[int.parse(k)] = (v as List).cast<String>(),
         );
@@ -119,17 +117,17 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
           (k, v) => dishNotes[int.parse(k)] = v as String,
         );
       }
-    } catch (e) {
-      error = e is StateError && mounted
-          ? context.l10n.preorderLocalSaveFailed
-          : e.toString();
+    } catch (_) {
+      if (!mounted || !_active) return;
+      error = context.l10n.preorderLocalSaveFailed;
     }
-    if (mounted) setState(() => restoring = false);
+    if (_active) setState(() => restoring = false);
   }
 
   @override
   void initState() {
     super.initState();
+    _storage = preorderSession(widget.controller);
     activeDraft = widget.draft;
     dishNotes.addAll(widget.lineNotes ?? {});
     for (final line in widget.draft?['items'] as List? ?? []) {
@@ -187,27 +185,47 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
 
   @override
   void dispose() {
-    widget.onFormChanged?.call(activeDraft, notes.text, offset);
+    if (_storage.isCurrent()) {
+      widget.onFormChanged?.call(activeDraft, notes.text, offset);
+    }
     notes.dispose();
     super.dispose();
+  }
+
+  Future<void> _leave({bool done = false}) async {
+    if (!_active ||
+        busy ||
+        _closing ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    _closing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.maybePop(context, done ? activeDraft : null);
+    } finally {
+      _closing = false;
+    }
   }
 
   void _changed() {
     saved = false;
     requestId = _uuid();
-    _persistCart().catchError((Object e) {
-      if (mounted) {
-        setState(
-          () => error = e is StateError
-              ? context.l10n.preorderLocalSaveFailed
-              : e.toString(),
-        );
-      }
+    _persistCart().catchError((Object _) {
+      if (_active) setState(() => error = context.l10n.preorderLocalSaveFailed);
     });
   }
 
   Future<void> _save() async {
-    if (busy || restoring || (pending == null && selected.isEmpty)) return;
+    if (!_active ||
+        busy ||
+        _closing ||
+        saved ||
+        restoring ||
+        (pending == null && selected.isEmpty)) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
     if (pending == null && selected.length != quantities.length) {
       setState(() => error = context.l10n.preorderMenuChanged);
       return;
@@ -233,6 +251,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
           };
       pending = body;
       await _persistCart();
+      if (!_active) return;
       final Map<String, dynamic> result;
       if (widget.booking.demo) {
         result = {
@@ -253,13 +272,8 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
               },
           ],
         };
-        final prefs = await SharedPreferences.getInstance();
-        final key = 'demo-preorders-${widget.booking.id}';
-        final values = (jsonDecode(prefs.getString(key) ?? '[]') as List)
-            .cast<Map<String, dynamic>>();
-        values.removeWhere((d) => d['id'] == result['id']);
-        values.add(result);
-        await prefs.setString(key, jsonEncode(values));
+        await _storage.saveDemo(widget.booking, result);
+        if (!_active) return;
       } else {
         result = activeDraft == null
             ? await widget.controller.repository.savePreorderDraft(
@@ -271,6 +285,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                 activeDraft!['id'] as String,
                 body,
               );
+        if (!_active) return;
         final original = total;
         final lines = result['items'];
         if (lines is List) {
@@ -308,20 +323,17 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
       } else {
         offset = result['serveOffsetMinutes'] as int? ?? offset;
       }
-      if (mounted) setState(() => saved = true);
+      setState(() => saved = true);
       widget.controller.preordersChanged();
       try {
         await _persistCart();
-      } catch (e) {
-        if (mounted) {
-          setState(
-            () => error = e is StateError
-                ? context.l10n.preorderLocalSaveFailed
-                : e.toString(),
-          );
+      } catch (_) {
+        if (_active) {
+          setState(() => error = context.l10n.preorderLocalSaveFailed);
         }
       }
     } catch (e) {
+      if (!_active) return;
       if (e is SeatMapException && !e.uncertain) {
         pending = null;
         requestId = _uuid();
@@ -330,6 +342,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
             final latest = await widget.controller.repository.preorderDrafts(
               widget.booking,
             );
+            if (!_active) return;
             activeDraft =
                 latest
                     .where((d) => d['id'] == activeDraft!['id'])
@@ -339,26 +352,35 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
             /* Retain local edits; reopen when connectivity returns. */
           }
         }
+        if (!_active) return;
         try {
           await _persistCart();
         } catch (_) {
           /* Disk retains recoverable operation. */
         }
       }
-      if (mounted) {
+      if (_active) {
         setState(
           () => error = e is StateError
               ? context.l10n.preorderLocalSaveFailed
-              : e.toString(),
+              : e is SeatMapException
+              ? e.toString()
+              : context.l10n.preorderActionFailed,
         );
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (_active) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (_, child) => _active ? child! : const SizedBox.shrink(),
+    child: _cartContent(context),
+  );
+
+  Widget _cartContent(BuildContext context) => PopScope(
     canPop: !busy,
     child: Scaffold(
       appBar: AppBar(
@@ -371,7 +393,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
         actions: [
           if (saved)
             TextButton(
-              onPressed: () => Navigator.pop(context, activeDraft),
+              onPressed: busy ? null : () => _leave(done: true),
               child: Text(context.l10n.msgDone),
             ),
         ],
@@ -379,6 +401,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
       body: restoring
           ? Center(child: CircularProgressIndicator())
           : ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(24, 12, 24, 28),
               children: [
                 Text(
@@ -394,7 +417,7 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
-                    onPressed: locked ? null : () => Navigator.pop(context),
+                    onPressed: locked ? null : _leave,
                     icon: Icon(Icons.edit_outlined, size: 16),
                     label: Text(context.l10n.preorderEditCart),
                   ),
@@ -534,7 +557,9 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                                       portionNotes[dish.id] = List.filled(
                                         quantities[dish.id]!,
                                         dishNotes[dish.id] ?? '',
+                                        growable: true,
                                       );
+                                      dishNotes.remove(dish.id);
                                       _changed();
                                     }),
                               child: Text(context.l10n.preorderSplitPortions),
@@ -577,8 +602,10 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                   ),
                 ),
                 SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
                   children: [
                     Text(
                       context.l10n.preorderTotal,
@@ -665,23 +692,33 @@ class _PreorderCartScreenState extends State<PreorderCartScreen> {
                   style: TextStyle(color: SeatMapColors.peach),
                 ),
               ),
-            PrimaryButton(
-              label: busy
-                  ? context.l10n.preorderSaving
-                  : saved
-                  ? context.l10n.preorderSavedLabel
-                  : pending != null
-                  ? context.l10n.preorderRetrySave
-                  : context.l10n.savePreorderDraft,
-              icon: saved ? Icons.check_circle_outline : Icons.save_outlined,
-              onPressed:
-                  !saved &&
-                      !busy &&
-                      !restoring &&
-                      (pending != null || selected.isNotEmpty)
-                  ? _save
-                  : null,
-            ),
+            if (selected.isEmpty &&
+                !restoring &&
+                pending == null &&
+                Navigator.canPop(context))
+              PrimaryButton(
+                label: context.l10n.preorderChooseMenu,
+                icon: Icons.restaurant_menu,
+                onPressed: _leave,
+              )
+            else
+              PrimaryButton(
+                label: busy
+                    ? context.l10n.preorderSaving
+                    : saved
+                    ? context.l10n.preorderSavedLabel
+                    : pending != null
+                    ? context.l10n.preorderRetrySave
+                    : context.l10n.savePreorderDraft,
+                icon: saved ? Icons.check_circle_outline : Icons.save_outlined,
+                onPressed:
+                    !saved &&
+                        !busy &&
+                        !restoring &&
+                        (pending != null || selected.isNotEmpty)
+                    ? _save
+                    : null,
+              ),
           ],
         ),
       ),
