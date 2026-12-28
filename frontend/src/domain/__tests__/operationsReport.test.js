@@ -44,3 +44,13 @@ test('report links to the paid bill whose total differs from its active lines', 
   const data=reportData([{id:1,reservedDate:'2026-01-01'}],[bill,{...bill,id:82,status:'New'}],['','']);
   assert.deepEqual(data.discrepancies,[{id:81,table:'7',lines:1200,billed:1500}]);
 });
+
+test('booking totals retain unmarked reservations and separate completed visits, walk-ins and outcomes',()=>{
+  const rows = [{hasCompletedVisit:true},{},{isWalkIn:true,isArrived:true},{status:'Cancelled'},
+    {status:'Cancelled',isNoShow:true},{bookingOrigin:'staff',isArrived:true},{isHallBlock:true}];
+  const r = reportData(rows.map((row,id)=>({id,guestCount:3,reservedDate:'2026-01-01',bookingOrigin:'guest',...row})),[],['','']);
+  assert.deepEqual(r.totals,{total:5,bookings:3,guests:9,attended:2,cancelled:1,noShows:1});
+  assert.equal(r.channels.guest.bookings,2);
+  assert.equal(r.channels.staff.attended,1);
+  assert.equal(r.guests,9);
+});

@@ -41,7 +41,7 @@ internal static class AdminListChecks
         tenant.Resolve(new TenantDefinition { Id = "shift", Name = "Shift", Slug = "shift" });
         var reservation = new Reservation
         {
-            GuestName = "History", Phone = "123", Email = "test@example.test", ReservedDate = new(2022, 1, 1), Status = "Approved",
+            GuestName = "History", Phone = "123", Email = "test@example.test", ReservedDate = new(2022, 1, 1), Status = "Released", HasCompletedVisit = true,
             Tables = [new() { TableCode = "A" }]
         };
         var order = new DiningOrder
@@ -71,6 +71,10 @@ internal static class AdminListChecks
         Check(history.GetArrayLength() == 1 && history[0].GetProperty("guestName").GetString() == "History", "legacy history and pending filter");
         Check(history[0].GetProperty("bookingOrigin").GetString() == "guest" &&
               !history[0].GetProperty("createdByAdmin").GetBoolean(), "legacy public origin");
+        Check(history[0].GetProperty("hasCompletedVisit").GetBoolean() &&
+            !history[0].TryGetProperty("customerProfileId", out _), "completed visit flag without profile id");
+        var snapshotVisits = await Get(false, "Owner", "snapshot");
+        Check(snapshotVisits.GetProperty("items")[0].GetProperty("hasCompletedVisit").GetBoolean(), "completed visit in revision snapshot");
         var kitchen = await Get(true, "Kitchen");
         var kitchenItems = kitchen[0].GetProperty("items");
         Check(kitchenItems.GetArrayLength() == 1 && kitchenItems[0].GetProperty("kind").GetString() == "Dish", "kitchen projection");

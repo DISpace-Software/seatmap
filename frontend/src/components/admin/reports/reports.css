@@ -106,3 +106,22 @@ html[data-theme=light] .rp {
 .rp-trend b {border-radius:8px;padding:4px 7px;background:var(--well);color:var(--muted);font-size:14px}
 .rp-trend b[data-direction="1"] {color:var(--mint)}
 .rp-trend b[data-direction="-1"] {color:var(--warn)}
+.rp-bookings table {width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse}
+.rp-bookings th,.rp-bookings td {padding:10px 4px;text-align:right;border-bottom:1px solid var(--line)}
+.rp-bookings th:first-child {text-align:left}
+.rp-bookings thead th,.rp-bookings p {color:var(--muted);font-size:14px;font-weight:400}
+.rp-bookings td:nth-child(3) {color:var(--mint);font-weight:650}
+.rp-bookings tbody tr:last-child {color:var(--gold);font-weight:650}
+.rp-bookings p {margin:12px 0 0}
+@container report (max-width:520px) {
+  .rp-bookings table {font-size:13px}
+  .rp-bookings thead th {font-size:11px}
+  .rp-bookings th,.rp-bookings td {padding:9px 2px}
+  .rp-bookings th:first-child {width:30%}
+}
+.rp .rp-part {font-size:clamp(20px,2.1cqw,26px);color:var(--gold);margin:22px 0 8px;break-after:avoid}
+.rp-bookings .rp-outcomes {margin:0 0 12px}
+.rp-bookings details summary {cursor:pointer;padding:14px 0;color:var(--gold)}
+.rp-bookings details tbody tr:last-child {color:inherit;font-weight:400}
+.rp-bookings details[open] {max-height:360px;overflow:auto}
+@media print {.rp-bookings details[open] {max-height:none;overflow:visible}}

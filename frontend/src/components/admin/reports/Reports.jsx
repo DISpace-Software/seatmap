@@ -76,7 +76,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
   ];
   const entries = [
     ['guests', t('Посетители','Guests served','Гостей'),data.guests,t('Компании','Parties','Компаний')+' · '+data.parties],
-    ['rate',t('Посещаемост','Attendance','Явка'),data.attendance == null ? '—' : data.attendance+'%',
+    ['rate',t('Посещаемост','Attendance','Явка'),data.attendance == null ? '—' : data.attendance.toLocaleString(language)+'%',
       t('Неявявания','No-shows','Неявок')+' · '+data.noShows],
     ...(pro ? [
       ['paid',t('Платени сметки','Paid bills','Оплачено'),money(data.paid),t('Сметки','Bills','Счетов')+' · '+data.paidCount],
@@ -122,8 +122,68 @@ export default function Reports({ reservations, cancelled, orders, pro, language
     {badRange ? <p role="alert">{t('Проверете датите.','Check the date range.','Проверьте даты периода.')}</p> :
       stale ? <p role="alert">{t('Непълни данни.','Incomplete data.','Данные неполные.')} <button onClick={refresh}>{t('Обнови','Retry','Обновить')}</button></p> :
       loading ? <p role="status">{t('Зареждане…','Loading…','Загрузка…')}</p> : <>
+      <h3 className="rp-part">{t('Всички резервации','All bookings','Все брони')}</h3>
+      <section className="rp-surface rp-bookings">
+        <div className="rp-outcomes">
+          <span>{t('Всички','All','Все')} <b>{data.totals.total}</b></span>
+          <span>{t('Отменени','Cancelled','Отмены')} <b>{data.totals.cancelled}</b></span>
+          <span>{t('Неявявания','No-shows','Неявки')} <b>{data.totals.noShows}</b></span>
+        </div>
+        <table>
+          <thead><tr>
+            <th>{t('Източник','Source','Источник')}</th>
+            <th>{t('Всички','All','Все')}</th>
+            <th>{t('Нетно','Net','Итого')}</th>
+            <th>{t('Гости','Guests','Гости')}</th>
+            <th>{t('Отменени','Cancelled','Отмены')}</th>
+          </tr></thead>
+          <tbody>{[...Object.entries(data.channels),['total',data.totals]].map(([key,row])=>
+            key==='unknown' && !row.total ? null : <tr key={key} data-bookings={key}>
+              <th scope="row">{labels[key] || t('Общо','Total','Всего')}</th>
+              <td>{row.total}</td><td>{row.bookings}</td><td>{row.guests}</td><td>{row.cancelled}</td>
+            </tr>)}</tbody>
+        </table>
+        <p>{t('По дата на посещение. Нетно и гости са без отменени и неявявания. Онлайн включва сайта и приложението.',
+          'By scheduled date. Net bookings and guests exclude cancellations and no-shows. Online includes web and app.',
+          'По дате визита. «Итого» и гости — без отмен и неявок. Онлайн включает сайт и приложение.')}</p>
+      </section>
+      <h3 className="rp-part">{t('Реални посещения','Recorded visits','Фактические посещения')}</h3>
       <div className="rp-summary">{entries.map(([key,label,value,caption]) => <div data-report={key} key={key}>
         <span>{label}</span><strong>{value}</strong><small>{caption}</small>{trend(key)}</div>)}</div>
+      <div className="rp-outcomes">
+        <span>{t('Посетени резервации','Attended bookings','Пришли по брони')} <b>{data.visits}</b></span>
+        <span>{t('Гости с резервация','Booked guests served','Гости по брони')} <b>{data.guests-data.sources.walkIn.guests}</b></span>
+        <span>{t('Гости без резервация','Walk-in guests','Гости без брони')} <b>{data.sources.walkIn.guests}</b></span>
+        <span>{t('Резервации без отметка','Unmarked bookings','Брони без отметки')} <b>{data.totals.bookings-data.visits}</b></span>
+      </div>
+      <p>{t('Явката включва само посетени резервации и неявявания. Бъдещите резервации не са посещения.',
+        'Attendance uses attended bookings and no-shows only. Future bookings do not count as visits.',
+        'Явка рассчитана по визитам с бронью и неявкам. Будущие брони не считаются визитами.')}</p>
+      <h3 className="rp-part">{t('Анализ по периоди и източници','Period and source analysis','Аналитика по периодам и источникам')}</h3>
+      <section className="rp-surface rp-bookings">
+        <h3>{t('Резервации без отменени и неявявания','Bookings excluding cancellations and no-shows','Брони без отмен и неявок')}</h3>
+        {comparison ? <>
+          <p>{t('Спрямо','Compared with','Сравнение с периодом')} {comparison.bounds.join(' – ')}</p>
+          <table><thead><tr><th>{t('Източник','Source','Источник')}</th><th>{t('Преди','Previous','Было')}</th><th>{t('Сега','Current','Стало')}</th><th>Δ</th></tr></thead>
+            <tbody>{[...Object.keys(data.channels),'total'].map(key=>{
+              const count = report => (key==='total' ? report.totals : report.channels[key]).bookings;
+              const before=count(comparison.prior), now=count(data);
+              if(key==='unknown' && !before && !now) return null;
+              return <tr key={key}><th scope="row">{labels[key] || t('Общо','Total','Всего')}</th>
+                <td>{before}</td><td>{now}</td><td>{now>before?'+':''}{now-before}</td></tr>;
+            })}</tbody>
+          </table>
+        </> : <p>{t('Изберете период за сравнение.','Choose a date range to compare.','Выберите период для сравнения.')}</p>}
+        {data.monthly.size>0 && <details open={!comparison}>
+          <summary>{t('По месеци с резервации','Months with bookings','По месяцам с бронями')}</summary>
+          <table><thead><tr><th>{t('Месец','Month','Месяц')}</th><th>{t('Нетно','Net','Итого')}</th><th>{t('Гости','Guests','Гости')}</th><th>{t('Посетени','Attended','Пришли')}</th></tr></thead>
+            <tbody>{Array.from(data.monthly.keys()).sort().reverse().map(month=>{
+              const row=data.monthly.get(month);
+              return <tr key={month}><th scope="row">{month}</th><td>{row.bookings}</td><td>{row.guests}</td><td>{row.attended}</td></tr>;
+            })}</tbody>
+          </table>
+        </details>}
+      </section>
       {comparison && <details className="rp-compare">
         <summary>{t('Предходен период','Previous period','Предыдущий период')} · {comparison.bounds.join(' – ')}</summary>
         {['guests','parties',...(pro ? ['paid','paidCount'] : [])].map((key,i) => {
@@ -149,7 +209,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
             t('Няма отбелязани посещения.','No recorded visits.','Нет отмеченных визитов.')}</p>
         </section>
         <section className="rp-surface">
-          <h3>{t('Източник','Source','Источник')}<button className="rp-switch" onClick={()=>setByGuests(!byGuests)}>
+          <h3>{t('Посещения по източник','Visits by source','Визиты по источникам')}<button className="rp-switch" onClick={()=>setByGuests(!byGuests)}>
             {byGuests ? t('Гости','Guests','Гости') : t('Компании','Parties','Компании')} ⇄</button></h3>
           {Object.values(data.sources).filter(row => row.key !== 'unknown' || row.parties).map(row => {
             const count = byGuests ? row.guests : row.parties;
@@ -161,14 +221,6 @@ export default function Reports({ reservations, cancelled, orders, pro, language
           })}
         </section>
       </div>
-      <div className="rp-outcomes">
-        <span>{t('Посетени резервации','Attended bookings','Пришли по брони')} <b>{data.visits}</b></span>
-        <span>{t('Отменени','Cancelled','Отмены')} <b>{data.cancelled}</b></span>
-        <span>{t('Без отметка за посещение','No visit recorded','Без отметки о визите')} <b>{data.unmarked}</b></span>
-      </div>
-      <p>{t('Явката включва само посетени резервации и неявявания. Бъдещите резервации не са посещения.',
-        'Attendance uses attended bookings and no-shows only. Future bookings do not count as visits.',
-        'Явка рассчитана по визитам с бронью и неявкам. Будущие брони не считаются визитами.')}</p>
       {pro && <>
         <div className="rp-outcomes">
           <span>{t('Отворени','Open','Открытые')} · {data.openCount} <b>{money(data.open)}</b></span>
