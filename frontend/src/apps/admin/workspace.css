@@ -109,3 +109,34 @@ html[data-theme=light] .admin-page [data-admin-link] > span:last-child > span:la
   .admin-page .admin-group-links button[data-admin-link] > span:last-child {width:100%}
   .admin-page .admin-group-heading p {display:none}
 }
+
+.section-links,.stock-plan,.staff-roles {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.section-links {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;margin-bottom:20px}
+.section-links button,.staff-roles button {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;background:#cda7640d;border:1px solid #cda76440;border-radius:16px;padding:10px 15px;text-align:left;font-size:15px;font-weight:600}
+.section-links button:hover,.staff-roles button:hover {background:#d9ae6520}
+.section-links button span:last-child {font-size:20px;opacity:.72}
+.section-links small,.stock-plan small {display:block;font-weight:400;font-size:14px;opacity:.8;margin-top:3px}
+.section-destination {scroll-margin-top:110px;min-width:0}
+.section-destination:focus {outline:2px solid #bd904d;outline-offset:3px}
+.staff-roles {display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.staff-roles button {border-radius:24px;padding:8px 13px;font-size:14px}
+.staff-roles button[aria-pressed=true] {background:#edc789;color:#291c0d}
+.staff-roles span {opacity:.78}
+.stock-plan {border:1px solid #cda76440;border-radius:22px;overflow:hidden}
+.stock-plan header,.stock-plan article {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px clamp(14px,3vw,28px)}
+.stock-plan article,.stock-plan details {border-top:1px solid #cda76430}
+.stock-plan header {background:linear-gradient(115deg,#dbab5622,#84c6a314);flex-wrap:wrap}
+.stock-plan h3 {font-weight:600;font-size:19px}
+.stock-plan header strong {font-size:26px}
+.stock-plan article>div:last-child {text-align:right;min-width:30%}
+.stock-plan>p,.stock-plan details {padding:14px 20px;font-size:14px}
+.stock-plan>p {background:#e6906615}
+.stock-plan summary {cursor:pointer}
+.stock-track {width:min(180px,100%);height:5px;border-radius:5px;overflow:hidden;background:#d6a16533;margin-top:9px}
+.stock-track i {display:block;height:100%;background:#c49956}
+.stock-overview button {min-width:0;overflow-wrap:anywhere}
+@media (max-width:560px) {
+  .stock-overview button {padding:12px;border-radius:16px}
+  .stock-overview button>div:first-child {letter-spacing:.04em;font-size:11px}
+  .stock-overview button>div:nth-child(2) {font-size:20px;margin-top:5px}
+}

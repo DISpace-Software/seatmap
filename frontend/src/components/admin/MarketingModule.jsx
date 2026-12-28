@@ -1,3 +1,4 @@
+import { SectionLinks } from './SectionLinks.jsx';
 /** Marketing feature UI; authentication and tenant headers are supplied by adminFetch. */
 import React from 'react';
 import { adminLocalText } from '../../i18n/adminText.js';
@@ -250,11 +251,16 @@ export function MarketingModule({ adminLanguage, adminFetch, restaurantName, tod
           </div>
         </div>
 
+        <SectionLinks links={campaignMeta.map(([key,label])=>{
+          const campaign = getCampaign(key);
+          const enabled = campaign.enabled ?? campaign.Enabled;
+          return ['campaign-'+key,label,enabled ? adminLocalText(adminLanguage,'Активна','Enabled','Включена') : adminLocalText(adminLanguage,'Изключена','Disabled','Выключена')];
+        })}/>
         <div className="grid gap-5 xl:grid-cols-3">
           {campaignMeta.map(([key, label, fields]) => {
             const campaign = getCampaign(key);
             return (
-              <div key={key} className="rounded-[28px] border border-white/10 bg-white/[0.04] p-5">
+              <div key={key} id={"campaign-"+key} tabIndex={-1} className="section-destination rounded-[28px] border border-white/10 bg-white/[0.04] p-5">
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
                     <div className="section-kicker">{label}</div>

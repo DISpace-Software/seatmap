@@ -83,6 +83,23 @@ export default function Reports({ reservations, cancelled, orders, pro, language
       ['average',t('Средна сметка','Average bill','Средний чек'),data.paidCount ? money(data.paid/data.paidCount) : '—',t('Само платени','Paid bills only','Только оплаченные')]
     ] : [])
   ];
+  function trend(key) {
+    if (!comparison) return null;
+    const metric = row => {
+      if (key==='rate') return row.attendance;
+      if (key==='average') return row.paidCount ? row.paid/row.paidCount : null;
+      return row[key];
+    };
+    const prior = metric(comparison.prior);
+    const current = metric(data);
+    if (prior==null || current==null) return null;
+    const points = key==='rate';
+    if (!points && prior===0) return null;
+    const difference = points ? current-prior : (current-prior)/prior;
+    const label = new Intl.NumberFormat(language,{style:points?'decimal':'percent',signDisplay:'exceptZero',maximumFractionDigits:1}).format(difference);
+    return <span className="rp-trend"><b data-direction={Math.sign(difference)}>{label}{points && t(' п.п.',' pp',' п.п.')}</b>
+      {t('спрямо предходния период','vs previous period','к прошлому периоду')}</span>;
+  }
   const badRange = period === 'range' && (!from || !to || from > to);
   return <section className="rp luxury-panel" aria-busy={loading}>
     <header className="rp-head">
@@ -106,7 +123,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
       stale ? <p role="alert">{t('Непълни данни.','Incomplete data.','Данные неполные.')} <button onClick={refresh}>{t('Обнови','Retry','Обновить')}</button></p> :
       loading ? <p role="status">{t('Зареждане…','Loading…','Загрузка…')}</p> : <>
       <div className="rp-summary">{entries.map(([key,label,value,caption]) => <div data-report={key} key={key}>
-        <span>{label}</span><strong>{value}</strong><small>{caption}</small></div>)}</div>
+        <span>{label}</span><strong>{value}</strong><small>{caption}</small>{trend(key)}</div>)}</div>
       {comparison && <details className="rp-compare">
         <summary>{t('Предходен период','Previous period','Предыдущий период')} · {comparison.bounds.join(' – ')}</summary>
         {['guests','parties',...(pro ? ['paid','paidCount'] : [])].map((key,i) => {

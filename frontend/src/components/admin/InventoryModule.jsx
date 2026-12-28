@@ -1,3 +1,4 @@
+import { StockPlan } from './StockPlan.jsx';
 import { portionLimit } from '../../domain/reports/operations.js';
 /** Inventory and recipe feature UI; the server owns stock accounting and audit confirmation. */
 import React from 'react';
@@ -144,7 +145,14 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
   }[adminLanguage] || {
     title: "Склад",
     subtitle: "Ингредиенты, рецептуры, движения склада, ревизии и себестоимость блюд.",
-    ingredients: "Ингредиенты",
+    items: "Ингредиенты",
+    name: "Название",
+    category: "Категория",
+    stock: "Остаток",
+    min: "Минимум",
+    cost: "Цена за единицу",
+    edit: "Редактировать",
+    cancel: "Отмена",
     recipes: "Рецептуры",
     movements: "Движения",
     audits: "Ревизии",
@@ -492,7 +500,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     const confirmed = window.confirm(
       adminLanguage === "bg"
         ? "Да се създадат ли тестови ингредиенти и рецептури? Съществуващите рецепти няма да се презапишат."
-        : "Create test ingredients and recipes? Existing recipes will not be overwritten."
+        : adminLanguage === "ru" ? "Создать тестовые ингредиенты и рецептуры? Существующие рецептуры сохранятся." : "Create test ingredients and recipes? Existing recipes will not be overwritten."
     );
     if (!confirmed) return;
 
@@ -573,12 +581,14 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
           ))}
         </div>
 
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {section === "low" && <StockPlan items={lowStockItems} language={adminLanguage}/>}
+
+        <div className="grid gap-3 grid-cols-2 xl:grid-cols-4 stock-overview">
           {[
-            [tr.dashboard, formatEuroAmount(inventoryValue), adminLanguage === "bg" ? "стойност на наличностите" : "stock value"],
-            [tr.low, lowStockItems.length, adminLanguage === "bg" ? "артикула под минимум" : "items below minimum"],
-            [tr.recipes, recipeSummary.length - missingRecipeCount, adminLanguage === "bg" ? "готови рецептури" : "ready recipes"],
-            [tr.recipeAttention, missingRecipeCount, adminLanguage === "bg" ? "липсващи или за преглед" : "missing or needs review"],
+            [tr.dashboard, formatEuroAmount(inventoryValue), adminLanguage === "bg" ? "стойност на наличностите" : adminLanguage === "ru" ? "стоимость запасов" : "stock value"],
+            [tr.low, lowStockItems.length, adminLanguage === "bg" ? "на или под минимума" : adminLanguage === "ru" ? "на минимуме или ниже" : "at or below minimum"],
+            [tr.recipes, recipeSummary.length - missingRecipeCount, adminLanguage === "bg" ? "готови рецептури" : adminLanguage === "ru" ? "готовые рецептуры" : "ready recipes"],
+            [tr.recipeAttention, missingRecipeCount, adminLanguage === "bg" ? "липсващи или за преглед" : adminLanguage === "ru" ? "нет рецептуры или нужна проверка" : "missing or needs review"],
           ].map(([label, value, hint], index) => (
             <button type="button" key={label} onClick={() => {
               setAttentionOnly(index === 3);
@@ -591,19 +601,23 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
           ))}
         </div>
 
+        {section === "recipes" && <details>
+          <summary className="cursor-pointer py-3">{adminLanguage === "bg" ? "Тестови рецептури" : adminLanguage === "ru" ? "Тестовые рецептуры" : "Test recipes"}</summary>
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-[#c9a56a]/20 bg-[#c9a56a]/10 p-4">
           <div>
-            <div className="text-sm font-semibold text-[#fff4df]">{adminLanguage === "bg" ? "Тестови рецептури" : "Test recipes"}</div>
+            <div className="text-sm font-semibold text-[#fff4df]">{adminLanguage === "bg" ? "Тестови рецептури" : adminLanguage === "ru" ? "Тестовые рецептуры" : "Test recipes"}</div>
             <div className="mt-1 text-xs text-white/45">
               {adminLanguage === "bg"
                 ? "Запълва склада с примерни ингредиенти и рецепти за текущото меню, без да презаписва съществуващи рецепти."
-                : "Fills inventory with sample ingredients and recipes for the current menu without overwriting existing recipes."}
+                : adminLanguage === "ru" ? "Добавляет примеры ингредиентов и рецептур в текущий склад. Существующие рецептуры сохраняются." : "Fills inventory with sample ingredients and recipes for the current menu without overwriting existing recipes."}
             </div>
           </div>
           <button type="button" onClick={seedTestRecipes} className="luxury-button rounded-2xl px-4 py-3 text-sm font-semibold">
             {tr.seed}
           </button>
         </div>
+
+        </details>}
 
         {section === "items" && (
           <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
@@ -898,23 +912,6 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
           </div>
         )}
 
-        {section === "low" && (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {lowStockItems.map((item) => (
-              <div key={item.id || item.Id} className="rounded-[24px] border border-red-300/30 bg-red-500/12 p-4">
-                <div className="text-lg font-semibold text-red-50">{item.name || item.Name}</div>
-                <div className="mt-1 text-sm text-red-100/70">{item.category || item.Category}</div>
-                <div className="mt-4 text-2xl font-semibold text-red-100">{item.currentQuantity ?? item.CurrentQuantity} {item.unit || item.Unit}</div>
-                <div className="text-sm text-red-100/55">{tr.min}: {item.minimumQuantity ?? item.MinimumQuantity} {item.unit || item.Unit}</div>
-              </div>
-            ))}
-            {lowStockItems.length === 0 && (
-              <div className="rounded-3xl border border-emerald-300/20 bg-emerald-400/10 p-6 text-emerald-100">
-                {adminLanguage === "bg" ? "Няма ниски остатъци." : "No low stock items."}
-              </div>
-            )}
-          </div>
-        )}
       </div>
     </Panel>
   );
