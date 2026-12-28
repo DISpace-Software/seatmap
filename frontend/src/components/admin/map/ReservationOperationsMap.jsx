@@ -91,6 +91,7 @@ export function ReservationOperationsMap({
   const mapZones = geometry.zones;
   const { closedAreas, loaded: zonesLoaded } = useSeasonalZones();
   const [selectedReservationId, setSelectedReservationId] = React.useState(null);
+  const [showTimes,setShowTimes] = React.useState(false);
   const [selectedTableId, setSelectedTableId] = React.useState(null);
   const [cofeinViewId, setCofeinViewId] = React.useState("");
   const [mapFocusRequestId, setMapFocusRequestId] = React.useState(0);
@@ -852,7 +853,7 @@ export function ReservationOperationsMap({
 
   const MapViewport = legacySection ? SectionMapViewport : UnifiedMapViewport;
   const toolbar = expanded => !ordersOnly && (
-    <ShiftTools language={language} date={mapDate} today={todayDate} now={now}
+    <ShiftTools showTimes={showTimes} onTimes={setShowTimes} language={language} date={mapDate} today={todayDate} now={now}
       onSelect={toggleReservationSelection} visits={visitsOnMap} onDateChange={onDateChange} expanded={expanded}
       moving={moveReservationId ? moveDraft.original : null} busy={moveBusy} onCancel={cancelMove}
       stale={stale} onRefresh={onRefresh} outdated={moveOutdated} />
@@ -1238,6 +1239,9 @@ export function ReservationOperationsMap({
           {areaTables.filter((table) => cofeinSpatial ? cofeinViewTableIds.has(table.id) : !legacySection || table.area === selectedArea).map((table) => {
             const reservation = liveByTable.get(table.id);
             const bookingCount = ordersOnly ? 0 : schedule.byTable.get(table.id)?.bookings || 0;
+            const nextVisit = showTimes && !moveReservationId && mapDate>=todayDate && bookingCount>0
+              ? schedule.byTable.get(table.id)?.visits.find(visit=>!visit.isWalkIn && !visit.isArrived &&
+                  (!isMapToday || (getReservationMinutesFromNow(visit,now) ?? -1)>=0)) : null;
             const countLabel = adminLocalText(language, "Резервации", "Bookings", "Бронирований");
             const isAdminBlocked = Boolean(findPublicTableHold(publicTableHolds, mapDate, [table.id]));
             const tableOrders = activeOrdersByTable.get(table.id) || [];
@@ -1286,7 +1290,7 @@ export function ReservationOperationsMap({
                 <button
                   type="button"
                   disabled={isMoveMode && !isMoveAllowed}
-                  aria-label={`${text.table} ${table.id}, ${mapQuantity(language, "seats", table.seats)}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}`}
+                  aria-label={`${text.table} ${table.id}, ${mapQuantity(language, "seats", table.seats)}${bookingCount ? `, ${countLabel} ${bookingCount}` : ""}${nextVisit ? ", "+nextVisit.reservedTime : ""}`}
                   aria-pressed={Boolean(isSelectedTable || isMoveSelected)}
                   data-table-code={table.id}
                   data-area={table.area}
@@ -1351,7 +1355,7 @@ export function ReservationOperationsMap({
                 >
                   {cofeinSpatial ? <CofeinTableVisual table={table} placement={placement} status={spatialStatus} selected={isSelectedTable || isMoveSelected} /> : <span className="shift-table-id" data-long={String(table.id).length > 3 || undefined}>{table.id}</span>}
                   {bookingCount > 0 && !isMoveMode && (
-                    <span className="shift-count" data-multiple={bookingCount > 1} aria-hidden="true">{bookingCount}</span>
+                    <span className="shift-count" data-multiple={bookingCount > 1} data-time={nextVisit ? "true":undefined} aria-hidden="true">{nextVisit?.reservedTime?.slice(0,5) || bookingCount}</span>
                   )}
                 </button>
 

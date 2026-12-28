@@ -7,7 +7,22 @@ import { capitalize } from '../../admin/presentation/formatters.js';
 import { Panel } from './AdminPrimitives.jsx';
 import MarketingHistory from './MarketingHistory';
 
-export function MarketingModule({ adminLanguage, adminFetch }) {
+function MailSample({ campaign, adminLanguage, restaurantName, today }) {
+  const values = {
+    guestName:'Анна', discountPercent:campaign.discountPercent ?? campaign.DiscountPercent ?? 0,
+    restaurantName, date:today.split('-').reverse().join('.'),
+    birthdayTiming:adminLocalText(adminLanguage,'днес','today','сегодня'),
+  };
+  const sample = value => String(value || '').replace(/<br\s*\/?>|<\/p>/gi,'\n').replace(/<[^>]*>/g,'')
+    .replace(/{{(\w+)}}/g,(token,key)=>Object.hasOwn(values,key) ? values[key] : token);
+  return <details className="work-note">
+    <summary>{adminLocalText(adminLanguage,'Примерен текст без изпращане','Sample text without sending','Пример текста без отправки')}</summary>
+    <h4 className="my-3 font-semibold">{sample(campaign.subject ?? campaign.Subject)}</h4>
+    <p className="whitespace-pre-wrap">{sample(campaign.htmlTemplate ?? campaign.HtmlTemplate)}</p>
+  </details>;
+}
+
+export function MarketingModule({ adminLanguage, adminFetch, restaurantName, today }) {
   const [historyVersion, setHistoryVersion] = React.useState(0);
   const [settings, setSettings] = React.useState(null);
   const [stats, setStats] = React.useState(null);
@@ -270,6 +285,7 @@ export function MarketingModule({ adminLanguage, adminFetch }) {
                   <textarea name={`marketing.${key}.htmlTemplate`} rows={7} value={campaign.htmlTemplate ?? campaign.HtmlTemplate ?? ""} onChange={(event) => updateCampaign(key, "htmlTemplate", event.target.value)} className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm leading-relaxed outline-none focus:border-amber-300" />
                 </label>
 
+                <MailSample campaign={campaign} adminLanguage={adminLanguage} restaurantName={restaurantName} today={today}/>
                 <div className="mt-3">
                   <div className="mb-2 text-xs text-white/45">{text.tokens}</div>
                   <div className="flex flex-wrap gap-2">

@@ -62,7 +62,11 @@ try {
       return url.origin===origin && file.startsWith(root+path.sep) && existsSync(file)?route.fulfill({path:file}):route.abort();
     });
     await page.addInitScript(({tenant,token})=>sessionStorage.setItem('seatmap:'+tenant+':admin-token',token),{tenant,token});
+    if (width===820) orders[3].totalPrice+=1;
     await page.goto(origin+admin);
+    await page.locator('[name=findSection]').fill('отчёт');
+    assert.equal(await page.locator('[data-admin-link=reports]').count(),1);
+    await page.locator('[name=findSection]').fill('');
     await page.locator('.shift-tasks button').first().click();
     assert.equal(await page.locator('[name=reservationStatusFilter]').inputValue(),'Pending');
     if(width<1280){
@@ -84,8 +88,17 @@ try {
     await page.evaluate(()=>window.scrollTo(0,0));
     if(screenshots) await page.screenshot({path:path.join(screenshots,'reports-'+width+'.png'),fullPage:true,animations:'disabled'});
     assert.deepEqual(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('.rp,.rp-surface,.rp-controls')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className)),[]);
-    await page.locator('.rp-compare summary').click();
-    assert.equal(await page.locator('.rp-compare div').count(),4);
+    if(width===820) {
+      await page.locator('[data-report-discrepancies] summary').click();
+      await page.locator('[data-report-discrepancies] button').click();
+      const bill=page.locator('[data-bill-id="4"]');
+      await bill.locator('[aria-expanded=true]').first().waitFor();
+      await bill.getByRole('button',{name:/К отчёту/}).click();
+      await guests.waitFor();
+      orders[3].totalPrice-=1;
+    }
+    await page.locator('.rp-compare:not([data-report-discrepancies]) summary').click();
+    assert.equal(await page.locator('.rp-compare:not([data-report-discrepancies]) div').count(),4);
     await page.locator('.rp-cost button').click();
     await page.locator('.rp-cost [role=status]').waitFor();
     assert.match(await page.locator('.rp-cost [role=status]').innerText(),/1 \/ 6/);
@@ -98,6 +111,9 @@ try {
     await page.locator('.section-switch select').selectOption('orders');
     await page.locator('.shift-filters button').nth(1).click();
     assert.equal(await page.locator('.shift-filters b').innerText(),'2');
+    await page.locator('[name=orderSearch]').fill('Бурата');
+    assert.equal(await page.locator('.shift-filters b').innerText(),'1');
+    await page.locator('[name=orderSearch]').fill('');
     if(width===820) {
       for(role of ['Kitchen','Bar']) {
         await page.reload();

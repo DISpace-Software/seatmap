@@ -26,7 +26,7 @@ function VisitImpact({ rows, labels, visitsReady }) {
       </p>
     );
   return (
-    <details className="av-impact">
+    <details className="av-impact" open={rows.length<=3}>
       <summary>
         {labels.bookings} · {rows.length} / {labels.guests} · {guestCount(rows)}
       </summary>
@@ -362,7 +362,7 @@ export default function AvailabilityDialog({
         : mode === 'hours' && ids.length
           ? affectedVisits(index, { ...draft, startDate: draft.reservedDate, endDate: draft.reservedDate, tableIds: ids })
           : activating
-            ? periods.flatMap((p) => affectedVisits(index, p))
+            ? [...new Map(periods.flatMap((p) => affectedVisits(index, p)).map(row=>[row.id,row])).values()]
             : null;
   const toggleLabel = config.enabled ? labels.pause : labels.resume;
   const newLabel = t('Запази', 'Save', 'Сохранить');

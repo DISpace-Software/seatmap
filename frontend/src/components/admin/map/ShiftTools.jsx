@@ -36,7 +36,7 @@ export function VisitList({ visits, language, onSelect, today, now }) {
   );
 }
 
-function VisitSearch({ visits, language, onSelect, onClose, date, today, now, focusSearch }) {
+function VisitSearch({ showTimes, onTimes, visits, language, onSelect, onClose, date, today, now, focusSearch }) {
   const [query, setQuery] = useState('');
   const t = (...labels) => adminLocalText(language, ...labels);
   const [filter, setFilter] = useState('all');
@@ -69,6 +69,9 @@ function VisitSearch({ visits, language, onSelect, onClose, date, today, now, fo
               </button>
             ))}
           </div>
+          {onTimes && <button type="button" className="shift-time-toggle" role="switch" aria-checked={showTimes}
+            onClick={()=>onTimes(!showTimes)}>
+            {t('Следващ час върху масите','Show next booking time on tables','Время следующей брони на столах')}</button>}
           <div role="status">{date.split('-').reverse().join('.')} · {t('Посещения','Visits','Визиты')} {filtered.length} / {visits.length}</div>
         </div>
         {!filtered.length && <p>{t('Няма съвпадения за деня.', 'No matches for this day.', 'За этот день ничего не найдено.')}</p>}
@@ -78,7 +81,7 @@ function VisitSearch({ visits, language, onSelect, onClose, date, today, now, fo
   );
 }
 
-export function ShiftTools({ language, date, today, now, onDateChange, onSelect, visits, expanded, moving,
+export function ShiftTools({ showTimes, onTimes, language, date, today, now, onDateChange, onSelect, visits, expanded, moving,
   busy, onCancel, stale, onRefresh, outdated }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const t = (...labels) => adminLocalText(language, ...labels);
@@ -128,7 +131,7 @@ export function ShiftTools({ language, date, today, now, onDateChange, onSelect,
       {stale && <button className="shift-stale" type="button" onClick={onRefresh}>
         {t('Данните не са актуални · Обнови', 'Data may be out of date · Refresh', 'Данные могли устареть · Обновить')}
       </button>}
-      {searchOpen && <VisitSearch focusSearch={searchOpen === 'search'} visits={visits} language={language} onSelect={onSelect} onClose={() => setSearchOpen(false)}
+      {searchOpen && <VisitSearch showTimes={showTimes} onTimes={date>=today ? onTimes:null} focusSearch={searchOpen === 'search'} visits={visits} language={language} onSelect={onSelect} onClose={() => setSearchOpen(false)}
         date={date} today={date === today} now={now} />}
     </div>
   );

@@ -37,3 +37,10 @@ test('portion forecast aggregates repeated lines and handles fractional units', 
   assert.equal(portionLimit([],lines),null);
   assert.equal(portionLimit(items,[]),null);
 });
+
+test('report links to the paid bill whose total differs from its active lines', () => {
+  const bill={id:81,tableLabel:'7',status:'Paid',reservationId:1,totalPrice:15,
+    items:[{unitPrice:3,quantity:4,name:'Tea'},{unitPrice:3,quantity:1,status:'Cancelled'}]};
+  const data=reportData([{id:1,reservedDate:'2026-01-01'}],[bill,{...bill,id:82,status:'New'}],['','']);
+  assert.deepEqual(data.discrepancies,[{id:81,table:'7',lines:1200,billed:1500}]);
+});

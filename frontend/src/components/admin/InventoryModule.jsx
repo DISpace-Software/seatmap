@@ -12,6 +12,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
   const [items, setItems] = React.useState([]);
   const [movements, setMovements] = React.useState([]);
   const [audits, setAudits] = React.useState([]);
+  const [lowOnly,setLowOnly] = React.useState(false);
   const [attentionOnly, setAttentionOnly] = React.useState(false);
   const [recipeSummary, setRecipeSummary] = React.useState([]);
   const [selectedMenuItemId, setSelectedMenuItemId] = React.useState("");
@@ -517,7 +518,7 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
     const text = `${item.name || item.Name} ${item.category || item.Category}`.toLowerCase();
     const matchesSearch = !search.trim() || text.includes(search.trim().toLowerCase());
     const matchesCategory = categoryFilter === "all" || (item.category || item.Category) === categoryFilter;
-    return matchesSearch && matchesCategory;
+    return matchesSearch && matchesCategory && (!lowOnly || item.isLowStock || item.IsLowStock);
   });
   const limit = portionLimit(items, recipeLines);
   const lowStockItems = items.filter((item) => item.isLowStock || item.IsLowStock);
@@ -637,6 +638,12 @@ export function InventoryModule({ adminLanguage, adminFetch, menuItems, loadMenu
                   <option value="all">{tr.allCategories}</option>
                   {itemCategories.map((category) => <option key={category} value={category}>{category}</option>)}
                 </select>
+              </div>
+              <div className="work-switch">
+                <button type="button" aria-pressed={lowOnly} onClick={()=>setLowOnly(value=>!value)}>{tr.low} · {lowStockItems.length}</button>
+                <span>{visibleItems.length} / {items.length}</span>
+                {(lowOnly || search || categoryFilter!=="all") && <button type="button" onClick={()=>{setLowOnly(false);setSearch("");setCategoryFilter("all");}}>
+                  {adminLanguage==="ru"?"Сбросить":adminLanguage==="bg"?"Изчисти":"Reset"}</button>}
               </div>
               <div className="max-h-[620px] space-y-2 overflow-y-auto pr-1">
                 {visibleItems.map((item) => (
