@@ -460,8 +460,8 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
         const normalized = rows.map(normalizeReservation);
         const active = normalized.filter(row => row.status !== "Cancelled");
         setCancelledRows(normalized.filter(row => row.status === "Cancelled" && isParty(row))
-          .map(({ id, reservedDate, status, isNoShow, guestCount, isWalkIn }) =>
-            ({ id, reservedDate, status, isNoShow, guestCount, isWalkIn })));
+          .map(({ id, reservedDate, status, isNoShow, guestCount, isWalkIn, bookingOrigin }) =>
+            ({ id, reservedDate, status, isNoShow, guestCount, isWalkIn, bookingOrigin })));
         if (canAccessCustomers) {
           const online = active.filter(row => row.bookingOrigin === "guest" && ["Approved", "Pending"].includes(row.status));
           const alerts = newGuestAlerts(previousGuestIds.current, online, sofiaDate(new Date()));

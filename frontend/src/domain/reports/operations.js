@@ -34,14 +34,33 @@ export function averageFeedback(rows) {
 }
 
 export function reportData(reservations, orders, bounds) {
+  const bookingCounts = () => ({total:0, bookings:0, guests:0, attended:0, cancelled:0, noShows:0});
+  const channels = Object.fromEntries(['guest','staff','waitlist','unknown'].map(key=>[key,bookingCounts()]));
+  const totals = bookingCounts();
+  const monthly = new Map();
   const sources = Object.fromEntries(['guest','staff','waitlist','walkIn','unknown'].map(key => [key, { key, parties: 0, guests: 0 }]));
   const weekdays = Array(7).fill(0);
   const dates = new Map();
-  const result = { guests: 0, parties: 0, visits: 0, noShows: 0, cancelled: 0, unmarked: 0,
+  const result = { channels, totals, monthly, guests: 0, parties: 0, visits: 0, noShows: 0, cancelled: 0, unmarked: 0,
     paid: 0, paidCount: 0, closed: 0, closedCount: 0, open: 0, openCount: 0, mismatches: 0, discrepancies: [], weekdays, sources };
   for (const row of reservations) {
     dates.set(row.id, row.reservedDate);
     if (!isParty(row) || !inPeriod(row.reservedDate, bounds)) continue;
+    if (!row.isWalkIn) {
+      const channel = Object.hasOwn(channels,row.bookingOrigin) ? channels[row.bookingOrigin] : channels.unknown;
+      const month = row.reservedDate.slice(0,7);
+      if (!monthly.has(month)) monthly.set(month,bookingCounts());
+      for (const counts of [totals,channel,monthly.get(month)]) {
+        counts.total++;
+        if (row.isNoShow) counts.noShows++;
+        else if (row.status==='Cancelled') counts.cancelled++;
+        else {
+          counts.bookings++;
+          counts.guests += Number(row.guestCount);
+          if (row.isArrived || row.hasCompletedVisit) counts.attended++;
+        }
+      }
+    }
     if (row.isNoShow) { if (!row.isWalkIn) result.noShows++; continue; }
     if (row.status === 'Cancelled') { if (!row.isWalkIn) result.cancelled++; continue; }
     if (!row.isArrived && !row.hasCompletedVisit) { result.unmarked++; continue; }
@@ -56,7 +75,7 @@ export function reportData(reservations, orders, bounds) {
     weekdays[index] += guests;
   }
   const known = result.visits + result.noShows;
-  result.attendance = known ? Math.round(100 * result.visits / known) : null;
+  result.attendance = known ? Math.round(10000 * result.visits / known)/100 : null;
 
   const waiters = new Map(), products = new Map();
   for (const order of orders) {

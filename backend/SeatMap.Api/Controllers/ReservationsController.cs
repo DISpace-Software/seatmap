@@ -107,7 +107,7 @@ public class ReservationsController : ControllerBase, IAsyncActionFilter
         string? CreatedByAdminName, bool IsWalkIn, string? InternalNote, bool IsArrived,
         bool IsNoShow, bool IsBlacklisted, string Status, DateTime CreatedAtUtc,
         string BookingOrigin, List<string> TableIds,
-        [property: JsonIgnore] int? CustomerProfileId, [property: JsonIgnore] bool HasCompletedVisit)
+        [property: JsonIgnore] int? CustomerProfileId, bool HasCompletedVisit)
     {
         [JsonIgnore] public CustomerSignal? Signal { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? IsVip => Signal?.IsVip;

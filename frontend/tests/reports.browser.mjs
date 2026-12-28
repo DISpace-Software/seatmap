@@ -83,7 +83,10 @@ try {
     if(width===390) await page.evaluate(()=>document.documentElement.dataset.theme='light');
     const guests=page.locator('[data-report=guests] strong');
     await guests.waitFor();
+    assert.deepEqual(await page.locator("[data-bookings=total] td").allTextContents(),["45","41","138","1"]);
     assert.equal(Number(await guests.innerText()),reservations.slice(4).reduce((sum,r)=>sum+r.guestCount,0));
+    assert.equal(await page.locator('.rp-part').count(),3);
+    assert.deepEqual(await page.locator('.rp-bookings details tbody td').allTextContents(),['41','138','33']);
     assert.equal(await page.locator('.rp-bars button').count(),7);
     await page.evaluate(()=>window.scrollTo(0,0));
     if(screenshots) await page.screenshot({path:path.join(screenshots,'reports-'+width+'.png'),fullPage:true,animations:'disabled'});
@@ -95,6 +98,7 @@ try {
       await bill.locator('[aria-expanded=true]').first().waitFor();
       await bill.getByRole('button',{name:/К отчёту/}).click();
       await guests.waitFor();
+    assert.deepEqual(await page.locator("[data-bookings=total] td").allTextContents(),["45","41","138","1"]);
       orders[3].totalPrice-=1;
     }
     await page.locator('.rp-compare:not([data-report-discrepancies]) summary').click();
