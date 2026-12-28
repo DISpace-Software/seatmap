@@ -12,7 +12,7 @@ public sealed record PickupRequest(Guid RequestId, string GuestName, string Phon
 public sealed record PickupItem(string Key, int Quantity, int PriceMinor);
 public sealed record LunchItem(string Name, int Quantity);
 public sealed record PickupUpdate(string Status, string ExpectedStatus, bool ConfirmedByPhone = false,
-    LunchPrice[]? LunchPrices = null);
+    LunchPrice[]? LunchPrices = null, string? DeclineReason = null);
 public sealed record LunchPrice(string Key, int PriceMinor);
 public sealed record OrderLine(string Key, string Name, int? PriceMinor, int Quantity);
 
@@ -36,6 +36,11 @@ internal sealed record StoredPickup(PickupReceipt Receipt, string GuestName, str
     public string Email { get; init; } = "";
     public string Language { get; init; } = "bg";
     public string? EmailStatus { get; init; }
+
+    public DateTime? AcceptedAtUtc { get; init; }
+    public DateTime? ReadyAtUtc { get; init; }
+    public DateTime? ClosedAtUtc { get; init; }
+    public string? DeclineReason { get; init; }
 
     internal object ForStaff() => new
     {

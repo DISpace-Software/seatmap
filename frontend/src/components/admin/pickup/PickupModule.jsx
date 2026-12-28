@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminLocalText } from '../../../i18n/adminText.js';
 import { usePickupData } from './api.js';
 import { clock } from './logic.js';
+import History from './History.jsx';
 import Orders from './Orders.jsx';
 import Settings from './Settings.jsx';
 import Lunch from './Lunch.jsx';
@@ -44,6 +45,8 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
   };
   const labels = {
     orders: t('Поръчки', 'Orders', 'Заказы'),
+    history: t('История','History','История'),
+    statistics: t('Статистика','Statistics','Статистика'),
     lunch: t('Обедно меню', 'Lunch menu', 'Обеденное меню'),
     settings: t('Настройки', 'Settings', 'Настройки'),
     pickup: t('За вкъщи', 'Pickup', 'Самовывоз'),
@@ -52,7 +55,7 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
   const shared = { t, adminFetch, drafts, discard, now, language };
   return <section className="pk-admin" data-admin-swipe-lock="true" aria-label={labels.pickup}>
     {canEdit && <nav aria-label={labels.pickup} className="pk-tabs">
-      {['orders', 'lunch', 'settings'].map(key =>
+      {['orders', 'history', 'statistics', 'lunch', 'settings'].map(key =>
         <button key={key} type="button" aria-pressed={tab === key} data-pickup-tab={key} onClick={() => switchTab(key)}>
           {labels[key]}
           {key === 'orders' && tab !== key && <PickupBadge pending={pending} language={language} />}
@@ -74,6 +77,8 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
       <Orders {...shared} active={tab === 'orders'} refresh={refresh} focusKey={focusKey}
         focusId={focusOrder?.id} onOrderChanged={onOrderChanged} />
     </div>
+    {canEdit && (tab === 'history' || tab === 'statistics') &&
+      <History {...shared} zone={zone} stats={tab === 'statistics'} />}
     {canEdit && config && <>
       <div hidden={tab !== 'lunch'}>
         {lunchOpened && <Lunch {...shared} config={config} onSettings={() => switchTab('settings')} />}

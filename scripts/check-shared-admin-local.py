@@ -259,7 +259,7 @@ def main():
               priced['totalMinor'] == ordered['totalMinor'] and not priced['needsPricing'] and
               priced['hasLunch'] and priced['items'][1]['name'] == dish['name'])
         expect(queue + '/' + priced['id'], method='PATCH', token=cf,
-               data=dict(expectedStatus='pending', status='declined'))
+               data=dict(expectedStatus='pending', status='declined', declineReason='guest'))
         expect(settings, token=cf, method='PUT', data=dict(original, revision=current['revision']))
         expect(checkout, method='POST', data=dict(payload, requestId=str(uuid.uuid4())), expected=409)
         approve = dict(expectedStatus='pending', status='accepted', confirmedByPhone=True,
@@ -273,6 +273,15 @@ def main():
               accepted['totalMinor'] == total - (total * 10 + 50) // 100)
         for previous, status in [('accepted', 'ready'), ('ready', 'completed')]:
             expect(queue + '/' + receipt['id'], method='PATCH', token=cf, data=dict(expectedStatus=previous, status=status))
+        archive = queue + '/history?from=' + day + '&to=' + day
+        expect(archive, expected=401)
+        expect(queue + '/history?from=2025-01-01&to=2026-01-02', token=cf, expected=400)
+        history = expect(archive, token=cf)
+        check('pickup history isolates tenants and records events without credentials',
+              len(history) == 2 and expect(archive, tenant=CASA, token=ca) == [] and
+              any(r.get('declineReason') == 'guest' for r in history) and
+              any(r.get('acceptedAtUtc') and r.get('readyAtUtc') and r.get('closedAtUtc') for r in history)
+              and all(not set(r).intersection({'requestHash','tokenHash','requestId'}) for r in history))
         expect('/api/branding', token=cf, method='PUT', data=branding)
         check('client retry after closure returns the existing completed receipt',
               expect(checkout, method='POST', data=payload)['status'] == 'completed')

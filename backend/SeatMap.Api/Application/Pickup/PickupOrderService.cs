@@ -186,10 +186,12 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             .OrderBy(x => x.UpdatedAtUtc).Take(20).ToListAsync(ct);
         foreach (var row in expired)
         {
-            var receipt = Parse(row.Value).Receipt;
+            var saved = Parse(row.Value);
+            var receipt = saved.Receipt;
             row.Key = $"pickup:archive:v1:{row.Id}";
             row.Value = JsonSerializer.Serialize(new
             {
+                saved.AcceptedAtUtc, saved.ReadyAtUtc, saved.ClosedAtUtc, saved.DeclineReason,
                 receipt.Number, receipt.CreatedAtUtc, receipt.Date, receipt.Time, receipt.Status,
                 receipt.DiscountPercent, receipt.DiscountMinor, receipt.SubtotalMinor, receipt.TotalMinor, receipt.NeedsPricing,
                 items = receipt.Items.Select(x => new { x.Key, x.PriceMinor, x.Quantity })
@@ -214,6 +216,60 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
     {
         var value = await Match(id).AsNoTracking().Select(x => x.Value).SingleOrDefaultAsync(ct);
         return value == null ? throw Missing() : Parse(value).ForStaff();
+    }
+
+    // Both formats carry the scheduled restaurant-local date. Only closed documents
+    // have contacts. Never expose a stored document or its credential fields directly.
+    private sealed record ArchiveRow(string Number, DateTime CreatedAtUtc, string Date, string Time,
+        string Status, OrderLine[] Items, int DiscountMinor, int TotalMinor, bool NeedsPricing,
+        DateTime? AcceptedAtUtc, DateTime? ReadyAtUtc, DateTime? ClosedAtUtc, string? DeclineReason);
+
+    internal async Task<object> HistoryAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        if (from == default || to < from || to.DayNumber - from.DayNumber >= 366)
+            throw Invalid("INVALID_PERIOD");
+        var start = from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var end = to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // CASE guards unrelated AppSettings values (which need not be JSON).
+        var rows = db.Database.IsNpgsql()
+            ? db.AppSettings.FromSqlInterpolated($"""
+                SELECT * FROM "AppSettings" WHERE CASE
+                  WHEN "Key" LIKE 'pickup:order:v1:closed:%' THEN "Value"::jsonb->'receipt'->>'date'
+                  WHEN "Key" LIKE 'pickup:archive:v1:%' THEN "Value"::jsonb->>'date'
+                END BETWEEN {start} AND {end}
+                """)
+            : db.AppSettings.FromSqlInterpolated($"""
+                SELECT * FROM "AppSettings" WHERE CASE
+                  WHEN "Key" LIKE 'pickup:order:v1:closed:%' THEN json_extract("Value",'$.receipt.date')
+                  WHEN "Key" LIKE 'pickup:archive:v1:%' THEN json_extract("Value",'$.date')
+                END BETWEEN {start} AND {end}
+                """);
+        var cutoff = time.GetUtcNow().UtcDateTime.AddDays(-30);
+        var history = new List<object>();
+        await foreach (var row in rows.AsNoTracking().AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (row.Key.StartsWith(Closed, StringComparison.Ordinal))
+            {
+                var order = Parse(row.Value);
+                var r = order.Receipt;
+                if (row.UpdatedAtUtc >= cutoff)
+                {
+                    history.Add(new {
+                        r.Number, r.CreatedAtUtc, r.Date, r.Time, r.Status, r.Items, r.DiscountMinor,
+                        r.TotalMinor, r.NeedsPricing, order.GuestName, order.Phone, order.Email,
+                        order.AcceptedAtUtc, order.ReadyAtUtc, order.ClosedAtUtc, order.DeclineReason
+                    });
+                    continue;
+                }
+                history.Add(new ArchiveRow(r.Number, r.CreatedAtUtc, r.Date, r.Time, r.Status,
+                    r.Items.Select(x => x with { Name = "" }).ToArray(), r.DiscountMinor, r.TotalMinor,
+                    r.NeedsPricing, order.AcceptedAtUtc, order.ReadyAtUtc, order.ClosedAtUtc, order.DeclineReason));
+            }
+            else
+                history.Add(JsonSerializer.Deserialize<ArchiveRow>(row.Value, Json)
+                    ?? throw new InvalidDataException("Invalid pickup archive"));
+        }
+        return history;
     }
 
     internal async Task<object> QueueAsync(bool summary, CancellationToken ct)
@@ -270,8 +326,18 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
         var row = await Match(id).SingleOrDefaultAsync(ct) ?? throw Missing();
         var order = Parse(row.Value);
         var receipt = Transition(order.Receipt, request);
-        var saved = order with { Receipt = receipt };
         var now = time.GetUtcNow().UtcDateTime;
+        if (request.DeclineReason != null && (receipt.Status != "declined" ||
+            request.DeclineReason is not ("guest" or "unavailable" or "capacity" or "duplicate" or "other")))
+            throw Invalid("INVALID_DECLINE_REASON");
+        var saved = order with
+        {
+            Receipt = receipt,
+            AcceptedAtUtc = receipt.Status == "accepted" ? now : order.AcceptedAtUtc,
+            ReadyAtUtc = receipt.Status == "ready" ? now : order.ReadyAtUtc,
+            ClosedAtUtc = receipt.Status is "completed" or "declined" ? now : null,
+            DeclineReason = request.DeclineReason
+        };
         if (receipt.Status == "accepted" && receipt.EmailRequested && !string.IsNullOrEmpty(order.Email))
         {
             // AuditService saves both documents in the same transaction. The

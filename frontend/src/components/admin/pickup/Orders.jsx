@@ -1,3 +1,4 @@
+import { declineReasons } from './history.js';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { pickupRequest, usePickupData } from './api.js';
 import { asCents, euros, quote } from './logic.js';
@@ -43,6 +44,7 @@ function Contact({ order, t }) {
 function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stale, focusRef }) {
   const [prices, setPrices] = useState({});
   const [confirmed, setConfirmed] = useState(false);
+  const [reason,setReason] = useState('');
   const [declining, setDeclining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -71,6 +73,7 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
     try {
       await onUpdate(order, {
         status, expectedStatus: order.status,
+        ...(status === 'declined' && reason && { declineReason:reason }),
         ...(acceptQuote && { lunchPrices: amount.lunchPrices, confirmedByPhone: true }),
       });
     } catch (reason) {
@@ -152,7 +155,7 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
     {error && <Problem t={t} error={error === 'prices' ? invalidPrices : error} />}
     {step && <footer className="pk-row">
       <button type="button" className="pk-cancel" data-pickup-status="declined" disabled={disabled}
-        onClick={() => setDeclining(true)}>{decline}</button>
+        onClick={() => {setReason('');setDeclining(true);}}>{decline}</button>
       <button type="button" className="pk-main" data-pickup-status={step} disabled={disabled || (pricing && (!amount || !confirmed))}
         onClick={() => change(step)}>{busy ? '…' : advance}</button>
     </footer>}
@@ -160,6 +163,12 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
       confirmLabel={decline} onConfirm={() => change('declined')}>
       {order.guestName} · {order.time}. {t('Отказът е окончателен. Уведомете госта по телефона.',
         'This cannot be undone. Please call the guest.', 'Отмену нельзя будет вернуть. Сообщите гостю по телефону.')}
+      <label className="ph-reason">{t('Причина за отказ','Reason for declining','Причина отказа')}
+        <select name="declineReason" value={reason} onChange={event=>setReason(event.target.value)}>
+          <option value="">{t('Не е посочена','Not specified','Не указана')}</option>
+          {Object.entries(declineReasons).map(([key,label])=><option key={key} value={key}>{t(...label)}</option>)}
+        </select>
+      </label>
     </Confirm>}
   </article>;
 }
