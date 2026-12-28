@@ -81,12 +81,12 @@ function LunchPhoto({ lunch, t, reviewed, close }) {
 export default function PickupDialog({ pickup }) {
   const { language, endpoint, phone, catalog: data, order, remember, view, open } = pickup;
   const t = useMemo(() => messages(language), [language]);
-  const [lines, setLines] = useState([]);
+  const [lines, setLines] = useState(() => pickup.selection ?? []);
   const [initial, setInitial] = useState(null);
   const [guest, setGuest] = useState(emptyGuest);
   const [slot, setSlot] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [warning, setWarning] = useState(null);
+  const [warning, setWarning] = useState(() => pickup.selection === null ? { message: t.changed } : null);
   const warn = (message, field) => setWarning(message ? { message, field } : null);
   const [zoom, setZoom] = useState(false);
   const pages = useRef(null);

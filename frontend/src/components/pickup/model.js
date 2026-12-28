@@ -74,3 +74,24 @@ export async function fetchOrder(endpoint, { body, order, signal }) {
       !Number.isSafeInteger(result.subtotalMinor)) throw new Error("Missing order receipt");
   return result;
 }
+
+// App handoff is an untrusted selection, never an order or a price quote.
+export function lunchSelection(fragment, tenant, data) {
+  const parts = fragment.split("/");
+  if (parts.length !== 5 || parts[0] !== "#seatmap-lunch" || parts[1] !== tenant ||
+      !data?.lunch || data.date !== parts[2] || data.lunch.revision !== parts[3] ||
+      !data.pickupEnabled || !lunchTimes(data).length) return null;
+  if (!parts[4]) return [];
+  const entries = parts[4].split(",");
+  if (entries.length > 40) return null;
+  const lines = [];
+  for (const entry of entries) {
+    if (!/^[1-9]\d?x([1-9]|1\d|20)x[1-9]\d{0,6}$/.test(entry)) return null;
+    const [id,quantity,price] = entry.split("x").map(Number);
+    const dish = data.lunch.dishes.find(row => row.id === id);
+    const key = "lunch:" + id;
+    if (!dish || price !== dish.priceMinor || lines.some(line => line.key === key)) return null;
+    lines.push({key, quantity, name:dish.name, priceMinor:dish.priceMinor, date:data.date, revision:data.lunch.revision});
+  }
+  return lines;
+}

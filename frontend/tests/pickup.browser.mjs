@@ -1,3 +1,4 @@
+import { lunchSelection } from "../src/components/pickup/model.js";
 // Exercise the packaged sites. Requests including POSTs never leave this intercepted page.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -176,7 +177,21 @@ try {
       await popup.waitFor({ state: "hidden" });
     }
     const loaded = page.waitForResponse(r => new URL(r.url()).pathname === endpoint);
-    await page.goto(base);
+    Object.assign(catalog,{lunch:reviewed,pickupEnabled:true,slots:["12:30"]});
+    const prefix = "#seatmap-lunch/" + tenant + "/" + date + "/";
+    for (const invalid of ["r2/1x2x350", "r3/1x2x349", "r3/1x2x350,1x1x350", "r3/1x21x350"]) {
+      assert.equal(lunchSelection(prefix + invalid, tenant, catalog), null);
+    }
+    assert.equal(lunchSelection(prefix + "r3/1x2x350", "other", catalog), null);
+    await page.goto(base + "/#seatmap-lunch/" + tenant + "/" + date + "/r3/1x2x350");
+    await dialog.locator('[data-pickup-total="595"]').waitFor();
+    assert.equal(posts.length,0);
+    assert.equal(new URL(page.url()).hash,"");
+    Object.assign(catalog,{lunch:null,pickupEnabled:false,slots:[]});
+    await page.reload();
+    full = 0;
+    reused = 0;
+    reads.length = 0;
     await loaded;
     await delivery(false);
     assert.equal(await page.locator("[data-pickup-entry]").count(), 0);
