@@ -3,13 +3,22 @@ import { normalizeCustomerHistoryReservation } from "./reservationMappers.js";
 import { sofiaDate } from "../../domain/customers/customerActivity.js";
 
 function contactKeys(row) {
-  return ["phone", "email"].map(key => String(getValue(row, key) || "").trim().toLowerCase()).filter(Boolean);
+  const email = String(getValue(row, "email") || "").trim().toLowerCase();
+  const phone = String(getValue(row, "phone") || "");
+  let digits = /\p{L}/u.test(phone) ? "" : phone.replace(/[^0-9]/g, "").replace(/^00/, "");
+  if (/^3590\d{8,9}$/.test(digits)) digits = digits.slice(3);
+  else if (/^359\d{8,9}$/.test(digits)) digits = "0" + digits.slice(3);
+  return [/^[^@\s]+@[^@\s]+$/.test(email) && email, /^\d{6,15}$/.test(digits) && !/^0+$/.test(digits) && digits].filter(Boolean);
 }
 
 // The server owns identity attribution, including deleted bookings. Never merge
 // different profiles in the browser just because they share a contact.
 export function normalizeCustomerProfiles(profiles, blacklist) {
   const blocked = new Set(blacklist.flatMap(contactKeys));
+  const counts = new Map();
+  for (const profile of profiles) {
+    for (const contact of contactKeys(profile)) counts.set(contact,(counts.get(contact) || 0)+1);
+  }
   return profiles.map(profile => {
     const read = key => getValue(profile, key);
     const profileId = read("id");
@@ -24,7 +33,9 @@ export function normalizeCustomerProfiles(profiles, blacklist) {
       marketingConsent: Boolean(read("marketingConsent")),
       firstReservation: sofiaDate(read("firstReservationAtUtc")),
       lastReservation: sofiaDate(read("lastReservationAtUtc") || read("firstReservationAtUtc")),
-      isManualProfile: !count && !reservations.length,
+      addedDate: sofiaDate(read("addedAtUtc") || read("firstReservationAtUtc")),
+      isManualProfile: read("isManualProfile") ?? (!count && !reservations.length),
+      sharedContact: contactKeys(profile).some(key => counts.get(key)>1),
       isBlacklisted: contactKeys(profile).some(key => blocked.has(key)),
       hasCrm: Number.isInteger(read("crmRevision")),
       crmRevision: read("crmRevision"), isVip: read("isVip") === true, staffNote: read("staffNote") || "",

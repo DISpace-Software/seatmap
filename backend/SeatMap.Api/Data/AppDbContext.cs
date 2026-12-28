@@ -80,6 +80,7 @@ public class AppDbContext : DbContext
         });
         modelBuilder.Entity<CustomerProfile>(entity =>
         {
+            entity.HasQueryFilter(x => x.ArchivedAtUtc == null);
             entity.Property(x => x.IsVip).HasDefaultValue(false);
             entity.Property(x => x.StaffNote).HasMaxLength(1000).HasDefaultValue(string.Empty);
             entity.Property(x => x.CrmRevision).HasDefaultValue(0);

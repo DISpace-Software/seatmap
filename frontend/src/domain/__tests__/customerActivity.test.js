@@ -57,3 +57,22 @@ test("new booking alert requires a new active online booking with server-provide
   assert.deepEqual(newGuestAlerts(null, rows, today), []);
   assert.deepEqual(newGuestAlerts(new Set([0]), rows, today), [8]);
 });
+
+test("added date is independent of future visits and manual profile origin", () => {
+  const people = normalizeCustomerProfiles([{ id: 8, addedAtUtc: today + 'T09:00:00Z', isManualProfile: false,
+    firstReservationAtUtc: '2026-12-21T11:00:00Z',
+    reservations: [{ id: 1, reservedDate: "2026-12-21", outcome: "upcoming", bookingOrigin: "waitlist" }] }], []);
+  const current = selectCustomerPeriod(people, 'customers', 'today', today);
+  assert.equal(customerSummary(current).added, 1);
+  assert.equal(current[0].periodCount, 0);
+  assert.equal(customerSummary(selectCustomerPeriod(people, 'customers', 'today', '2026-12-21')).added, 0);
+  assert.equal(selectCustomerPeriod(people, 'website', 'all', today).length, 0);
+});
+
+test("blacklist matches Bulgarian contact formats without suffix collisions", () => {
+  const list = normalizeCustomerProfiles([{ phone: '+359 888 000 111' }, { phone: '00359888000111' },
+    { phone: '+40888000111' }, { email: 'GUEST@example.test' }, { phone: '' }],
+    [{ phone: '0888000111' }, { email: 'guest@example.test' }]);
+  assert.deepEqual(list.map(row => row.sharedContact), [true, true, false, false, false]);
+  assert.deepEqual(list.map(row => row.isBlacklisted), [true, true, false, true, false]);
+});

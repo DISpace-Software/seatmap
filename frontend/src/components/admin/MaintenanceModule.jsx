@@ -14,6 +14,7 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
   const [reason, setReason] = React.useState("");
   const [fromDate, setFromDate] = React.useState("");
   const [toDate, setToDate] = React.useState("");
+  const validRange = Boolean(fromDate && toDate && fromDate <= toDate && toDate < "9999-12-31");
   const [archiveRecords, setArchiveRecords] = React.useState([]);
   const [backupFiles, setBackupFiles] = React.useState([]);
   const [backupSettings, setBackupSettings] = React.useState({
@@ -317,7 +318,9 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
       setError(adminLanguage === "bg" ? "Моля въведете причина." : "Please enter a reason.");
       return;
     }
-    const confirmed = window.confirm(text.warning);
+    if (periodOnly && !validRange) return;
+    const scope = periodOnly ? fromDate + " — " + toDate : text.deleteAll;
+    const confirmed = window.confirm([safeMode === "reservations" ? text.reservations : text.orders, scope, text.warning].join("\n"));
     if (!confirmed) return;
 
     const response = await adminFetch(`${API_BASE_URL}/api/maintenance/${target}/delete`, {
@@ -325,6 +328,7 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         reason,
+        allRecords: !periodOnly,
         fromDate: periodOnly ? fromDate || null : null,
         toDate: periodOnly ? toDate || null : null,
       }),
@@ -531,13 +535,14 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
               </div>
               <div className="rounded-2xl border border-amber-300/20 bg-amber-400/10 p-4 text-sm text-amber-100/80">
                 {text.warning}
+                {!validRange && <p className="mt-2">{adminLanguage === 'bg' ? 'Изберете начална и крайна дата по ред.' : adminLanguage === 'ru' ? 'Для периода выберите обе даты в правильном порядке.' : 'Select both dates in chronological order.'}</p>}
               </div>
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
               <button type="button" onClick={() => deleteRecords(false)} className="rounded-2xl border border-red-300/25 bg-red-500/15 px-5 py-3 text-sm font-semibold text-red-100">
                 {text.deleteAll}
               </button>
-              <button type="button" onClick={() => deleteRecords(true)} className="luxury-button rounded-2xl px-5 py-3 text-sm font-semibold">
+              <button type="button" disabled={!validRange} onClick={() => deleteRecords(true)} className="disabled:opacity-40 luxury-button rounded-2xl px-5 py-3 text-sm font-semibold">
                 {text.deletePeriod}
               </button>
               <button type="button" onClick={loadArchive} className="ghost-button rounded-2xl px-5 py-3 text-sm font-semibold">

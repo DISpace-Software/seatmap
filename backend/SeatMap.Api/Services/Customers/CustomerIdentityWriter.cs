@@ -49,7 +49,7 @@ public static class CustomerIdentityWriter
             GuestName = row.GuestName, Phone = phone.Length > 0 ? row.Phone : null,
             Email = email.Length > 0 ? row.Email : null,
             BirthDate = row.BirthDate, MarketingConsent = email.Length > 0 && row.MarketingConsent,
-            ReservationCount = 1, FirstReservationAtUtc = nowUtc, LastReservationAtUtc = nowUtc
+            AddedAtUtc = nowUtc, AddedManually = false, ReservationCount = 1, FirstReservationAtUtc = nowUtc, LastReservationAtUtc = nowUtc
         };
         db.CustomerProfiles.Add(created);
         // The enclosing restaurant transaction commits the generated ID and booking together.

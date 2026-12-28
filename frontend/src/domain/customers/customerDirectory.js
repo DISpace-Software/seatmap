@@ -42,7 +42,7 @@ export function sortCustomers(customers, sort, language, today) {
       const difference = daysUntilBirthday(getCustomerBirthDate(first), today) - daysUntilBirthday(getCustomerBirthDate(second), today);
       if (difference && !Number.isNaN(difference)) return difference;
     }
-    if (sort === "new") return String(second.firstReservation || "").localeCompare(String(first.firstReservation || ""));
+    if (sort === "new") return String(second.addedDate || second.firstReservation || "").localeCompare(String(first.addedDate || first.firstReservation || ""));
     if (sort === "recent") return String(second.lastReservation || "").localeCompare(String(first.lastReservation || ""));
     if (sort === "name" || sort === "birthday") return String(first.guestName || "").localeCompare(String(second.guestName || ""), language);
     return second.periodCount - first.periodCount || second.count - first.count;

@@ -46,6 +46,7 @@ jobs:
             else
               node frontend/tests/shift-map.browser.mjs .vercel/output/static
               node frontend/tests/customer-crm.browser.mjs .vercel/output/static
+              node frontend/tests/reports.browser.mjs .vercel/output/static
               node frontend/tests/closures.browser.mjs .vercel/output/static
               node frontend/tests/map-density.browser.mjs .vercel/output/static
               node frontend/tests/pickup-admin.browser.mjs .vercel/output/static

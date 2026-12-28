@@ -19,8 +19,8 @@ export function selectCustomerPeriod(customers, mode, period, today) {
     const rows = start ? customer.reservations.filter(row => includes(row.reservedDate)) : customer.reservations;
     // The online filter identifies guests, keeping their full activity in the selected window.
     if (mode === "website" && !rows.some(row => row.bookingOrigin === "guest")) continue;
-    const isNew = includes(customer.firstReservation);
-    if (start && !rows.length && !(customer.isManualProfile && isNew)) continue;
+    const isNew = includes(customer.addedDate || customer.firstReservation);
+    if (start && !rows.length && !isNew) continue;
     const periodCount = start ? rows.filter(row => row.outcome === "visit").length : customer.visits;
     result.push({ ...customer, isNew, periodCount, periodReservations: rows });
   }

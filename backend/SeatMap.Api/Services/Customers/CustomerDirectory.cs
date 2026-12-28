@@ -101,6 +101,8 @@ public static class CustomerDirectory
             }
         }
 
+        var waitlistIds = (await db.WaitlistEntries.AsNoTracking().Where(w => w.ReservationId != null)
+            .Select(w => w.ReservationId!.Value).ToListAsync(ct)).ToHashSet();
         var birthdayEmails = await db.MarketingMessageLogs.AsNoTracking()
             .Where(x => x.CampaignKey == "birthday")
             .GroupBy(x => x.CustomerKey)
@@ -116,6 +118,8 @@ public static class CustomerDirectory
             {
                 profile.Id, profile.GuestName, profile.Phone, profile.Email, profile.BirthDate,
                 profile.MarketingConsent, profile.FirstReservationAtUtc, profile.LastReservationAtUtc,
+                AddedAtUtc = profile.AddedAtUtc ?? profile.FirstReservationAtUtc,
+                IsManualProfile = profile.AddedManually ?? (profile.ReservationCount == 0 && history.Rows.Count == 0),
                 BirthdayEmailLastSentAtUtc = email.Length == 0 ? null : birthdayEmails.GetValueOrDefault(email),
                 profile.IsVip, profile.StaffNote, profile.CrmRevision,
                 ReservationCount = history.Rows.Count, stats.IsRegularCustomer, stats.Visits, stats.NoShows,
@@ -127,6 +131,7 @@ public static class CustomerDirectory
                     return new
                     {
                         r.Id, r.GuestName, r.Phone, r.Email, r.GuestCount, r.Area, r.ReservedDate,
+                        BookingOrigin = r.CreatedByAdmin ? "staff" : waitlistIds.Contains(r.Id) ? "waitlist" : "guest",
                         r.ReservedTime, r.Status, r.CreatedByAdmin, r.MarketingConsent, stats.IsRegularCustomer,
                         r.IsDeleted, r.IsNoShow, r.IsArrived, r.HasCompletedVisit, item.Outcome,
                         TableIds = r.Tables.Select(table => table.TableCode)

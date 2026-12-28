@@ -83,6 +83,7 @@ export function normalizeDiningOrder(order) {
     items: Array.isArray(items)
       ? items.map((item) => ({
           id: getValue(item, "id"),
+          menuItemId: getValue(item, "menuItemId"),
           name: getValue(item, "name") || "—",
           unitPrice: Number(getValue(item, "unitPrice") || 0),
           quantity: Number(getValue(item, "quantity") || 0),
@@ -90,6 +91,7 @@ export function normalizeDiningOrder(order) {
           status: getValue(item, "status") || "New",
           source: getValue(item, "source") || getValue(order, "source") || "GuestOnline",
           kind: getValue(item, "kind") || "Dish",
+          queuedAtUtc: getValue(item, "queuedAtUtc"),
           waiterSeenAtUtc: getValue(item, "waiterSeenAtUtc"),
         }))
       : [],

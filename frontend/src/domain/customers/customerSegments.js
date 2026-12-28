@@ -6,8 +6,10 @@ function unknownCancellation(row) {
 
 const predicates = {
   all: () => true,
+  sharedContact: customer => customer.sharedContact === true,
   vip: (customer) => customer.isVip === true,
   regular: (customer) => customer.isRegularCustomer === true,
+  upcomingGuests: customer => customer.reservations?.some(row => row.outcome === "upcoming"),
   frequentNoShow: (customer) => customer.frequentNoShow === true,
   noShows: (customer, period) => period === 'all'
     ? customer.noShows > 0

@@ -386,11 +386,7 @@ public sealed class ReservationBookingService(
 
     private async Task MarkReservationBlacklistFlagAsync(Reservation reservation)
     {
-        reservation.IsBlacklisted = await _db.BlacklistEntries.AnyAsync(x =>
-            (!string.IsNullOrWhiteSpace(x.Email) && x.Email == reservation.Email)
-            ||
-            (!string.IsNullOrWhiteSpace(x.Phone) && x.Phone == reservation.Phone)
-        );
+        reservation.IsBlacklisted = (await BlacklistContacts.ReadAsync(_db)).Contains(reservation.Phone, reservation.Email);
     }
 
     private async Task TryNotifyAsync(Func<Task> notify, int reservationId)
