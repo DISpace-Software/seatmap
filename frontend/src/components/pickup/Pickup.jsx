@@ -53,7 +53,7 @@ export function PickupLayer({ pickup }) {
   if (!pickup.seen || !pickup.endpoint) return null;
   return <OrderBoundary phone={pickup.phone}>
     <Suspense fallback={<button type="button" className="pk-loading" onClick={pickup.close}>… ×</button>}>
-      <PickupDialog pickup={pickup} />
+      <PickupDialog key={pickup.selection === undefined ? "default" : "import"} pickup={pickup} />
     </Suspense>
   </OrderBoundary>;
 }

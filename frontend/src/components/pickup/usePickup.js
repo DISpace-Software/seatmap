@@ -1,3 +1,4 @@
+import { lunchSelection } from "./model";
 import { useEffect, useRef, useState } from "react";
 
 const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -57,13 +58,20 @@ export function usePickup({ api, tenant, language, phone, enabled = true }) {
   const endpoint = enabled && api ? api.replace(/\/$/, "") + "/api/v1/restaurants/" + encodeURIComponent(tenant) + "/pickup" : "";
   const storageKey = "seatmap.pickup." + tenant;
   const [order, setOrder] = useState(() => previousOrder(storageKey));
+  const [handoff] = useState(() => typeof window !== 'undefined' && window.location.hash.startsWith('#seatmap-lunch/') ? window.location.hash.slice(0,1200) : '');
+  const [selection, setSelection] = useState(undefined);
+  useEffect(() => {
+    if (handoff && window.location.hash.startsWith('#seatmap-lunch/')) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    }
+  }, [handoff]);
   const [view, setView] = useState(null);
   const [seen, setSeen] = useState(false);
   const [response, setResponse] = useState(null);
   const cached = useRef(null);
   const [version, setVersion] = useState(0);
   const url = endpoint && endpoint + "?language=" + language;
-  const full = Boolean(view && view !== "status");
+  const full = Boolean((handoff && !seen) || (view && view !== "status"));
 
   useEffect(() => {
     if (cached.current?.url !== url) cached.current = null;
@@ -132,6 +140,13 @@ export function usePickup({ api, tenant, language, phone, enabled = true }) {
     };
   }, [url, full, version]);
 
+  if (handoff && !seen && response?.url === url && response.data?.full) {
+    const lines = lunchSelection(handoff, tenant, response.data);
+    setSeen(true);
+    setSelection(order ? undefined : lines);
+    setView(order ? 'status' : lines?.length ? 'cart' : 'lunch');
+  }
+
   function remember(next) {
     // No names, phone numbers, order notes or menu choices in browser storage.
     const record = next ? { id: next.id, token: next.token, recorded: Date.now() } : null;
@@ -142,12 +157,14 @@ export function usePickup({ api, tenant, language, phone, enabled = true }) {
     } catch { /* Private browsing. */ }
   }
 
+  const failedImport = Boolean(handoff && !seen && response?.url === url && response.error);
   return {
-    tenant, language, phone, endpoint, order, remember, seen, view,
+    tenant, language, phone, endpoint, order, remember, selection,
+    seen: seen || failedImport, view: failedImport ? "lunch" : view,
     catalog: response?.url === url ? response.data : null,
     error: response?.url === url && response.error,
     open(next) { setSeen(true); setView(next); },
-    close() { setView(null); },
+    close() { setSeen(true); setView(null); },
     refresh() { setResponse(null); setVersion(value => value + 1); },
   };
 }

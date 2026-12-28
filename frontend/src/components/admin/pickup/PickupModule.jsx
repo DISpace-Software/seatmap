@@ -13,11 +13,13 @@ import './pickup.css';
 export default function PickupModule({ adminFetch, language, canEdit, refresh, leaveRef, timeZone, pending, focusOrder, onOrderChanged }) {
   const t = (...labels) => adminLocalText(language, ...labels);
   const focusKey = focusOrder?.id ? focusOrder.id + ':' + focusOrder.seq : '';
-  const [navigation, setNavigation] = useState({ tab: 'orders', focusKey });
+  const [initialLunch] = useState(() => canEdit && !focusKey && typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('section') === 'lunch');
+  const [navigation, setNavigation] = useState({ tab: initialLunch ? 'lunch' : 'orders', focusKey });
   // An alert changes the visible panel without remounting an unfinished lunch or settings form.
   if (focusKey && focusKey !== navigation.focusKey) setNavigation({ tab: 'orders', focusKey });
   const { tab } = navigation;
-  const [lunchOpened, setLunchOpened] = useState(false);
+  const [lunchOpened, setLunchOpened] = useState(initialLunch);
   const [drafts] = useState(() => new Set());
   const [instant, setInstant] = useState(Date.now);
   const settings = usePickupData(adminFetch, canEdit ? 'settings' : null);
