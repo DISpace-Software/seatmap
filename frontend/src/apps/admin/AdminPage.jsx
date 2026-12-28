@@ -1,3 +1,4 @@
+import { SectionLinks } from '../../components/admin/SectionLinks.jsx';
 import { GuestPreview, RoleChange, CapacityReview } from '../../components/admin/WorkspaceTools.jsx';
 import { averageFeedback, inPeriod, isParty, periodBounds, serviceDate } from '../../domain/reports/operations.js';
 import { workspaceHint } from '../../admin/presentation/workspaceHint.js';
@@ -223,6 +224,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const [customerSegment, setCustomerSegment] = React.useState("all");
   const [catalogQuery, setCatalogQuery] = React.useState("");
   const [eventFilter, setEventFilter] = React.useState("all");
+  const [staffRole, setStaffRole] = React.useState("");
   const [staffQuery, setStaffQuery] = React.useState("");
   const [menuMode, setMenuMode] = React.useState("list");
   const [eventMode, setEventMode] = React.useState("list");
@@ -2563,8 +2565,10 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     const published = (getValue(item, "isActive") ?? true) && (!until || Date.parse(until) > Date.now());
     return eventFilter === "active" ? published : !published;
   });
+  const staffRoles = [...new Set(adminUsers.map(user=>user.role).filter(Boolean))].sort();
+  const selectedRole = staffRoles.includes(staffRole) ? staffRole : "";
   const visibleStaff = adminUsers.filter(user => editingAdminId === getAdminUserId(user) ||
-    [user.name, user.email, getAdminRoleLabel(user.role, adminLanguage)].some(value =>
+    (!selectedRole || user.role === selectedRole) && [user.name, user.email, getAdminRoleLabel(user.role, adminLanguage)].some(value =>
       String(value || "").toLowerCase().includes(staffQuery.trim().toLowerCase())));
   const todayInput = React.useMemo(() => formatLocalDate(new Date()), []);
   const availableAdminReservationTimes = React.useMemo(
@@ -3649,6 +3653,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   </button>
                 }
               >
+                <SectionLinks links={[
+                  ["profile-alerts",local("Известия","Notifications","Уведомления")],
+                  ["profile-security",local("Парола","Password","Пароль")],
+                  ...(currentAdminRole==="Owner" ? [["profile-preorder",local("Предварителни поръчки","Preorders","Предзаказы")]] : [])
+                ]}/>
                 <div className="grid gap-5 xl:grid-cols-[0.75fr_1.25fr]">
                   <div className="rounded-[26px] border border-white/10 bg-black/20 p-5 text-center md:p-6">
                     <div className="section-kicker">{branding.name} · {tenantContext.tenantId}</div>
@@ -3669,7 +3678,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                   </div>
 
                   <div className="grid gap-5">
-                    <div className="rounded-[26px] border border-white/10 bg-black/20 p-5 md:p-6">
+                    <div id="profile-alerts" tabIndex={-1} className="section-destination rounded-[26px] border border-white/10 bg-black/20 p-5 md:p-6">
                       <div className="section-kicker">
                         {local("Известия","Notifications","Уведомления")}
                       </div>
@@ -3708,7 +3717,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                       </div>
                     </div>
 
-                  <form onSubmit={changeOwnPassword} className="rounded-[26px] border border-white/10 bg-black/20 p-5 md:p-6">
+                  <form id="profile-security" tabIndex={-1} onSubmit={changeOwnPassword} className="section-destination rounded-[26px] border border-white/10 bg-black/20 p-5 md:p-6">
                     <input type="text" name="username" autoComplete="username" value={adminUser?.email || ""} readOnly hidden />
                     <div className="section-kicker">
                       {local("Сигурност","Security","Безопасность")}
@@ -3771,7 +3780,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
                       {local("Смени паролата","Change password","Сменить пароль")}
                     </button>
                   </form>
-                  {currentAdminRole === "Owner" && <PreorderSettings adminFetch={adminFetch} role={currentAdminRole} language={adminLanguage} />}
+                  {currentAdminRole === "Owner" && <div id="profile-preorder" className="section-destination" tabIndex={-1}><PreorderSettings adminFetch={adminFetch} role={currentAdminRole} language={adminLanguage} /></div>}
                   </div>
                 </div>
               </Panel>
@@ -6516,6 +6525,13 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
 
                     <div className="rounded-3xl border border-white/10 bg-black/20 p-5">
                       <div className="section-kicker">{adminLocalText(adminLanguage,"Админ профили","Admin users","Сотрудники")} · {visibleStaff.length}</div>
+                      {staffRoles.length>0 && <div className="staff-roles">
+                        {["",...staffRoles].map(role=><button key={role} type="button" aria-pressed={selectedRole===role}
+                          onClick={()=>setStaffRole(role)}>
+                          {role ? getAdminRoleLabel(role,adminLanguage) : local("Всички","All","Все")}
+                          <span>{role ? adminUsers.filter(user=>user.role===role).length : adminUsers.length}</span>
+                        </button>)}
+                      </div>}
                       <input type="search" className="workspace-search mt-3" value={staffQuery}
                         aria-label={adminLocalText(adminLanguage,"Търси служител","Find staff","Поиск сотрудников")}
                         onChange={event => setStaffQuery(event.target.value)}

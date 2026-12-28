@@ -102,3 +102,7 @@ html[data-theme=light] .rp {
 .rp-cost {margin-top:16px}
 .rp-ranking small {display:block}
 @media print {.rp-cost button {display:none}}
+.rp-summary .rp-trend {justify-self:start;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+.rp-trend b {border-radius:8px;padding:4px 7px;background:var(--well);color:var(--muted);font-size:14px}
+.rp-trend b[data-direction="1"] {color:var(--mint)}
+.rp-trend b[data-direction="-1"] {color:var(--warn)}
