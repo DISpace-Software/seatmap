@@ -350,7 +350,7 @@ public class DiningOrdersController : ControllerBase
     }
 
     private static bool IsClosed(DiningOrder order) =>
-        order.InventoryConsumedAtUtc.HasValue || InventoryConsumptionService.IsFinalOrderStatus(order.Status);
+        order.Status == "Cancelled" || order.InventoryConsumedAtUtc.HasValue || InventoryConsumptionService.IsFinalOrderStatus(order.Status);
 
     private Task<DiningOrder?> FindOpenOrderAsync(int reservationId) =>
         _db.DiningOrders.Include(x => x.Items)
@@ -526,6 +526,9 @@ public class DiningOrdersController : ControllerBase
         if (!CanWorkWithOrder(admin, order))
             return Forbid();
 
+        if (item.Status == "Cancelled")
+            return Conflict(new { message = "Cancelled orders and items cannot be edited." });
+
         if (IsClosed(order))
             return Conflict(new { message = "Closed orders cannot be edited. Start a new order." });
 
@@ -562,6 +565,9 @@ public class DiningOrdersController : ControllerBase
 
         if (!CanWorkWithOrder(admin, order))
             return Forbid();
+
+        if (order.Status == "Cancelled")
+            return Conflict(new { message = "Cancelled orders and items cannot be edited." });
 
         var nextStatus = string.IsNullOrWhiteSpace(request.Status) ? "New" : request.Status.Trim();
         if (!new[] { "New", "Seen", "Preparing", "Done", "Paid", "Completed", "Cancelled" }.Contains(nextStatus))
@@ -720,10 +726,14 @@ public class DiningOrdersController : ControllerBase
             return Forbid();
         }
 
+        if (item.Status == "Cancelled" || item.DiningOrder.Status == "Cancelled")
+            return Conflict(new { message = "Cancelled orders and items cannot be edited." });
+
         var previousStatus = item.Status;
         item.Status = nextStatus;
 
-        if (!IsClosed(item.DiningOrder) && item.DiningOrder.Items.Count > 0 && item.DiningOrder.Items.All(x => x.Status == "Ready" || x.Status == "Done"))
+        if (!IsClosed(item.DiningOrder) && item.DiningOrder.Items.Any(x => x.Status != "Cancelled") &&
+            item.DiningOrder.Items.All(x => x.Status is "Ready" or "Done" or "Cancelled"))
         {
             item.DiningOrder.Status = "Done";
         }
@@ -759,6 +769,9 @@ public class DiningOrdersController : ControllerBase
 
         if (!CanWorkWithOrder(admin, item.DiningOrder))
             return Forbid();
+
+        if (item.Status == "Cancelled")
+            return Conflict(new { message = "Cancelled orders and items cannot be edited." });
 
         if (IsClosed(item.DiningOrder))
             return Conflict(new { message = "Inventory was already consumed for this order." });

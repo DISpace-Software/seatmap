@@ -328,6 +328,7 @@ function CustomerDialog({ customer, onDismiss, actions, t }) {
         </button>
       </header>
       <div className="crm-body">
+        {customer.sharedContact && <div className="work-note"><strong>{t.sharedContact}</strong><p>{t.sharedHelp}</p></div>}
         <div className="crm-contact">
           {phone && <a href={'tel:' + phone.replace(/[^+0-9]/g, '')}><Icon name="phone"/>{phone}</a>}
           {email && <a href={'mailto:' + encodeURIComponent(email).replace('%40', '@')}><Icon name="mail"/>{email}</a>}

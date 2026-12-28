@@ -99,6 +99,7 @@ export default function PreorderSettings({ adminFetch, role, language }) {
     fetchRef.current(`${API_BASE_URL}/api/preorders/settings`).then(async (response) => {
       if (!response.ok) throw new Error();
       const data = await response.json();
+      if (typeof data?.platform?.enabled !== "boolean" || !Number.isFinite(data.platform.commissionBasisPoints)) throw new Error();
       if (active) {
         setSettings(data);
         setEnabled(data.platform.enabled);
@@ -118,6 +119,7 @@ export default function PreorderSettings({ adminFetch, role, language }) {
       });
       if (!response.ok) throw new Error();
       const data = await response.json();
+      if (typeof data?.platform?.enabled !== "boolean" || !Number.isFinite(data.platform.commissionBasisPoints)) throw new Error();
       setSettings(data);
       setEnabled(data.platform.enabled);
       setCommission(String(data.platform.commissionBasisPoints / 100));

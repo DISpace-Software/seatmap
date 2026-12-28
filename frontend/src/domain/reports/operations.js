@@ -38,7 +38,7 @@ export function reportData(reservations, orders, bounds) {
   const weekdays = Array(7).fill(0);
   const dates = new Map();
   const result = { guests: 0, parties: 0, visits: 0, noShows: 0, cancelled: 0, unmarked: 0,
-    paid: 0, paidCount: 0, closed: 0, closedCount: 0, open: 0, openCount: 0, mismatches: 0, weekdays, sources };
+    paid: 0, paidCount: 0, closed: 0, closedCount: 0, open: 0, openCount: 0, mismatches: 0, discrepancies: [], weekdays, sources };
   for (const row of reservations) {
     dates.set(row.id, row.reservedDate);
     if (!isParty(row) || !inPeriod(row.reservedDate, bounds)) continue;
@@ -88,7 +88,10 @@ export function reportData(reservations, orders, bounds) {
       sum += amount;
       products.set(id, product);
     }
-    if (sum !== cents) result.mismatches++;
+    if (sum !== cents) {
+      result.mismatches++;
+      result.discrepancies.push({ id:order.id, table:order.tableLabel, billed:cents, lines:sum });
+    }
   }
   result.waiters = [...waiters.values()].sort((a,b) => b.cents-a.cents);
   result.products = [...products.values()].sort((a,b) => b.count-a.count || b.cents-a.cents);

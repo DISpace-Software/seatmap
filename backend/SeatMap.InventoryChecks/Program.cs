@@ -278,6 +278,20 @@ if (read.Database.IsNpgsql())
         "PostgreSQL closing stock corresponds to the winning item quantity");
 }
 
+await using (var db = Open())
+{
+    var cancelled = Meal();
+    cancelled.Status = "Cancelled";
+    db.DiningOrders.Add(cancelled);
+    await db.SaveChangesAsync();
+    var orders = Orders(db);
+    var line = cancelled.Items.Single().Id;
+    Check(await orders.UpdateStatus(cancelled.Id, new() { Status = "Paid" }) is ConflictObjectResult &&
+          await orders.UpdateItemStatus(line, new() { Status = "Ready" }) is ConflictObjectResult &&
+          await orders.UpdateItemQuantity(line, new() { Quantity = 3 }) is ConflictObjectResult,
+        "Cancelled orders reject payment, kitchen updates and quantity changes");
+}
+
 Console.WriteLine($"Inventory: {checks} checks passed ({read.Database.ProviderName})");
 
 sealed class InjectedFailure : Exception { }

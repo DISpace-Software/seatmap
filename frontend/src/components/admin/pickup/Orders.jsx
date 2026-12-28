@@ -53,6 +53,8 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
   const amount = quote(order, prices);
   const amountText = minor => euros(minor, language);
   const late = step && slot(order) < now;
+  const until = Math.round((Date.parse(slot(order)+'Z') - Date.parse(now+'Z'))/60000);
+  const due = ['pending','accepted'].includes(order.status) && until>=0 && until<=15;
   const disabled = busy || stale;
   const advance = {
     accepted: t('Приеми', 'Accept', 'Принять'),
@@ -94,7 +96,8 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
       </div>
       <div className="pk-state">
         <span className="pk-pill">{labels[order.status]}</span>
-        {late && <strong data-pickup-overdue="" className="pk-late">{t('Закъснява', 'Overdue', 'Просрочен')}</strong>}
+        {late && <strong data-pickup-overdue="" className="pk-late">{t('Закъснява','Overdue','Просрочен')} · {Math.abs(until)} {t('мин','min','мин')}</strong>}
+        {due && <strong className="pk-late">{t('До вземане','Pickup in','До выдачи')} · {until} {t('мин','min','мин')}</strong>}
       </div>
     </header>
     <Contact order={order} t={t} />

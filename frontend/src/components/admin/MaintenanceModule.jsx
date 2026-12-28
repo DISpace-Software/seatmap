@@ -311,6 +311,11 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
     setArchiveRecords(Array.isArray(data) ? data : []);
   }
 
+  const lastBackup = backupFiles.map(row=>Date.parse(row.createdAtUtc ?? row.CreatedAtUtc))
+    .filter(Number.isFinite).sort((a,b)=>b-a)[0];
+  const backupInfo = (adminLanguage==="ru"?"Последняя копия":adminLanguage==="bg"?"Последно копие":"Latest backup") +
+    " · " + (lastBackup ? new Date(lastBackup).toLocaleString(adminLanguage) : "—");
+
   async function deleteRecords(periodOnly = false) {
     setNotice("");
     setError("");
@@ -320,7 +325,7 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
     }
     if (periodOnly && !validRange) return;
     const scope = periodOnly ? fromDate + " — " + toDate : text.deleteAll;
-    const confirmed = window.confirm([safeMode === "reservations" ? text.reservations : text.orders, scope, text.warning].join("\n"));
+    const confirmed = window.confirm([safeMode === "reservations" ? text.reservations : text.orders, scope, backupInfo, text.warning].join("\n"));
     if (!confirmed) return;
 
     const response = await adminFetch(`${API_BASE_URL}/api/maintenance/${target}/delete`, {
@@ -534,6 +539,7 @@ export function MaintenanceModule({ adminLanguage, adminFetch, loadReservations,
                 <input name="dataReset.toDate" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 outline-none focus:border-amber-300" aria-label={text.to} />
               </div>
               <div className="rounded-2xl border border-amber-300/20 bg-amber-400/10 p-4 text-sm text-amber-100/80">
+                <strong className="block mb-2">{backupInfo}</strong>
                 {text.warning}
                 {!validRange && <p className="mt-2">{adminLanguage === 'bg' ? 'Изберете начална и крайна дата по ред.' : adminLanguage === 'ru' ? 'Для периода выберите обе даты в правильном порядке.' : 'Select both dates in chronological order.'}</p>}
               </div>

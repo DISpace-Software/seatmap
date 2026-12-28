@@ -1,15 +1,23 @@
+import { useState } from 'react';
+import { adminLocalText } from '../../i18n/adminText.js';
 import { useAdminWaitlist } from '../../admin/waitlist/useAdminWaitlist';
 import { isValidOfferDuration, remainingOfferSeconds, canCloseWaitlistEntry } from '../../admin/waitlist/waitlistPresentation';
 
 /** Presentation only: all authenticated commands and refresh state live in the feature hook. */
 export default function WaitlistPanel({ adminFetch, language }) {
   const bg = language === 'bg';
+  const [filter,setFilter] = useState('');
+  const [query,setQuery] = useState('');
+  const t = (...labels)=>adminLocalText(language,...labels);
   const {
     data, date, setDate, error, loadError, busy, reason, setReason,
     closing, setClosing, minutes, editMinutes, now, serverClockOffset,
     staff, setStaff, load, saveSettings, close, staffJoin, beginClosing,
   } = useAdminWaitlist(adminFetch, language);
   const labels = bg ? { waiting: 'В очакване', offered: 'Изпратено предложение', paused: 'На пауза', booked: 'Резервирано', cancelled: 'Отказано', expired: 'Изтекло' } : { waiting: 'Waiting', offered: 'Offer sent', paused: 'Paused', booked: 'Booked', cancelled: 'Cancelled', expired: 'Expired' };
+  const visible = (data?.entries || []).filter(({entry,guestName,phone,email})=>
+    (!filter || entry.status===filter) && [guestName,phone,email,entry.area,entry.reservationId]
+      .some(value=>String(value??'').toLowerCase().replace(/\s/g,'').includes(query.toLowerCase().replace(/\s/g,''))));
   const field = 'rounded-xl border border-white/20 bg-stone-950 px-3 py-2';
   return <details className="mb-6 rounded-2xl border border-purple-300/30 bg-purple-300/5 p-5">
     <summary className="cursor-pointer text-lg font-semibold">{bg ? 'Лист на чакащи' : 'Waitlist'}{data && ` · ${data.metrics.waiting} / ${data.metrics.offered}`}</summary>
@@ -35,7 +43,14 @@ export default function WaitlistPanel({ adminFetch, language }) {
         </form>
       </details>
       <p className="my-4 text-purple-200">{bg ? 'Показани заявки / резервации / дошли гости' : 'Displayed requests / bookings / arrived parties'}: {data.metrics.requests} / {data.metrics.booked} / {data.metrics.arrived}</p>
-      <div className="grid gap-3 lg:grid-cols-2">{data.entries.map(({ entry: e, guestName, phone, email, notificationAttempts }) => {
+      {!!data.entries.length && <div className="work-pins">
+        <input type="search" value={query} className={field} onChange={event=>setQuery(event.target.value)}
+          aria-label={t('Търси заявка','Find request','Найти заявку')} placeholder={t('Име, телефон, зона','Name, phone, area','Имя, телефон, зал')}/>
+        {['','waiting','offered'].map(key=><button key={key} type="button" aria-pressed={filter===key}
+          onClick={()=>setFilter(key)}>{key ? labels[key] : t('Всички','All','Все')}</button>)}
+        <b>{visible.length} / {data.entries.length}</b>
+      </div>}
+      <div className="grid gap-3 lg:grid-cols-2">{visible.map(({ entry: e, guestName, phone, email, notificationAttempts }) => {
         const seconds = remainingOfferSeconds(e.expiresAtUtc, now, serverClockOffset);
         return <article key={e.id} className="rounded-xl border border-white/10 bg-black/20 p-4">
           <div className="flex justify-between gap-3"><strong>{guestName}</strong><span className="text-purple-200">{labels[e.status] || e.status}</span></div>

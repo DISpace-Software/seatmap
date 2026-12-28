@@ -27,7 +27,7 @@ function Ranking({ title, rows, money, t, costs, staff = false }) {
 }
 
 export default function Reports({ reservations, cancelled, orders, pro, language, today, period, changePeriod,
-  loading, stale, refresh, loadCosts }) {
+  loading, stale, refresh, loadCosts, openBill, range, setRange }) {
   const [costs,setCosts] = useState(null);
   const [costState,setCostState] = useState('idle');
   async function showCosts() {
@@ -40,8 +40,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
     } catch { setCostState('error'); }
   }
   const t = (...labels) => adminLocalText(language, ...labels);
-  const [from,setFrom] = useState(today.slice(0,7) + '-01');
-  const [to,setTo] = useState(today);
+  const [from,to] = range ?? [today.slice(0,7) + '-01',today];
   const [byGuests,setByGuests] = useState(true);
   const [day,setDay] = useState(null);
   const rows = useMemo(() => reservations.concat(cancelled), [reservations,cancelled]);
@@ -100,8 +99,8 @@ export default function Reports({ reservations, cancelled, orders, pro, language
         {presets.slice(3).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
         {months.map(key => <option key={key} value={key}>{new Intl.DateTimeFormat(language,{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(key+'-01T12:00Z'))}</option>)}
       </select>
-      {period === 'range' && <><label>{t('От','From','С')}<input type="date" name="reportFrom" value={from} onChange={e=>setFrom(e.target.value)}/></label>
-        <label>{t('До','To','По')}<input type="date" name="reportTo" value={to} onChange={e=>setTo(e.target.value)}/></label></>}
+      {period === 'range' && <><label>{t('От','From','С')}<input type="date" name="reportFrom" value={from} onChange={e=>setRange([e.target.value,to])}/></label>
+        <label>{t('До','To','По')}<input type="date" name="reportTo" value={to} onChange={e=>setRange([from,e.target.value])}/></label></>}
     </div>
     {badRange ? <p role="alert">{t('Проверете датите.','Check the date range.','Проверьте даты периода.')}</p> :
       stale ? <p role="alert">{t('Непълни данни.','Incomplete data.','Данные неполные.')} <button onClick={refresh}>{t('Обнови','Retry','Обновить')}</button></p> :
@@ -161,7 +160,16 @@ export default function Reports({ reservations, cancelled, orders, pro, language
         <p>{t('По дата на резервацията или създаване на сметката в София. Само сметки в залата, без поръчки за вкъщи.',
           'By reservation date or bill creation date in Sofia. Dining room only, excluding pickup.',
           'По дате брони, а если её нет — по дате открытия счёта в Софии. Только зал, без самовывоза.')}</p>
-        {data.mismatches > 0 && <p role="alert">{t('Платени сметки с разлика в сумата на артикулите','Paid bills with a line total discrepancy','Оплаченных счетов с расхождением суммы позиций')} · {data.mismatches}</p>}
+        {data.mismatches > 0 && <details className="rp-compare" data-report-discrepancies="">
+          <summary>{t('Сметки с разлика','Bills with discrepancies','Чеки с расхождениями')} · {data.mismatches}</summary>
+          {data.discrepancies.map(row=><div key={row.id}>
+            <span>#{row.id} · {row.table}</span>
+            <span>{t('Артикули','Items','Позиции')} · {money(row.lines)}</span>
+            <span>{t('Сметка','Bill','Чек')} · {money(row.billed)}</span>
+            <b>{money(row.billed-row.lines)}</b>
+            <button type="button" onClick={()=>openBill(row.id)}>{t('Отвори','Open','Открыть')} ↗</button>
+          </div>)}
+        </details>}
         <div className="rp-grid">
           <Ranking title={t('Сервитьори','Waiters','Официанты')} rows={data.waiters} money={money} t={t} staff />
           <Ranking costs={costs} title={t('Продадени артикули','Items sold','Проданные позиции')} rows={data.products} money={money} t={t}/>

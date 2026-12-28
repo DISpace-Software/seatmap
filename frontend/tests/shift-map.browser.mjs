@@ -237,10 +237,15 @@ async function check(width, tenant) {
     assert.equal(await table(first).locator('.shift-count').innerText(),'1');
     await checkOccupiedTableBooking();
     await button(tools,'Намери гост').click();
-    await modal.locator('input').fill('мария');
+    const timeMode = modal.getByRole('switch');
+    await timeMode.click();
+    assert.equal(await table(second).locator('.shift-count').innerText(),'20:30');
+    await timeMode.click();
+    assert.equal(await table(second).locator('.shift-count').innerText(),'1');
+    await modal.getByRole('searchbox').fill('мария');
     assert.equal(await modal.locator('.shift-visit').count(),1);
     await capture('search');
-    await modal.locator('input').press('Enter');
+    await modal.getByRole('searchbox').press('Enter');
     await button(modal,'Премести').click();
     await table(second).click();
     await save.click();
@@ -249,7 +254,7 @@ async function check(width, tenant) {
     assert.equal(await confirm.count(),0);
     assert.equal(writes[1].id,3);
     await button(tools,'Намери гост').click();
-    await modal.locator('input').fill('000007');
+    await modal.getByRole('searchbox').fill('000007');
     await modal.locator('.shift-visit').click();
     await button(modal,'Премести').click();
     await table(third).click();

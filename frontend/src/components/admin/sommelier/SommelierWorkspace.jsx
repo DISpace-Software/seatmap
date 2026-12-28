@@ -21,6 +21,7 @@ export default function SommelierWorkspace({ adminFetch, menuItems = [], languag
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [tab, setTab] = useState('dish');
+  const [statusFilter,setStatusFilter] = useState('');
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(8);
   const [edit, setEdit] = useState(null);
@@ -89,6 +90,7 @@ export default function SommelierWorkspace({ adminFetch, menuItems = [], languag
 
   function browse(next) {
     setTab(next);
+    setStatusFilter('');
     setQuery('');
     setLimit(8);
     setNotice('');
@@ -122,10 +124,18 @@ export default function SommelierWorkspace({ adminFetch, menuItems = [], languag
     catalogue: config.wines,
     all: rows,
   };
+  const allStatuses = language==='ru' ? 'Все статусы' : language==='bg' ? 'Всички статуси' : 'All statuses';
+  const statusOf = row => shared ? row.verified ? 'verified' : 'draft' : row.status;
+  const counts = new Map();
+  for (const row of sections[tab]) {
+    const status = statusOf(row);
+    counts.set(status,(counts.get(status) || 0)+1);
+  }
+  const activeStatus = counts.has(statusFilter) ? statusFilter : '';
   const search = query.toLowerCase().trim().split(/\s+/);
   const filtered = sections[tab].filter(row => {
     const value = shared ? [row.name, t[row.style], row.style].join(' ').toLowerCase() : row.search;
-    return search.every(term => value.includes(term));
+    return (!activeStatus || statusOf(row)===activeStatus) && search.every(term => value.includes(term));
   });
   const blocker = !config.platformAvailable && (next === 'catalogue' || next === 'stock');
   const pendingWine = sections.wine.find(r => !r.item.isActive && r.candidate.eligible && r.validPrice && r.hasVolume);
@@ -166,6 +176,11 @@ export default function SommelierWorkspace({ adminFetch, menuItems = [], languag
         onChange={event => { setQuery(event.target.value); setLimit(8); }} />
       {shared && canEdit && <button className="smr-action" type="button" disabled={saving} onClick={() => openEditor({ shared: true })}>{t.addShared}</button>}
     </div>
+    {counts.size>1 && <div className="work-switch">
+      {['',...counts.keys()].map(key=>
+        <button key={key} type="button" aria-pressed={activeStatus===key}
+          onClick={()=>{setStatusFilter(key);setLimit(8);}}>{key ? counts.get(key) : sections[tab].length} · {key ? t[key] : allStatuses}</button>)}
+    </div>}
     {error && !edit && <p role="alert" className="smr-alert">{t[error]}</p>}
     {notice && <p role="status" className="smr-success">{t.saved} · {notice}</p>}
     {sections[tab].length > 0 && !filtered.length && <p role="status">{t.noResults}</p>}

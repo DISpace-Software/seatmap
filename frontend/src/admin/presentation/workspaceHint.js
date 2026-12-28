@@ -1,6 +1,7 @@
 import { adminLocalText } from '../../i18n/adminText.js';
 
 const hints = {
+  pickup: ['За вкъщи, обед, история','Pickup, lunch, history','Самовывоз, обед, история'],
   liveMap: ['Маси и гости','Tables and guests','Столы и гости'],
   orders: ['Сметки и сервиране','Bills and service','Счета и подача'],
   reservations: ['Списък и чакане','Bookings and waitlist','Брони и ожидание'],

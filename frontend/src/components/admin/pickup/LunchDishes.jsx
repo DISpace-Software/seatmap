@@ -52,7 +52,7 @@ function Dish({ t, row, index, names, onChange, onRemove, onMark, disabled }) {
 export default function LunchDishes({ t, rows, names, disabled, onEdit, onRemove, onAdd, onMark, invalid, reviewed }) {
   const add = <button type="button" data-pickup-action="add-dish" disabled={disabled || rows.length >= maxDishes}
     onClick={onAdd}>＋ {t('Добави ястие', 'Add dish', 'Добавить блюдо')}</button>;
-  const flags = rows.some(row => row.nameFlag || row.weightFlag || row.priceFlag);
+  const flags = rows.filter(row => row.nameFlag || row.weightFlag || row.priceFlag).length;
   return <>
     <div className="pk-dish-heading">
       <strong>{t('Ястия', 'Dishes', 'Блюда')} · {rows.length}</strong>
@@ -63,7 +63,7 @@ export default function LunchDishes({ t, rows, names, disabled, onEdit, onRemove
         'Сверете ястията, грамажа и цените със снимката.',
         'Check the names, weights and prices against the photo.',
         'Сверьте названия, вес и цены с фото.')}
-        {flags && <span className="pk-uncertain"> {t('Проверете маркираните полета.', 'Check the highlighted fields.', 'Проверьте выделенные поля.')}</span>}
+        {flags>0 && <span className="pk-uncertain"> {t('Проверете маркираните полета.', 'Check the highlighted fields.', 'Проверьте выделенные поля.')} · {flags} / {rows.length}</span>}
       </p>}
       <div className="pk-dish-list">
         {rows.map((row, i) => <Dish key={row.key} t={t} row={row} index={i} names={names} disabled={disabled}
