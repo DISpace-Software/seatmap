@@ -10,16 +10,27 @@ import { Loading, Problem } from './shared.jsx';
 import { PickupBadge } from './PickupBadge.jsx';
 import './pickup.css';
 
+const sections = ['orders', 'history', 'statistics', 'lunch', 'settings'];
+
 export default function PickupModule({ adminFetch, language, canEdit, refresh, leaveRef, timeZone, pending, focusOrder, onOrderChanged }) {
   const t = (...labels) => adminLocalText(language, ...labels);
   const focusKey = focusOrder?.id ? focusOrder.id + ':' + focusOrder.seq : '';
-  const [initialLunch] = useState(() => canEdit && !focusKey && typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('section') === 'lunch');
-  const [navigation, setNavigation] = useState({ tab: initialLunch ? 'lunch' : 'orders', focusKey });
+  const [navigation, setNavigation] = useState(() => {
+    const section = canEdit && !focusKey && typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('section') : null;
+    return { tab: sections.includes(section) ? section : 'orders', focusKey };
+  });
   // An alert changes the visible panel without remounting an unfinished lunch or settings form.
   if (focusKey && focusKey !== navigation.focusKey) setNavigation({ tab: 'orders', focusKey });
   const { tab } = navigation;
-  const [lunchOpened, setLunchOpened] = useState(initialLunch);
+  const [lunchOpened, setLunchOpened] = useState(tab === 'lunch');
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('tab') !== 'pickup') return;
+    if (tab === 'orders') url.searchParams.delete('section');
+    else url.searchParams.set('section', tab);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+  }, [tab]);
   const [drafts] = useState(() => new Set());
   const [instant, setInstant] = useState(Date.now);
   const settings = usePickupData(adminFetch, canEdit ? 'settings' : null);
@@ -57,7 +68,7 @@ export default function PickupModule({ adminFetch, language, canEdit, refresh, l
   const shared = { t, adminFetch, drafts, discard, now, language };
   return <section className="pk-admin" data-admin-swipe-lock="true" aria-label={labels.pickup}>
     {canEdit && <nav aria-label={labels.pickup} className="pk-tabs">
-      {['orders', 'history', 'statistics', 'lunch', 'settings'].map(key =>
+      {sections.map(key =>
         <button key={key} type="button" aria-pressed={tab === key} data-pickup-tab={key} onClick={() => switchTab(key)}>
           {labels[key]}
           {key === 'orders' && tab !== key && <PickupBadge pending={pending} language={language} />}

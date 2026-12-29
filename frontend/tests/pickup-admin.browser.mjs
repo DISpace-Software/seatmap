@@ -238,6 +238,26 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
   try {
     await page.addInitScript(id => sessionStorage.setItem('seatmap:'+id+':admin-token','mock-session'),tenant);
     await page.goto(origin+'/r/'+tenant+'/admin'+(role==='Waiter' ? '?tab=pickup' : ''));
+    if (role === 'Owner' && width===820 && !alerts) {
+      await page.goto(origin+'/r/'+tenant+'/admin?tab=pickup&section=lunch&keep=1#test');
+      await page.locator('[data-pickup-tab=lunch][aria-pressed=true]').waitFor();
+      await page.locator('.section-switch select').selectOption('reports');
+      await page.locator('[data-admin-view=reports]').waitFor();
+      const url=new URL(page.url());
+      assert.equal(url.searchParams.get('tab'),'reports');
+      assert.equal(url.searchParams.has('section'),false);
+      assert.equal(url.searchParams.get('keep'),'1');
+      assert.equal(url.hash,'#test');
+      await page.reload();
+      await page.locator('[data-admin-view=reports]').waitFor();
+      await page.locator('.section-switch select').selectOption('pickup');
+      await tab('history').click();
+      assert.equal(new URL(page.url()).searchParams.get('section'),'history');
+      await page.reload();
+      await app.locator('[data-pickup-tab=history][aria-pressed=true]').waitFor();
+      await tab('orders').click();
+      assert.equal(new URL(page.url()).searchParams.has('section'),false);
+    }
     if (role === 'Kitchen') {
       await page.locator('[data-admin-link=orders]').waitFor();
       assert.equal(await page.locator('[data-admin-link=pickup]').count(),0);
@@ -246,7 +266,7 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
     }
     if (alerts === 'quick') return await checkQuickAccept();
     if (alerts) return await checkAlertFocus();
-    if (role !== 'Waiter') {
+    if (role !== 'Waiter' && !(role === 'Owner' && width===820)) {
       await page.locator('[data-pickup-pending]').waitFor();
       assert.equal(reads[0],'orders?summary=true');
       await page.locator('[data-admin-link=pickup]').click();
