@@ -79,6 +79,8 @@ try {
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
     }
     await page.locator('.section-switch select').selectOption('reports');
+    const visitors = page.locator('[data-report=guests]');
+    await visitors.getByText('Резервации · 38', {exact:true}).waitFor();
     await page.getByRole('button',{name:/: RU$/}).click();
     if(width===390) await page.evaluate(()=>document.documentElement.dataset.theme='light');
     const guests=page.locator('[data-report=guests] strong');
@@ -113,6 +115,9 @@ try {
     await page.locator('[name=reportTo]').fill('2026-12-20');
     assert.equal(await guests.innerText(),'0');
     await page.locator('.section-switch select').selectOption('orders');
+    assert.equal(new URL(page.url()).searchParams.get('tab'),'orders');
+    await page.reload();
+    await page.locator('[data-admin-view=orders]').waitFor();
     await page.locator('.shift-filters button').nth(1).click();
     assert.equal(await page.locator('.shift-filters b').innerText(),'2');
     await page.locator('[name=orderSearch]').fill('Бурата');

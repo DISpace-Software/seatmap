@@ -163,12 +163,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const { plan } = useFloorPlan();
   const { closedAreas, loaded: zonesLoaded, reloadZones } = useSeasonalZones();
   const { branding } = useTenantBranding();
-  const [activeTab, setActiveTab] = React.useState(() => {
-    const requestedTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    if (["block", "customers", "reservations", "reports"].includes(requestedTab) && ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"]
-      .includes(String(adminUser?.role || "").toLowerCase())) return requestedTab;
-    return ["feedback", "dev", "pickup"].includes(requestedTab) ? requestedTab : "home";
-  });
   const [sectionQuery,setSectionQuery] = React.useState("");
   const [ratingFocus,setRatingFocus] = React.useState(false);
   const [orderQuery,setOrderQuery] = React.useState("");
@@ -192,6 +186,82 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   const pickupLeave = React.useRef(null);
   const [developerSection, setDeveloperSection] = React.useState("service");
   const [adminLanguage, setAdminLanguage] = React.useState("bg");
+  const [productTier, setProductTier] = React.useState(null);
+  const isProVersion = productTier === "Pro";
+  const currentAdminRole = normalizeAdminRole(adminUser?.role);
+  const isWaiterRole = currentAdminRole === "Waiter";
+  const isKitchenRole = currentAdminRole === "Kitchen";
+  const isBarRole = currentAdminRole === "Bar";
+  const isProductionRole = isKitchenRole || isBarRole;
+  const isOperationalRole = isWaiterRole || isProductionRole;
+  const isDeveloperRole = currentAdminRole === "Developer";
+  const canManageMarketing = ["Owner", "Developer"].includes(currentAdminRole);
+  // The legacy role normalizer falls back to Administrator for unknown roles.
+  const sessionRole = String(adminUser?.role || "").trim().toLowerCase();
+  const canAccessCustomers = ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"].includes(sessionRole);
+  const canEditPickup = ["owner", "developer", "administrator"].includes(sessionRole);
+  const canHandlePickup = canEditPickup || sessionRole === "waiter";
+  const canUseMaintenance = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
+  const canUseReservationTrash = canUseMaintenance;
+  const canViewFeedback = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
+  const canManageAdmins = ["Owner", "Developer"].includes(currentAdminRole) ||
+    ["administrator", "admin", "manager"].includes(String(adminUser?.role || "").trim().toLowerCase());
+  const a = adminText[adminLanguage] || adminText.bg;
+
+  const pickupTitle = adminLocalText(adminLanguage, "За вкъщи", "Pickup", "Самовывоз");
+
+  const tabs = React.useMemo(
+    () => isProductionRole && isProVersion
+      ? [
+          ["orders", isBarRole ? (adminLanguage === "bg" ? "Бар" : "Bar") : (adminLanguage === "bg" ? "Кухня" : "Kitchen")],
+        ]
+      : isWaiterRole && isProVersion
+      ? [
+          ["liveMap", a.tabs.liveMap],
+          ["orders", a.tabs.orders],
+          ...(canHandlePickup ? [["pickup", pickupTitle]] : []),
+        ]
+      : [
+          ["liveMap", a.tabs.liveMap],
+          ["reservations", a.tabs.reservations],
+          ...(isProVersion ? [["orders", a.tabs.orders]] : []),
+          ...(canHandlePickup ? [["pickup", pickupTitle]] : []),
+          ...(canManageAdmins ? [["reports", a.tabs.reports]] : []),
+          ...(isProVersion ? [["inventory", a.tabs.inventory]] : []),
+          ["block", a.tabs.block],
+          ["menu", a.tabs.menu],
+          ["events", a.tabs.events],
+          ...(canViewFeedback ? [["feedback", a.tabs.feedback]] : []),
+          ...(canManageMarketing ? [["marketing", a.tabs.marketing]] : []),
+          ["layout", a.tabs.layout],
+          ...(canAccessCustomers ? [["customers", a.tabs.customers]] : []),
+          ...(canUseMaintenance && !isDeveloperRole ? [["maintenance", a.tabs.maintenance]] : []),
+          ...(canManageAdmins && !isDeveloperRole ? [["admins", adminLocalText(adminLanguage, "Админи", "Admins", "Сотрудники")]] : []),
+          ...(isDeveloperRole ? [["dev", adminLocalText(adminLanguage, "DEV управление", "DEV management", "DEV управление")]] : []),
+        ],
+    [a.tabs, adminLanguage, canAccessCustomers, canManageAdmins, canManageMarketing, canUseMaintenance, canViewFeedback, isBarRole, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, canHandlePickup, pickupTitle]
+  );
+  const allowedTabKeys = React.useMemo(() => new Set(["home", "profile", ...tabs.map(([key]) => key)]), [tabs]);
+
+  const [requestedTab, setActiveTab] = React.useState(() =>
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") || "home" : "home"
+  );
+  // A deep link must pass the same permissions as the visible navigation.
+  const tabAllowed = allowedTabKeys.has(requestedTab) &&
+    (!isOperationalRole || isProVersion || ["home", "profile", "pickup", "liveMap"].includes(requestedTab)) &&
+    (!isProductionRole || !["pickup", "liveMap"].includes(requestedTab));
+  const activeTab = tabAllowed ? requestedTab : isProVersion && isOperationalRole ? "orders" : "home";
+  React.useLayoutEffect(() => {
+    // Don't erase a Pro deep link while the product tier is still loading.
+    if (productTier === null && !tabAllowed) return;
+    if (!tabAllowed) setActiveTab(activeTab);
+    const url = new URL(window.location.href);
+    if (activeTab === "home") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", activeTab);
+    if (activeTab !== "pickup") url.searchParams.delete("section");
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }, [activeTab, tabAllowed, productTier]);
+
   const [reservations, setReservations] = React.useState([]);
   const moveConfirmation = useMoveConfirmation();
   const reservationWrites = React.useRef(new Set());
@@ -342,31 +412,11 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     role: "Administrator",
     isActive: true,
   });
-  const [productTier, setProductTier] = React.useState("Basic");
-  const isProVersion = productTier === "Pro";
-  const currentAdminRole = normalizeAdminRole(adminUser?.role);
-  const isWaiterRole = currentAdminRole === "Waiter";
-  const isKitchenRole = currentAdminRole === "Kitchen";
-  const isBarRole = currentAdminRole === "Bar";
-  const isProductionRole = isKitchenRole || isBarRole;
-  const isOperationalRole = isWaiterRole || isProductionRole;
-  const isDeveloperRole = currentAdminRole === "Developer";
-  const canManageMarketing = ["Owner", "Developer"].includes(currentAdminRole);
-  // The legacy role normalizer falls back to Administrator for unknown roles.
-  const sessionRole = String(adminUser?.role || "").trim().toLowerCase();
   // Casa managers may schedule back-to-back visits. The server checks the
   // latest same-minute bookings under the restaurant write lock.
   const flexibleTableTimes = isCasaTenant &&
     ["owner", "developer", "dev", "programmer", "administrator", "admin", "manager"].includes(sessionRole);
   const unavailableForStaff = flexibleTableTimes ? () => new Set() : getUnavailableTableIdsForSlot;
-  const canAccessCustomers = ["owner", "developer", "administrator", "manager", "admin", "dev", "programmer"].includes(sessionRole);
-  const canEditPickup = ["owner", "developer", "administrator"].includes(sessionRole);
-  const canHandlePickup = canEditPickup || sessionRole === "waiter";
-  const canUseMaintenance = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
-  const canUseReservationTrash = canUseMaintenance;
-  const canViewFeedback = ["Administrator", "Owner", "Developer"].includes(currentAdminRole);
-  const canManageAdmins = ["Owner", "Developer"].includes(currentAdminRole) ||
-    ["administrator", "admin", "manager"].includes(String(adminUser?.role || "").trim().toLowerCase());
   const hasDeveloperAdmin = adminUsers.some((user) => normalizeAdminRole(user.role || user.Role) === "Developer");
   const availableAdminRoleOptions = adminRoleOptions.filter((role) => {
     if (!isProVersion && ["Waiter", "Kitchen", "Bar"].includes(role.value)) return false;
@@ -635,6 +685,7 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       return pro;
     } catch (error) {
       console.error("Failed to load product tier", error);
+      setProductTier(previous => previous ?? "Basic");
       return null;
     }
   }, [withAdminToken]);
@@ -2495,8 +2546,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
   ), [visibleCustomersForPeriod, customerSegment, selectedPeriod, customerSort, adminLanguage, customerToday]);
   const searchedBlacklist = searchCustomers(blacklist, customerQuery);
 
-  const a = adminText[adminLanguage] || adminText.bg;
-
   const menuCategories = React.useMemo(() => {
     const grouped = new Map();
 
@@ -2632,39 +2681,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
     ? [...existingOptions, { id: wineCategory, label: getCategoryLabel(wineCategory, adminLanguage), count: 0, activeCount: 0, items: [] }]
     : existingOptions;
   const newWine = wineDraft && !editingMenuId && menuForm.department === "Bar" && menuForm.category === wineCategory;
-  const pickupTitle = adminLocalText(adminLanguage, "За вкъщи", "Pickup", "Самовывоз");
-
-  const tabs = React.useMemo(
-    () => isProductionRole && isProVersion
-      ? [
-          ["orders", isBarRole ? (adminLanguage === "bg" ? "Бар" : "Bar") : (adminLanguage === "bg" ? "Кухня" : "Kitchen")],
-        ]
-      : isWaiterRole && isProVersion
-      ? [
-          ["liveMap", a.tabs.liveMap],
-          ["orders", a.tabs.orders],
-          ...(canHandlePickup ? [["pickup", pickupTitle]] : []),
-        ]
-      : [
-          ["liveMap", a.tabs.liveMap],
-          ["reservations", a.tabs.reservations],
-          ...(isProVersion ? [["orders", a.tabs.orders]] : []),
-          ...(canHandlePickup ? [["pickup", pickupTitle]] : []),
-          ...(canManageAdmins ? [["reports", a.tabs.reports]] : []),
-          ...(isProVersion ? [["inventory", a.tabs.inventory]] : []),
-          ["block", a.tabs.block],
-          ["menu", a.tabs.menu],
-          ["events", a.tabs.events],
-          ...(canViewFeedback ? [["feedback", a.tabs.feedback]] : []),
-          ...(canManageMarketing ? [["marketing", a.tabs.marketing]] : []),
-          ["layout", a.tabs.layout],
-          ...(canAccessCustomers ? [["customers", a.tabs.customers]] : []),
-          ...(canUseMaintenance && !isDeveloperRole ? [["maintenance", a.tabs.maintenance]] : []),
-          ...(canManageAdmins && !isDeveloperRole ? [["admins", adminLocalText(adminLanguage, "Админи", "Admins", "Сотрудники")]] : []),
-          ...(isDeveloperRole ? [["dev", adminLocalText(adminLanguage, "DEV управление", "DEV management", "DEV управление")]] : []),
-        ],
-    [a.tabs, adminLanguage, canAccessCustomers, canManageAdmins, canManageMarketing, canUseMaintenance, canViewFeedback, isBarRole, isDeveloperRole, isProductionRole, isProVersion, isWaiterRole, canHandlePickup, pickupTitle]
-  );
   const readyWaiterItemsCount = React.useMemo(
     () => isWaiterRole
       ? diningOrders.reduce((count, order) => count + (order.items || []).filter((item) => item.status === "Ready").length, 0)
@@ -2677,7 +2693,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       : 0,
     [diningOrders, isWaiterRole]
   );
-  const allowedTabKeys = React.useMemo(() => new Set(["home", "profile", ...tabs.map(([key]) => key)]), [tabs]);
   const dashboardNavigationGroups = React.useMemo(() => {
     const operationKeys = new Set(["liveMap", "reservations", "block", "orders", "pickup"]);
     const operationTabs = tabs.filter(([key]) => operationKeys.has(key));
@@ -2714,12 +2729,6 @@ function AdminPageContent({ adminToken, adminUser, onAdminLogout, onMenuChanged,
       },
     ].filter((group) => group.tabs.length > 0);
   }, [adminLanguage, tabs]);
-
-  React.useEffect(() => {
-    if (!allowedTabKeys.has(activeTab)) {
-      setActiveTab(isProVersion && (isWaiterRole || isProductionRole) ? "orders" : "home");
-    }
-  }, [activeTab, allowedTabKeys, isProductionRole, isProVersion, isWaiterRole]);
 
   const refreshActiveTab = React.useCallback(async ({ silent = false } = {}) => {
     if (activeTab === "customers" && canAccessCustomers) {
