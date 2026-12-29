@@ -79,6 +79,8 @@ try {
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
     }
     await page.locator('.section-switch select').selectOption('reports');
+    const visitors = page.locator('[data-report=guests]');
+    await visitors.getByText('Резервации · 38', {exact:true}).waitFor();
     await page.getByRole('button',{name:/: RU$/}).click();
     if(width===390) await page.evaluate(()=>document.documentElement.dataset.theme='light');
     const guests=page.locator('[data-report=guests] strong');

@@ -75,7 +75,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
     ['all',t('Всички периоди','All time','За всё время')],['range',t('По дати','Custom dates','Свои даты')]
   ];
   const entries = [
-    ['guests', t('Посетители','Guests served','Гостей'),data.guests,t('Компании','Parties','Компаний')+' · '+data.parties],
+    ['guests', t('Посетители','Guests served','Гостей'),data.guests,t('Резервации','Reservations','Брони')+' · '+data.parties],
     ['rate',t('Посещаемост','Attendance','Явка'),data.attendance == null ? '—' : data.attendance.toLocaleString(language)+'%',
       t('Неявявания','No-shows','Неявок')+' · '+data.noShows],
     ...(pro ? [
@@ -191,7 +191,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
           const delta = data[key]-before;
           const fmt = n => key === 'paid' ? money(n) : n;
           return <div key={key}>
-            <span>{[t('Гости','Guests','Гости'),t('Компании','Parties','Компании'),t('Платено','Paid','Оплачено'),t('Платени сметки','Paid bills','Оплаченные счета')][i]}</span>
+            <span>{[t('Гости','Guests','Гости'),t('Резервации','Reservations','Брони'),t('Платено','Paid','Оплачено'),t('Платени сметки','Paid bills','Оплаченные счета')][i]}</span>
             <span>{fmt(before)} → {fmt(data[key])}</span>
             <b>{delta > 0 ? '+' : ''}{fmt(delta)}</b>
           </div>;
@@ -210,7 +210,7 @@ export default function Reports({ reservations, cancelled, orders, pro, language
         </section>
         <section className="rp-surface">
           <h3>{t('Посещения по източник','Visits by source','Визиты по источникам')}<button className="rp-switch" onClick={()=>setByGuests(!byGuests)}>
-            {byGuests ? t('Гости','Guests','Гости') : t('Компании','Parties','Компании')} ⇄</button></h3>
+            {byGuests ? t('Гости','Guests','Гости') : t('Резервации','Reservations','Брони')} ⇄</button></h3>
           {Object.values(data.sources).filter(row => row.key !== 'unknown' || row.parties).map(row => {
             const count = byGuests ? row.guests : row.parties;
             const share = count / ((byGuests ? data.guests : data.parties) || 1);
