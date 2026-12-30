@@ -16,7 +16,7 @@ function Receipt({ row, t, money, formatter }) {
   ];
   return <details className="ph-ticket" data-state={row.status}>
     <summary>
-      <span><b>#{row.number}</b><small>{row.date.split('-').reverse().join('.')} · {row.time}</small></span>
+      <span><b>#{row.number}</b>{row.groupSize>0 && <small>{t('Група','Group','Группа')} · {row.groupSize}</small>}<small>{row.date.split('-').reverse().join('.')} · {row.time}</small></span>
       <span>{row.guestName || t('Анонимизиран архив','Anonymized archive','Обезличенный архив')}<small>{row.phone}</small></span>
       <span className="ph-status">{label}</span>
       <strong>{row.needsPricing ? '—' : money(row.totalMinor)}</strong>
@@ -57,11 +57,21 @@ export default function History({ adminFetch, now, zone, language, t, stats }) {
   const results = rows.filter(row=>(!status || row.status===status) && matchesHistory(row,query));
   const money = n=>euros(n,language);
   const formatter = new Intl.DateTimeFormat(language,{timeZone:zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const groups = rows.filter(r=>r.groupSize>0 && r.status==='completed');
+  const people = groups.reduce((n,r)=>n+r.groupSize,0);
+  const groupTotal = groups.reduce((n,r)=>n+r.totalMinor,0);
   const metrics = [
     [t('Стойност на предадените','Collected value','Сумма выданных'),money(summary.total)],
     [t('Предадени','Collected','Выдано'),summary.count],
     [t('Средна сметка','Average order','Средний чек'),summary.count ? money(Math.round(summary.total/summary.count)) : '—'],
     [t('Отказани','Declined','Отклонено'),summary.declined],
+    ...(groups.length ? [
+      [t('Групови поръчки','Group orders','Групповые заказы'),groups.length],
+      [t('Участници','Participants','Участники'),people],
+      [t('Оборот от групи','Group revenue','Оборот групп'),money(groupTotal)],
+      [t('Средно на човек','Per participant','На участника'),money(Math.round(groupTotal/people))],
+      [t('Средно на група','Per group','На группу'),money(Math.round(groupTotal/groups.length))],
+    ] : []),
   ];
   return <section className="ph">
     <header>

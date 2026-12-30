@@ -102,6 +102,7 @@ internal static partial class PickupChecks
         await RolesAsync(casa);
         await CatalogAsync(casa);
         await OrdersAsync(casa, other);
+        await GroupsAsync();
         await TimeZonesAsync(other);
         await StructuredLunchAsync(other);
         await OrderEmailAsync();

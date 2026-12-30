@@ -16,6 +16,16 @@ public sealed class PickupOrdersController(PickupOrderService orders) : Controll
     public Task<IActionResult> Place([FromBody] PickupRequest request, CancellationToken ct) =>
         Respond(orders.PlaceAsync(request, ct));
 
+    [HttpPost("~/api/v1/restaurants/{restaurantId}/pickup/groups"), RequestSizeLimit(16384), EnableRateLimiting("pickup-groups")]
+    public Task<IActionResult> Group(string restaurantId, [FromBody] GroupAction action, CancellationToken ct) =>
+        restaurantId == "casa-di-fratelli" && action.Action is "read" or "join" or "save" or "lock" ? Respond(orders.GroupAsync(action, ct)) :
+            Task.FromResult<IActionResult>(NotFound());
+
+    [HttpPost("~/api/v1/restaurants/{restaurantId}/pickup/groups/orders"), RequestSizeLimit(16384), EnableRateLimiting("guest-pickup")]
+    public Task<IActionResult> GroupOrder(string restaurantId, [FromBody] GroupAction action, CancellationToken ct) =>
+        restaurantId == "casa-di-fratelli" && action.Action is "create" or "checkout" ? Respond(orders.GroupAsync(action, ct)) :
+            Task.FromResult<IActionResult>(NotFound());
+
     // A client that lost the POST response can recover its receipt without
     // persisting contact details or submitting another order.
     [HttpGet(GuestRoute + "/current")]

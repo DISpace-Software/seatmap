@@ -34,6 +34,9 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
     fixture('1043','12:15',alerts?'accepted':'pending','Иван Марков'),
     {...fixture('1044','12:30','accepted','Елена Стоянова'),email:'elena@example.test',emailRequested:true,emailStatus:'sent'},
   ];
+  if (!alerts && tenant === 'casa-di-fratelli') orders[2].group = { title:'Office', people:[
+    {name:'Алекс',items:orders[2].items,note:'Без лук'},
+  ] };
   if (alerts) orders.push(fixture('1045','13:00','accepted','Ива Стефанова'));
   let settings = {today, now:'12:05', timeZoneId:'Europe/Sofia', lunchEnabled:false, lunchStart:'11:30',
     lunchEnd:'15:00', pickupEnabled:false, pickupStart:'11:00', pickupEnd:'21:30', leadMinutes:30,
@@ -273,6 +276,15 @@ async function check(role, width, tenant='casa-di-fratelli', alerts = false) {
     }
     await card(0).waitFor();
     assert.equal(await card(0).locator('[data-pickup-overdue]').count(),1);
+    if (orders[2].group) {
+      await app.locator('[data-pickup-filter=groups]').click();
+      assert.equal(await card(0).isVisible(),false);
+      await card(2).locator('.pk-filters button').nth(1).click();
+      assert.match(await card(2).innerText(),/Алекс/);
+      assert.match(await card(2).innerText(),/Без лук/);
+      await card(2).locator('.pk-filters button').first().click();
+      await app.locator('[data-pickup-filter=active]').click();
+    }
     if (['Administrator','Developer','Owner'].includes(role)) {
       if (width===320) await page.locator('.admin-header-controls').getByRole('button',{name:/RU$/}).click();
       await tab('history').click();

@@ -220,6 +220,11 @@ function AlertCard({ id, adminFetch, t, language, restaurant, pending, stale, re
               </li>
             ))}
           </ul>
+          {order.group && <>
+            <strong>{t('Групова поръчка','Group order','Групповой заказ')} · {order.group.title} · {order.group.people.length}</strong>
+            {order.group.people.filter(p=>p.note).map(p=>
+              <p className="pk-alert-note" key={p.name}>{p.name} · {p.items.map(i=>i.name).join(', ')} — {p.note}</p>)}
+          </>}
           {order.note && <p className="pk-alert-note">{order.note}</p>}
           {order.email && <small>{t('Имейл след приемане', 'Email on acceptance', 'Письмо после принятия')}</small>}
         </div>

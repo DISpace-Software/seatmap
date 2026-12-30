@@ -4,6 +4,7 @@ import { messages } from "./messages";
 import { changed, contactProblem, count, fetchOrder, lunchTimes, requestBody, terminal, totals } from "./model";
 import { Cart, Catalog, Lunch, Receipt } from "./OrderViews";
 import "./panel.css";
+import Group from "./Group";
 
 const emptyGuest = { guestName: "", phone: "", email: "", note: "" };
 const invalidFields = { invalidName: "guestName", invalidPhone: "phone", invalidEmail: "email", emailUnavailable: "email" };
@@ -132,7 +133,7 @@ export default function PickupDialog({ pickup }) {
     open(page);
   }
   function close() {
-    if (inFlight.current) return;
+    if (inFlight.current || busy) return;
     if (showPhoto) {
       restoreFocus.current = true;
       setZoom(false);
@@ -244,6 +245,9 @@ export default function PickupDialog({ pickup }) {
     return <Catalog {...{ t, data, lines, change, add }} />;
   }
 
+  if (view === "group" && data?.full) return <Frame t={t} title={t.group} busy={busy} close={close} tenant={pickup.tenant}>
+    <Group {...{ pickup, t, busy, setBusy }} />
+  </Frame>;
   return <Frame {...{ t, title, busy }} close={close} tenant={pickup.tenant}>
     {showPhoto && <LunchPhoto lunch={data.lunch} {...{ t, reviewed, close }} />}
     <div ref={pages} className="pk-pages" hidden={showPhoto}>
@@ -265,6 +269,10 @@ export default function PickupDialog({ pickup }) {
             <span>{t.photo} <span aria-hidden="true">↗</span></span>
           </button>}
         </div>}
+        {pickup.tenant === "casa-di-fratelli" && data?.pickupEnabled && ["menu","lunch"].includes(view) &&
+          <button type="button" className="pg-banner" onClick={() => navigate("group")}>
+            <strong>{t.group}</strong> <span>{t.together} ↗</span>
+          </button>}
         {content()}
       </div>
       {warning && <p id="pk-alert" className="pk-warning" role="alert">{warning.message}</p>}
