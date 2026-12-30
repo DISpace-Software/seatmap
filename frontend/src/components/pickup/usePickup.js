@@ -65,8 +65,10 @@ export function usePickup({ api, tenant, language, phone, enabled = true }) {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     }
   }, [handoff]);
-  const [view, setView] = useState(null);
-  const [seen, setSeen] = useState(false);
+  const [invite] = useState(() => tenant === "casa-di-fratelli" && typeof window !== "undefined" &&
+    /^#group\/(new|[a-f0-9-]{36})$/i.test(window.location.hash) ? window.location.hash.slice(7) : "");
+  const [view, setView] = useState(invite ? "group" : null);
+  const [seen, setSeen] = useState(Boolean(invite));
   const [response, setResponse] = useState(null);
   const cached = useRef(null);
   const [version, setVersion] = useState(0);
@@ -159,7 +161,7 @@ export function usePickup({ api, tenant, language, phone, enabled = true }) {
 
   const failedImport = Boolean(handoff && !seen && response?.url === url && response.error);
   return {
-    tenant, language, phone, endpoint, order, remember, selection,
+    tenant, language, phone, endpoint, order, remember, selection, invite,
     seen: seen || failedImport, view: failedImport ? "lunch" : view,
     catalog: response?.url === url ? response.data : null,
     error: response?.url === url && response.error,

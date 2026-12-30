@@ -8,9 +8,33 @@ import { useDraft } from './useDraft.js';
 const nextStatus = { pending: 'accepted', accepted: 'ready', ready: 'completed' };
 const isOpen = order => Boolean(nextStatus[order.status]);
 const slot = order => order.date + 'T' + order.time;
-const filters = ['active', 'pending', 'accepted', 'ready', 'closed'];
+const filters = ['active', 'groups', 'pending', 'accepted', 'ready', 'closed'];
 const matches = (order, filter) => filter === 'active' ? isOpen(order)
+  : filter === 'groups' ? !!order.group
   : filter === 'closed' ? !isOpen(order) : filter === order.status;
+
+// Print only the packing slips. Keep contacts and the rest of the queue off paper.
+function printPacking(order) {
+  const frame = document.createElement('iframe');
+  frame.title = order.number;
+  frame.style.cssText = 'position:fixed;left:-10000px;width:1px;height:1px;border:0';
+  document.body.append(frame);
+  const doc = frame.contentDocument;
+  const style = doc.createElement('style');
+  style.textContent = 'body{font:14px system-ui;margin:0}section{break-inside:avoid;border:1px dashed;padding:12px;margin:6px;white-space:pre-line;overflow-wrap:anywhere}strong{display:block;font-size:19px}';
+  doc.head.append(style);
+  for (const person of order.group.people) {
+    const slip = doc.createElement('section');
+    const heading = doc.createElement('strong');
+    heading.textContent = person.name;
+    slip.append(heading, '#' + order.number + ' · ' + order.time + ' · ' + order.group.title,
+      ...person.items.map(item => '\n' + item.quantity + ' × ' + item.name), '\n' + person.note);
+    doc.body.append(slip);
+  }
+  frame.contentWindow.addEventListener('afterprint', () => frame.remove(), { once:true });
+  setTimeout(() => frame.remove(),120000);
+  frame.contentWindow.print();
+}
 
 function Contact({ order, t }) {
   const mailStatus = order.status === 'pending' ? (order.emailRequested ? 'requested' : null) : order.emailStatus;
@@ -42,6 +66,7 @@ function Contact({ order, t }) {
 }
 
 function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stale, focusRef }) {
+  const [packing,setPacking] = useState(false);
   const [prices, setPrices] = useState({});
   const [confirmed, setConfirmed] = useState(false);
   const [reason,setReason] = useState('');
@@ -103,7 +128,21 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
     <Contact order={order} t={t} />
     {order.note && <p className="pk-note">{order.note}</p>}
     <div className="pk-check">
-      <ul className="pk-items">
+      {order.group && <>
+        <strong>{order.group.title} · {order.group.people.length} {t('души','people','чел.')}</strong>
+        <div className="pk-filters">
+          <button type="button" aria-pressed={!packing} onClick={()=>setPacking(false)}>{t('По ястия','By dish','По блюдам')}</button>
+          <button type="button" aria-pressed={packing} onClick={()=>setPacking(true)}>{t('Опаковане','Pack by name','По именам')}</button>
+        </div>
+        {packing && <button type="button" onClick={()=>printPacking(order)}>{t('Печат на етикети','Print labels','Печать этикеток')}</button>}
+        {packing ? order.group.people.map(p=><section className="pk-note" key={p.name}>
+          <strong>{p.name}</strong>
+          {p.items.map(i=><div key={i.key}>{i.quantity} × {i.name}</div>)}
+          {p.note && <b>{p.note}</b>}
+        </section>) : order.group.people.filter(p=>p.note).map(p=>
+          <p className="pk-note" key={p.name}>{p.name} · {p.items.map(i=>i.name).join(', ')} — {p.note}</p>)}
+      </>}
+      {!packing && <ul className="pk-items">
         {order.items.map(item => {
           const input = pricing && item.priceMinor == null;
           const value = prices[item.key] ?? '';
@@ -112,7 +151,7 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
             <div className="pk-row">
               <b>{item.quantity}×</b>
               <div className="pk-dish">
-                {item.key.startsWith('lunch:') && <small>{t('От снимката', 'From lunch photo', 'С фото обеда')}</small>}
+                {item.key.startsWith('lunch:') && !order.group && <small>{t('От снимката', 'From lunch photo', 'С фото обеда')}</small>}
                 {item.name}
               </div>
               <span>{price == null ? '—' : amountText(item.quantity * price)}</span>
@@ -130,7 +169,7 @@ function Order({ order, onUpdate, t, language, labels, now, drafts, hidden, stal
             </label>}
           </li>;
         })}
-      </ul>
+      </ul>}
       <div className="pk-amount">
         {!!order.discountPercent && <div>
           <span>{t('Отстъпка', 'Discount', 'Скидка')} · {order.discountPercent}%</span>
@@ -199,6 +238,7 @@ export default function Orders({ adminFetch, t, active, refresh, focusId, focusK
     card.scrollIntoView({ behavior: 'instant', block: card.offsetHeight > window.innerHeight * .85 ? 'start' : 'center' });
   }, [active, target?.id, view.focusKey]);
   const labels = {
+    groups: t('Групови','Groups','Групповые'),
     active: t('Активни', 'Open', 'Активные'),
     pending: t('Нови', 'New', 'Новые'),
     accepted: t('Приети', 'Accepted', 'Принятые'),
@@ -212,7 +252,7 @@ export default function Orders({ adminFetch, t, active, refresh, focusId, focusK
   };
   const rows = Array.isArray(feed.data) ? [...feed.data].sort((a, b) => slot(a).localeCompare(slot(b)) * (filter === 'closed' ? -1 : 1)) : [];
   const search = query.trim().toLowerCase().replace(/[\s#]/g, '');
-  const match = row => matches(row, filter) && [row.number, row.guestName, row.phone, row.email].some(value =>
+  const match = row => matches(row, filter) && [row.number, row.group?.title, row.guestName, row.phone, row.email].some(value =>
     String(value || '').toLowerCase().replace(/\s/g, '').includes(search));
 
   async function update(order, body) {

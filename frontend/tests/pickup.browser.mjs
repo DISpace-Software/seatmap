@@ -64,7 +64,7 @@ try {
       serviceWorkers: "block", reducedMotion: "reduce" });
     page.setDefaultTimeout(7500);
     const errors = [], posts = [], reads = [], rejected = [];
-    let emailError;
+    let emailError, group, groupSecret;
     const photo = await page.evaluate(lunchPhoto);
     const lunch = { date, photo, revision: "r1", published: true };
     const reviewed = { ...lunch, revision: "r3", reviewed: true, dishes: lunchDishes };
@@ -99,6 +99,21 @@ try {
             return reply({ ...catalog, lunch: { ...catalog.lunch, photo: "" }, menu: list ? dishes : [] });
           }
           return reply({ ...catalog, menu: list ? dishes : [] });
+        }
+        if (casa && url.pathname.startsWith(endpoint + "/groups")) {
+          const body=req.postDataJSON();
+          if (body.action === "create") {
+            groupSecret=body.secret;
+            group={id,host:true,title:body.title,date,slot:body.slot,version:1,discount:15,
+              deadline:new Date(Date.now()+900000),now:new Date(),people:[{mine:true,name:body.name,items:[],note:""}]};
+          }
+          assert.equal(body.secret,groupSecret);
+          if(body.action==="save"){
+            assert.equal(body.items[0].key,"menu:123");
+            group.people[0].items=[{...body.items[0],name:dishes[0].name}];
+            group.version++;
+          }
+          return reply(group);
         }
         if (url.pathname === endpoint + "/orders" && req.method() === "POST") {
           const body = req.postDataJSON();
@@ -452,6 +467,21 @@ try {
     }
     assert.equal(posts.length, 2);
     assert.ok(reads.includes(endpoint + "/orders/" + secondId));
+    if (casa) {
+      catalog.slots=["13:45"];
+      await page.goto(base+"/#group/new");
+      await page.reload();
+      await dialog.locator('[name=name]').fill("Test host");
+      await dialog.locator('form.pg-card button').click();
+      await dialog.locator(".pg-actions button").nth(1).click();
+      assert.equal(await dialog.locator('[aria-label=URL]').inputValue(),base+"/#group/"+id);
+      await dialog.locator('article .pk-primary').click();
+      await dialog.locator('[data-pickup-add="123"]').click();
+      await dialog.locator('.pk-footer .pk-primary').click();
+      await dialog.locator('article .pk-primary').waitFor();
+      assert.match(await dialog.locator("article").innerText(),/Капрезе/);
+      assert.equal(posts.length,2);
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }

@@ -74,5 +74,6 @@ public sealed record PickupCatalog(
     bool PickupEnabled, int DiscountPercent, string PickupStart, string PickupEnd, string LunchStart, string LunchEnd,
     IReadOnlyList<string> Slots, LunchMenu? Lunch, IReadOnlyList<PickupDish> Menu)
 {
+    public int LeadMinutes { get; init; }
     public bool EmailConfirmationEnabled { get; init; }
 }

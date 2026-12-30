@@ -10,7 +10,7 @@ using static SeatMap.Api.Application.Pickup.PickupProblem;
 
 namespace SeatMap.Api.Application.Pickup;
 
-public sealed class PickupOrderService(AppDbContext db, PickupCatalogService catalog, TimeProvider time,
+public sealed partial class PickupOrderService(AppDbContext db, PickupCatalogService catalog, TimeProvider time,
     AuditService audit, PushNotificationService? notifications = null, ILogger<PickupOrderService>? logger = null)
 {
     // One versioned document per order in the tenant's existing key/value store.
@@ -144,36 +144,49 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
                 return saved.Receipt;
             }
 
-            var current = await catalog.GetAsync("bg", true, ct);
-            var lines = Quote(request, current);
-            var now = time.GetUtcNow().UtcDateTime;
-            receipt = new(id, "", now, request.Date, request.Time, "pending", lines, current.DiscountPercent)
-            {
-                EmailRequested = request.Email != null
-            };
-            if (request.TotalMinor != receipt.TotalMinor) throw Conflict("PRICE_CHANGED");
-
-            await ArchiveClosedAsync(now, ct);
-            var row = new AppSetting { Key = Key(id, "pending"), UpdatedAtUtc = now };
-            db.AppSettings.Add(row);
-            await db.SaveChangesAsync(ct);
-            receipt = receipt with { Number = $"P{row.Id:D4}" };
-            row.Value = JsonSerializer.Serialize(new StoredPickup(receipt, request.GuestName,
-                request.Phone, request.Note!, Hash(token), fingerprint)
-            {
-                Email = request.Email ?? "", Language = request.Language ?? "bg"
-            }, Json);
-            await db.SaveChangesAsync(ct);
+            receipt = await StoreAsync(request, id, token, fingerprint, null, ct);
             await transaction.CommitAsync(ct);
         }
 
+        await NotifyAsync(receipt);
+        return receipt;
+    }
+
+    private async Task<PickupReceipt> StoreAsync(PickupRequest request, Guid id, string token, string fingerprint,
+        PackingList? group, CancellationToken ct)
+    {
+        var current = await catalog.GetAsync("bg", true, ct);
+        var lines = Quote(request, current);
+        var now = time.GetUtcNow().UtcDateTime;
+        var receipt = new PickupReceipt(id, "", now, request.Date, request.Time, "pending", lines, current.DiscountPercent)
+        {
+            EmailRequested = request.Email != null
+        };
+        if (request.TotalMinor != receipt.TotalMinor) throw Conflict("PRICE_CHANGED");
+
+        await ArchiveClosedAsync(now, ct);
+        var row = new AppSetting { Key = Key(id, "pending"), UpdatedAtUtc = now };
+        db.AppSettings.Add(row);
+        await db.SaveChangesAsync(ct);
+        receipt = receipt with { Number = $"P{row.Id:D4}" };
+        row.Value = JsonSerializer.Serialize(new StoredPickup(receipt, request.GuestName,
+            request.Phone, request.Note!, Hash(token), fingerprint)
+        {
+            Group = group, Email = request.Email ?? "", Language = request.Language ?? "bg"
+        }, Json);
+        await db.SaveChangesAsync(ct);
+        return receipt;
+    }
+
+    private async Task NotifyAsync(PickupReceipt receipt)
+    {
         // An unavailable notification service must never turn a committed order into a failed checkout.
         if (notifications != null)
         {
             try { await notifications.NotifyNewPickupAsync(receipt.Number, receipt.Time); }
             catch (Exception ex) { logger?.LogWarning("Pickup notification unavailable ({Type})", ex.GetType().Name); }
         }
-        return receipt;
+
     }
 
     // Clear private fields from old, closed pickup documents on subsequent
@@ -191,7 +204,7 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
             row.Key = $"pickup:archive:v1:{row.Id}";
             row.Value = JsonSerializer.Serialize(new
             {
-                saved.AcceptedAtUtc, saved.ReadyAtUtc, saved.ClosedAtUtc, saved.DeclineReason,
+                saved.AcceptedAtUtc, saved.ReadyAtUtc, saved.ClosedAtUtc, saved.DeclineReason, GroupSize = saved.Group?.People.Length ?? 0,
                 receipt.Number, receipt.CreatedAtUtc, receipt.Date, receipt.Time, receipt.Status,
                 receipt.DiscountPercent, receipt.DiscountMinor, receipt.SubtotalMinor, receipt.TotalMinor, receipt.NeedsPricing,
                 items = receipt.Items.Select(x => new { x.Key, x.PriceMinor, x.Quantity })
@@ -222,7 +235,7 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
     // have contacts. Never expose a stored document or its credential fields directly.
     private sealed record ArchiveRow(string Number, DateTime CreatedAtUtc, string Date, string Time,
         string Status, OrderLine[] Items, int DiscountMinor, int TotalMinor, bool NeedsPricing,
-        DateTime? AcceptedAtUtc, DateTime? ReadyAtUtc, DateTime? ClosedAtUtc, string? DeclineReason);
+        DateTime? AcceptedAtUtc, DateTime? ReadyAtUtc, DateTime? ClosedAtUtc, string? DeclineReason, int GroupSize = 0);
 
     internal async Task<object> HistoryAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
@@ -256,14 +269,14 @@ public sealed class PickupOrderService(AppDbContext db, PickupCatalogService cat
                 {
                     history.Add(new {
                         r.Number, r.CreatedAtUtc, r.Date, r.Time, r.Status, r.Items, r.DiscountMinor,
-                        r.TotalMinor, r.NeedsPricing, order.GuestName, order.Phone, order.Email,
+                        r.TotalMinor, r.NeedsPricing, GroupSize = order.Group?.People.Length ?? 0, order.GuestName, order.Phone, order.Email,
                         order.AcceptedAtUtc, order.ReadyAtUtc, order.ClosedAtUtc, order.DeclineReason
                     });
                     continue;
                 }
                 history.Add(new ArchiveRow(r.Number, r.CreatedAtUtc, r.Date, r.Time, r.Status,
                     r.Items.Select(x => x with { Name = "" }).ToArray(), r.DiscountMinor, r.TotalMinor,
-                    r.NeedsPricing, order.AcceptedAtUtc, order.ReadyAtUtc, order.ClosedAtUtc, order.DeclineReason));
+                    r.NeedsPricing, order.AcceptedAtUtc, order.ReadyAtUtc, order.ClosedAtUtc, order.DeclineReason, order.Group?.People.Length ?? 0));
             }
             else
                 history.Add(JsonSerializer.Deserialize<ArchiveRow>(row.Value, Json)

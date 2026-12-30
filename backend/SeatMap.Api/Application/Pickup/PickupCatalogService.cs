@@ -71,6 +71,7 @@ public sealed class PickupCatalogService(
             utc.UtcDateTime.ToString("O", Invariant), refresh, settings.PickupEnabled, settings.DiscountPercent,
             settings.PickupStart, settings.PickupEnd, settings.LunchStart, settings.LunchEnd, slots, lunch, menu)
         {
+            LeadMinutes = settings.LeadMinutes,
             EmailConfirmationEnabled = branding.NotificationsEnabled &&
                 !string.IsNullOrWhiteSpace(branding.GetEmailConfiguration("RESEND_API_KEY")) &&
                 (branding.IsCasa || !string.IsNullOrWhiteSpace(branding.GetEmailConfiguration("FROM_EMAIL")))

@@ -33,6 +33,7 @@ public sealed record PickupReceipt(Guid Id, string Number, DateTime CreatedAtUtc
 internal sealed record StoredPickup(PickupReceipt Receipt, string GuestName, string Phone, string Note,
     string TokenHash, string RequestHash)
 {
+    public PackingList? Group { get; init; }
     public string Email { get; init; } = "";
     public string Language { get; init; } = "bg";
     public string? EmailStatus { get; init; }
@@ -46,7 +47,7 @@ internal sealed record StoredPickup(PickupReceipt Receipt, string GuestName, str
     {
         Receipt.Id, Receipt.Number, Receipt.CreatedAtUtc, Receipt.Date, Receipt.Time, Receipt.Status,
         Receipt.Items, Receipt.DiscountPercent, Receipt.SubtotalMinor, Receipt.DiscountMinor,
-        Receipt.TotalMinor, Receipt.HasLunch, Receipt.NeedsPricing, GuestName, Phone, Note,
+        Receipt.TotalMinor, Receipt.HasLunch, Receipt.NeedsPricing, Group, GuestName, Phone, Note,
         Receipt.EmailRequested, Email, EmailStatus
     };
 }

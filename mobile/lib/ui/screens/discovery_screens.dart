@@ -1,3 +1,5 @@
+import 'group_order_entry.dart';
+
 import 'dart:async';
 
 import '../motion.dart';
@@ -1488,6 +1490,9 @@ class _RestaurantScreenState extends State<RestaurantScreen> {
                     ),
                     SizedBox(height: 21),
                   ],
+                  if (!widget.controller.demoMode &&
+                      restaurant.id == 'casa-di-fratelli')
+                    GroupOrderEntry(controller: widget.controller),
                   InkWell(
                     onTap: () => _menu(context),
                     borderRadius: BorderRadius.circular(15),
