@@ -8,20 +8,15 @@ import CasaDialog from "../../../components/home/CasaDialog";
 import { API_BASE_URL } from "../../../config/api";
 import { reopeningForDate } from "../restaurantClosure.js";
 import {
-  defaultGardenTables,
-  defaultIndoorTables,
-  defaultOpenTerraceTables,
-} from "../../../domain/reservations/tableConfig";
-import {
   getAvailableReservationTimesForDate,
   getDateInputValueAfterDays,
   getTodayInputValue,
   isDateBeyondReservationWindow,
   isPastTimeForDate,
 } from "../../../domain/reservations/dateTimeRules";
-import { getActiveLayoutTables } from "../../../domain/reservations/layoutTables";
+import { readRoomPlan, unchangedTable } from "../roomPlan";
 import { isBlockedSlotForSelection } from "../../../domain/reservations/availability";
-import { getPublicMapTablePoints } from "../../../domain/reservations/publicMapLayout";
+import CasaRoom from "./CasaRoom";
 
 const birthdayDays = Array.from({ length: 31 }, (_, index) => String(index + 1).padStart(2, "0"));
 const birthdayMonths = {
@@ -223,398 +218,6 @@ function InfoRow({ label, value }) {
 
 function getPublicTableLabel(language = "bg") {
   return localText(language, "Избрана маса", "Selected table", "Выбранный стол");
-}
-
-function MapWindow({ className = "", label, vertical = false }) {
-  return (
-    <div className={`pointer-events-none absolute z-10 ${className}`}>
-      <div
-        className={`relative h-full w-full overflow-hidden rounded-full border border-sky-200/35 bg-sky-100/[0.065] shadow-[0_0_26px_rgba(125,211,252,0.14)] backdrop-blur ${
-          vertical ? "" : ""
-        }`}
-      >
-        <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.22),transparent_36%),repeating-linear-gradient(90deg,transparent_0_18%,rgba(186,230,253,0.2)_18%_19%,transparent_19%_38%)]" />
-        <div className="absolute inset-x-2 top-1/2 h-px -translate-y-1/2 bg-sky-100/35" />
-        <div className="absolute bottom-1 left-3 right-3 h-px bg-white/16" />
-        <div
-          className={`relative flex h-full w-full items-center justify-center text-[8px] font-bold uppercase tracking-[0.28em] text-sky-100/86 ${
-            vertical ? "-rotate-90 whitespace-nowrap" : ""
-          }`}
-        >
-          {label}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function TerraceEntry({ label }) {
-  return (
-    <div className="pointer-events-none absolute bottom-1 left-1/2 z-10 w-[24%] -translate-x-1/2 text-center">
-      <div className="mx-auto h-6 w-16 rounded-t-full border-x border-t border-[#d6b278]/55 bg-[radial-gradient(circle_at_50%_100%,rgba(214,178,120,0.28),transparent_62%)] shadow-[0_0_18px_rgba(214,178,120,0.16)]" />
-      <div className="mx-auto h-1 w-20 rounded-full bg-[#d6b278]/55" />
-      <div className="mx-auto mt-0.5 max-w-[96px] rounded-full border border-[#c9a56a]/28 bg-black/48 px-2 py-0.5 text-[7px] font-bold uppercase tracking-[0.16em] text-[#f2d39a] backdrop-blur">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-function TopRestaurantEntry({ label }) {
-  return (
-    <div className="public-open-terrace-entry pointer-events-none absolute left-1/2 top-2 z-10 w-[32%] -translate-x-1/2 text-center">
-      <div className="mx-auto h-6 w-16 rounded-b-full border-x border-b border-[#d6b278]/55 bg-[radial-gradient(circle_at_50%_0%,rgba(214,178,120,0.28),transparent_62%)] shadow-[0_0_18px_rgba(214,178,120,0.16)]" />
-      <div className="mx-auto h-1 w-20 rounded-full bg-[#d6b278]/55" />
-      <div className="mx-auto mt-0.5 max-w-[116px] rounded-full border border-[#c9a56a]/28 bg-black/48 px-2 py-0.5 text-[7px] font-bold uppercase tracking-[0.14em] text-[#f2d39a] backdrop-blur">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-function SideEntry({ label }) {
-  return (
-    <div className="pointer-events-none absolute left-1 top-[60%] z-10 flex -translate-y-1/2 items-center">
-      <div className="h-14 w-5 rounded-r-full border-y border-r border-[#d6b278]/55 bg-[radial-gradient(circle_at_0%_50%,rgba(214,178,120,0.32),transparent_68%)] shadow-[0_0_18px_rgba(214,178,120,0.16)]" />
-      <div className="h-12 w-1 rounded-full bg-[#d6b278]/55" />
-      <div className="ml-1 rounded-full border border-[#c9a56a]/28 bg-black/48 px-2 py-1 text-[7px] font-bold uppercase tracking-[0.16em] text-[#f2d39a] backdrop-blur">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-function IndoorPartitionWall({ label }) {
-  return (
-    <div className="pointer-events-none absolute right-5 top-[51%] z-10 h-4 w-[50%] -translate-y-1/2">
-      <div className="relative h-full w-full rounded-full border border-stone-200/14 bg-[linear-gradient(180deg,rgba(255,244,223,0.18),rgba(63,47,34,0.78),rgba(255,244,223,0.12))] shadow-[0_0_28px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.2)]">
-        <div className="absolute inset-x-2 top-1/2 h-px -translate-y-1/2 bg-[#f2d39a]/20" />
-        <div className="absolute inset-y-1 left-1/2 w-px -translate-x-1/2 bg-white/12" />
-      </div>
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 bg-black/35 px-2 py-0.5 text-[7px] font-bold uppercase tracking-[0.18em] text-white/55 backdrop-blur">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-function IndoorTerraceEntry({ label }) {
-  return (
-    <div className="pointer-events-none absolute bottom-1 left-[45%] z-10 w-[28%] -translate-x-1/2 text-center">
-      <div className="mx-auto h-6 w-16 rounded-t-full border-x border-t border-emerald-200/45 bg-[radial-gradient(circle_at_50%_100%,rgba(110,231,183,0.2),transparent_64%)] shadow-[0_0_18px_rgba(110,231,183,0.14)]" />
-      <div className="mx-auto h-1 w-20 rounded-full bg-emerald-200/45" />
-      <div className="mx-auto mt-0.5 max-w-[104px] rounded-full border border-emerald-200/20 bg-black/48 px-2 py-0.5 text-[7px] font-bold uppercase tracking-[0.14em] text-emerald-100/90 backdrop-blur">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-function WallTv({ label }) {
-  return (
-    <div className="pointer-events-none absolute left-[4%] top-[50%] z-10">
-      <div className="relative h-16 w-6 rounded-lg border border-white/18 bg-[#080706] shadow-[0_0_24px_rgba(0,0,0,0.42)]">
-        <div className="absolute inset-1 rounded-lg bg-[linear-gradient(160deg,rgba(56,189,248,0.28),rgba(255,255,255,0.08)_42%,rgba(20,184,166,0.16))]" />
-        <div className="absolute left-1/2 top-1/2 h-8 w-px -translate-x-1/2 -translate-y-1/2 bg-white/25" />
-      </div>
-      <div className="mt-1 -translate-x-4 rounded-full border border-white/10 bg-black/30 px-2 py-1 text-[7px] font-bold uppercase tracking-[0.16em] text-white/60">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-function MergedTableRail({ tables, selectedIds, groups }) {
-  const selectedSet = new Set(selectedIds);
-
-  return groups
-    .map((group) => {
-      const selectedInGroup = group.filter((id) => selectedSet.has(id));
-      if (selectedInGroup.length < 2) return null;
-
-      const selectedTables = selectedInGroup
-        .map((id) => tables.find((table) => table.id === id))
-        .filter(Boolean);
-
-      if (selectedTables.length < 2) return null;
-
-      const x = selectedTables.reduce((sum, table) => sum + table.x, 0) / selectedTables.length;
-      const minY = Math.min(...selectedTables.map((table) => table.y));
-      const maxY = Math.max(...selectedTables.map((table) => table.y));
-
-      return (
-        <div
-          key={group.join("-")}
-          className="pointer-events-none absolute z-[4] w-9 -translate-x-1/2 rounded-[18px] border border-[#f2d39a]/38 bg-[linear-gradient(180deg,rgba(246,217,158,0.32),rgba(91,64,40,0.56),rgba(246,217,158,0.24))] shadow-[0_0_36px_rgba(201,165,106,0.24),inset_0_1px_0_rgba(255,255,255,0.2)] md:w-11"
-          style={{
-            left: `${x}%`,
-            top: `calc(${minY}% - 24px)`,
-            height: `calc(${maxY - minY}% + 48px)`,
-          }}
-        >
-          <div className="absolute inset-1 rounded-[14px] border border-white/10" />
-          <div className="absolute left-1/2 top-3 bottom-3 w-px -translate-x-1/2 bg-[#fff4df]/20" />
-        </div>
-      );
-    })
-    .filter(Boolean);
-}
-
-function MergedHorizontalTableRail({ tables, selectedIds, groups }) {
-  const selectedSet = new Set(selectedIds);
-
-  return groups
-    .map((group) => {
-      const selectedInGroup = group.filter((id) => selectedSet.has(id));
-      if (selectedInGroup.length < 2) return null;
-
-      const selectedTables = selectedInGroup
-        .map((id) => tables.find((table) => table.id === id))
-        .filter(Boolean);
-
-      if (selectedTables.length < 2) return null;
-
-      const y = selectedTables.reduce((sum, table) => sum + table.y, 0) / selectedTables.length;
-      const minX = Math.min(...selectedTables.map((table) => table.x));
-      const maxX = Math.max(...selectedTables.map((table) => table.x));
-
-      return (
-        <div
-          key={group.join("-")}
-          className="pointer-events-none absolute z-[4] h-10 -translate-y-1/2 rounded-[18px] border border-[#f2d39a]/38 bg-[linear-gradient(90deg,rgba(246,217,158,0.3),rgba(91,64,40,0.56),rgba(246,217,158,0.24))] shadow-[0_0_36px_rgba(201,165,106,0.24),inset_0_1px_0_rgba(255,255,255,0.2)] md:h-11"
-          style={{
-            left: `calc(${minX}% - 24px)`,
-            top: `${y}%`,
-            width: `calc(${maxX - minX}% + 48px)`,
-          }}
-        >
-          <div className="absolute inset-1 rounded-[14px] border border-white/10" />
-          <div className="absolute left-3 right-3 top-1/2 h-px -translate-y-1/2 bg-[#fff4df]/20" />
-        </div>
-      );
-    })
-    .filter(Boolean);
-}
-
-function getTableChairPositions(seats) {
-  const count = Math.max(1, Math.min(10, Number(seats || 4)));
-  if (count === 1) return [{ side: "top", offset: 50 }];
-  if (count === 2) return [{ side: "top", offset: 50 }, { side: "bottom", offset: 50 }];
-  if (count === 3) return [
-    { side: "top", offset: 50 },
-    { side: "left", offset: 50 },
-    { side: "right", offset: 50 },
-  ];
-
-  const positions = [
-    { side: "left", offset: 50 },
-    { side: "right", offset: 50 },
-  ];
-  const remaining = count - positions.length;
-  const topCount = Math.ceil(remaining / 2);
-  const bottomCount = Math.floor(remaining / 2);
-  const addSide = (side, sideCount) => {
-    for (let index = 0; index < sideCount; index += 1) {
-      positions.push({ side, offset: ((index + 1) / (sideCount + 1)) * 100 });
-    }
-  };
-  addSide("top", topCount);
-  addSide("bottom", bottomCount);
-  return positions;
-}
-
-function RestaurantTableVisual({ table, selected, reserved }) {
-  const seats = Math.max(1, Number(table.seats || 4));
-  const isLong = seats >= 6 || table.wide;
-  const isTwoSeat = seats <= 2;
-  const width = isTwoSeat ? 40 : isLong ? 58 : 44;
-  const height = isTwoSeat ? 30 : isLong ? 39 : 44;
-  const chairs = getTableChairPositions(seats);
-
-  return (
-    <div className="public-table-fixture relative" style={{ width: width + 24, height: height + 24 }}>
-      {chairs.map((chair, index) => {
-        const vertical = chair.side === "left" || chair.side === "right";
-        const style = vertical
-          ? {
-              top: `${chair.offset}%`,
-              [chair.side]: 0,
-              transform: `translate(${chair.side === "left" ? "-10%" : "10%"}, -50%)`,
-            }
-          : {
-              left: `${chair.offset}%`,
-              [chair.side]: 0,
-              transform: `translate(-50%, ${chair.side === "top" ? "-10%" : "10%"})`,
-            };
-
-        return (
-          <span
-            key={`${chair.side}-${index}`}
-            aria-hidden="true"
-            className={`public-table-chair ${vertical ? "public-table-chair-side" : ""} ${
-              reserved ? "public-table-chair-reserved" : ""
-            }`}
-            style={style}
-          />
-        );
-      })}
-
-      <span
-        className={`public-table-surface absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center ${
-          isTwoSeat ? "rounded-[16px]" : isLong ? "rounded-[13px]" : "rounded-[15px]"
-        } ${isLong ? "public-table-surface-long" : ""} ${
-          selected
-            ? "public-table-surface-selected"
-            : reserved
-            ? "public-table-surface-reserved"
-            : ""
-        }`}
-        style={{ width, height }}
-      >
-        <span className="public-table-highlight" aria-hidden="true" />
-        {selected && (
-          <svg className="casa-table-check" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-            <path pathLength="1" d="M2 9l4.5 4.5L16 4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        )}
-      </span>
-    </div>
-  );
-}
-
-function GardenTable({ table, selected, reserved, onSelect, area = "garden" }) {
-  const points = getPublicMapTablePoints(table, area);
-  const positionStyle = {
-    "--public-table-x": `${points.desktop.x}%`,
-    "--public-table-y": `${points.desktop.y}%`,
-    "--public-tablet-table-x": `${points.tablet.x}%`,
-    "--public-tablet-table-y": `${points.tablet.y}%`,
-    "--public-mobile-table-x": `${points.mobile.x}%`,
-    "--public-mobile-table-y": `${points.mobile.y}%`,
-  };
-  const commonClass = `absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-300 ${
-    reserved
-      ? "cursor-not-allowed scale-90 opacity-75 md:scale-100"
-      : selected
-      ? "scale-95 md:scale-110"
-      : "scale-90 hover:scale-95 md:scale-100 md:hover:scale-105"
-  }`;
-
-  return (
-    <button
-      type="button"
-      disabled={reserved}
-      onClick={() => onSelect(table, area)}
-      data-selected={selected ? "true" : "false"}
-      aria-pressed={selected}
-      className={`public-responsive-table-position reservation-map-table-node ${commonClass}`}
-      style={positionStyle}
-      aria-label={`${table.id}, ${table.seats} seats`}
-    >
-      <RestaurantTableVisual table={table} selected={selected} reserved={reserved} />
-    </button>
-  );
-}
-
-function OpenTerraceMap({ tables, selectedIds, onSelect, labels }) {
-  return (
-    <div className="reservation-map-surface open-terrace-map relative h-[160px] min-h-0 overflow-hidden rounded-[24px] border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(110,231,183,0.13),_transparent_34%),radial-gradient(circle_at_50%_100%,rgba(201,165,106,0.13),transparent_38%),linear-gradient(180deg,rgba(30,34,25,0.96),rgba(14,16,11,0.96))] shadow-inner md:h-auto md:min-h-[520px]">
-      <div className="map-grid absolute inset-5 rounded-[22px] border border-[#c9a56a]/14 bg-[linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[length:42px_42px]" />
-      <TopRestaurantEntry label={labels.restaurantEntrance} />
-      {tables.map((table) => (
-        <GardenTable
-          key={table.id}
-          table={table}
-          selected={selectedIds.includes(table.id)}
-          reserved={false}
-          onSelect={onSelect}
-          area="openTerrace"
-        />
-      ))}
-    </div>
-  );
-}
-
-function GardenMap({ tables, selectedIds, onSelect, labels }) {
-  return (
-    <div className="reservation-map-surface garden-map relative min-h-[560px] overflow-hidden rounded-[24px] border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(60,169,126,0.13),_transparent_34%),linear-gradient(180deg,rgba(34,40,28,0.96),rgba(16,18,13,0.96))] shadow-inner md:min-h-[800px]">
-      <div className="map-grid absolute inset-5 rounded-[22px] border border-[#c9a56a]/14 bg-[linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[length:42px_42px]" />
-      <MapWindow className="left-5 right-5 top-3 h-4" label={labels.windows} />
-      <MapWindow className="bottom-5 left-3 top-5 w-4" label={labels.windows} vertical />
-      <MapWindow className="bottom-5 right-3 top-5 w-4" label={labels.windows} vertical />
-      <WallTv label={labels.tv} />
-      <TerraceEntry label={labels.terraceEntrance} />
-      {tables.map((table) => (
-        <GardenTable
-          key={table.id}
-          table={table}
-          selected={selectedIds.includes(table.id)}
-          reserved={false}
-          onSelect={onSelect}
-        />
-      ))}
-    </div>
-  );
-}
-
-function IndoorTable({ table, selected, reserved, onSelect, labels }) {
-  const points = getPublicMapTablePoints(table, "indoor");
-
-  return (
-    <button
-      type="button"
-      disabled={reserved}
-      onClick={() => onSelect(table, "indoor")}
-      data-selected={selected ? "true" : "false"}
-      aria-pressed={selected}
-      className={`public-responsive-table-position reservation-map-table-node absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-300 ${
-        reserved
-          ? "cursor-not-allowed scale-[0.86] opacity-75 md:scale-100"
-          : selected
-          ? "scale-[0.92] md:scale-110"
-          : "scale-[0.86] hover:scale-90 md:scale-100 md:hover:scale-105"
-      }`}
-      style={{
-        "--public-table-x": `${points.desktop.x}%`,
-        "--public-table-y": `${points.desktop.y}%`,
-        "--public-tablet-table-x": `${points.tablet.x}%`,
-        "--public-tablet-table-y": `${points.tablet.y}%`,
-        "--public-mobile-table-x": `${points.mobile.x}%`,
-        "--public-mobile-table-y": `${points.mobile.y}%`,
-      }}
-      aria-label={`${table.id}, ${table.seats} ${labels.seats}`}
-    >
-      <div className="relative flex min-w-[72px] flex-col items-center">
-        <RestaurantTableVisual table={table} selected={selected} reserved={reserved} />
-        <div className="map-seat-label mt-2 text-center text-[10px] text-white/45">
-          {table.seats} {labels.seats}
-        </div>
-      </div>
-    </button>
-  );
-}
-
-function IndoorMap({ tables, selectedIds, onSelect, labels }) {
-  return (
-    <div className="reservation-map-surface indoor-map relative min-h-[760px] overflow-hidden rounded-[24px] border border-white/10 bg-[radial-gradient(circle_at_top,_rgba(201,165,106,0.16),_transparent_34%),radial-gradient(circle_at_18%_60%,rgba(125,211,252,0.08),transparent_25%),linear-gradient(180deg,rgba(39,27,21,0.96),rgba(16,12,10,0.96))] md:min-h-[830px]">
-      <div className="map-grid absolute inset-5 rounded-[22px] border border-[#c9a56a]/14 bg-[linear-gradient(90deg,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(180deg,rgba(255,255,255,0.025)_1px,transparent_1px)] bg-[length:42px_42px]" />
-      <MapWindow className="left-3 top-5 h-[50%] w-4" label={labels.windows} vertical />
-      <MapWindow className="bottom-5 left-3 top-[70%] w-4" label={labels.windows} vertical />
-      <SideEntry label={labels.entrance} />
-      <IndoorPartitionWall label={labels.wall} />
-      <IndoorTerraceEntry label={labels.terraceEntrance} />
-      {tables.map((table) => (
-        <IndoorTable
-          key={table.id}
-          table={table}
-          selected={selectedIds.includes(table.id)}
-          reserved={false}
-          onSelect={onSelect}
-          labels={labels}
-        />
-      ))}
-    </div>
-  );
 }
 
 function BookingModal({
@@ -974,11 +577,9 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
   const [showBookingForm, setShowBookingForm] = React.useState(false);
   const [partyNoticeType, setPartyNoticeType] = React.useState("");
   const [blockedSlots, setBlockedSlots] = React.useState([]);
-  const [layoutTables, setLayoutTables] = React.useState({
-    indoor: defaultIndoorTables,
-    garden: defaultGardenTables,
-    openTerrace: defaultOpenTerraceTables,
-  });
+  const [layoutTables, setLayoutTables] = React.useState({ indoor: [], garden: [], openTerrace: [] });
+  const [planStatus, setPlanStatus] = React.useState("loading");
+  const [selectionChanged, setSelectionChanged] = React.useState(false);
   const timeSelectRef = React.useRef(null);
   const guestCountSelectRef = React.useRef(null);
   const dateInputRef = React.useRef(null);
@@ -1048,23 +649,35 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
   }, []);
 
   React.useEffect(() => {
-    async function loadTableLayout() {
+    let request;
+    async function refreshPlan() {
+      request?.abort();
+      if (document.hidden) return;
+      request = new AbortController();
+      const { signal } = request;
+      const timer = setTimeout(() => request?.signal === signal && request.abort("timeout"), 12000);
       try {
-        const response = await fetch(`${API_BASE_URL}/api/table-layouts`);
-        if (!response.ok) return;
-
-        const items = await response.json();
-        setLayoutTables({
-          indoor: getActiveLayoutTables(items, "indoor", defaultIndoorTables),
-          garden: getActiveLayoutTables(items, "garden", defaultGardenTables),
-          openTerrace: getActiveLayoutTables(items, "openTerrace", defaultOpenTerraceTables),
-        });
-      } catch (error) {
-        console.warn("Using fallback table layout.", error);
+        const next = await readRoomPlan(signal);
+        if (!signal.aborted) {
+          setLayoutTables(next);
+          setPlanStatus("ready");
+        }
+      } catch {
+        if (!signal.aborted || signal.reason === "timeout") setPlanStatus("error");
+      } finally {
+        clearTimeout(timer);
       }
     }
-
-    loadTableLayout();
+    refreshPlan();
+    const timer = setInterval(refreshPlan, 15000);
+    window.addEventListener("focus", refreshPlan);
+    document.addEventListener("visibilitychange", refreshPlan);
+    return () => {
+      request?.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshPlan);
+      document.removeEventListener("visibilitychange", refreshPlan);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -1101,7 +714,11 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     restaurantEntrance: localText(language, "Вход в ресторан", "Restaurant entrance", "Вход в ресторан"),
     terraceEntrance: localText(language, "Вход към терасата", "Entrance to terrace", "Вход на террасу"),
     windows: localText(language, "Прозорци", "Windows", "Окна"),
-    wall: localText(language, "Стена", "Wall", "Стена"),
+    capacityHint: localText(language, "Цифрата показва броя места", "Numbers show seating capacity", "Цифра показывает количество мест"),
+    aquarium: localText(language, "Аквариум", "Aquarium", "Аквариум"),
+    suitable: localText(language, "Свободни", "Available", "Свободно"),
+    unavailable: localText(language, "Недостъпни", "Unavailable", "Недоступно"),
+    picked: localText(language, "Избрана", "Selected", "Выбран"),
     tv: localText(language, "Телевизор", "TV", "Телевизор"),
     gardenTitle: localText(language, "Тераса / Пушачи", "Terrace / Smoking", "Терраса / Курящие"),
     gardenSubtitle: localText(language, "Подходяща зона за пушачи", "Smoking area", "Зона для курящих"),
@@ -1122,19 +739,16 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
       value: "indoor",
       title: labels.indoorTitle,
       subtitle: localText(language, "Уютна вътрешна зала", "Elegant indoor hall", "Уютный внутренний зал"),
-      capacity: "16",
     },
     {
       value: "garden",
       title: labels.gardenTitle,
       subtitle: localText(language, "Покрита тераса", "Covered terrace", "Крытая терраса"),
-      capacity: "24+",
     },
     {
       value: "openTerrace",
       title: labels.openTerraceTitle,
       subtitle: localText(language, "Свежа външна зона", "Open air corner", "Свежая открытая зона"),
-      capacity: "8",
     },
   ].filter((zone) => zonesLoaded && !closedAreas.includes(zone.value));
 
@@ -1232,13 +846,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     if (area !== selectedArea) return false;
     if (blockedTableIds.has(table.id)) return false;
 
-    const isSelected = selectedTables.some((selected) => selected.id === table.id);
-
-    if (selectedTables.length > 0) {
-      return isSelected;
-    }
-
-    if (requestedGuests <= 2) return table.seats <= 4;
+    if (requestedGuests <= 2) return table.seats >= requestedGuests && table.seats <= 4;
     return table.seats >= requestedGuests;
   };
 
@@ -1251,6 +859,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     if (requiresPhoneReservation) return;
     if (blockedTableIds.has(table.id)) return;
 
+    setSelectionChanged(false);
     setSelectedArea(area);
     setSelectedTables((current) =>
       current.some((selected) => selected.id === table.id) ? [] : [table]
@@ -1262,7 +871,19 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     !requiresPhoneReservation &&
     selectedTables.length === 0 &&
     visibleGardenTables.length + visibleIndoorTables.length + visibleOpenTerraceTables.length === 0;
-  const canOpenForm = canShowSearchParams && !requiresPhoneReservation && selectedTables.length === 1 && hasEnoughSeats;
+  const selectionValid = selectedTables.length === 1 &&
+    unchangedTable(layoutTables[selectedArea] || [], selectedTables[0]) &&
+    !blockedTableIds.has(selectedTables[0].id);
+  const canOpenForm = (planStatus === "ready" || showBookingForm) && canShowSearchParams && !requiresPhoneReservation && hasEnoughSeats &&
+    (selectionValid || isSubmitting || Boolean(submitSuccess));
+
+  React.useEffect(() => {
+    if (selectedTables.length && !selectionValid && !isSubmitting && !submitSuccess) {
+      setSelectedTables([]);
+      setShowBookingForm(false);
+      setSelectionChanged(true);
+    }
+  }, [selectedTables, selectionValid, isSubmitting, submitSuccess]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -1310,6 +931,14 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     }
 
     try {
+      const latest = await readRoomPlan(AbortSignal.timeout(12000));
+      if (!unchangedTable(latest[selectedArea], selectedTables[0])) {
+        setLayoutTables(latest);
+        setSelectedTables([]);
+        setShowBookingForm(false);
+        setSelectionChanged(true);
+        return;
+      }
       const response = await fetch(`${API_BASE_URL}/api/reservations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1761,7 +1390,12 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
               </button>
             </div>
 
-            {requiresPhoneReservation || noSingleTableAvailable ? (
+            {selectionChanged && <p role="status" className="mb-3 text-amber-400">
+              {localText(language, "Избраната маса е променена или заета. Изберете отново.", "Table changed or unavailable. Please choose again.", "Стол изменился или занят. Выберите заново.")}
+            </p>}
+            {canShowSearchParams && planStatus !== "ready" ? (
+              <p role="status">{planStatus === "loading" ? "…" : localText(language, "Картата е недостъпна. Опитваме отново.", "Map unavailable. Retrying.", "Карта недоступна. Повторяем загрузку.")}</p>
+            ) : requiresPhoneReservation || noSingleTableAvailable ? (
               <div className="flex min-h-[520px] items-center justify-center rounded-[28px] border border-[#c9a56a]/25 bg-[radial-gradient(circle_at_top_left,rgba(201,165,106,0.18),transparent_36%),rgba(0,0,0,0.24)] p-8 text-center">
                 <div className="max-w-md">
                   <div className="mb-3 text-xs uppercase tracking-[0.3em] text-[#c9a56a]">
@@ -1798,13 +1432,14 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                 }`}
               >
                 <ZoneCard title={zoneTitle} subtitle={zoneSubtitle} accent={zoneAccent}>
-                  {selectedArea === "garden" ? (
-                    <GardenMap tables={visibleGardenTables} selectedIds={selectedIds} onSelect={handleSelect} labels={labels} />
-                  ) : selectedArea === "openTerrace" ? (
-                    <OpenTerraceMap tables={visibleOpenTerraceTables} selectedIds={selectedIds} onSelect={handleSelect} labels={labels} />
-                  ) : (
-                    <IndoorMap tables={visibleIndoorTables} selectedIds={selectedIds} onSelect={handleSelect} labels={labels} />
-                  )}
+                  <CasaRoom
+                    area={selectedArea}
+                    tables={layoutTables[selectedArea] || []}
+                    available={selectedArea === "garden" ? visibleGardenTables : selectedArea === "openTerrace" ? visibleOpenTerraceTables : visibleIndoorTables}
+                    selectedIds={selectedIds}
+                    onSelect={handleSelect}
+                    labels={labels}
+                  />
                 </ZoneCard>
               </div>
             ) : (
@@ -1824,9 +1459,9 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
                   <p className="mt-3 max-w-md text-sm leading-7 text-white/60">
                     {localText(
                       language,
-                      "След това ще покажем само подходящите свободни маси.",
-                      "Then we will show only suitable available tables.",
-                      "После этого мы покажем только подходящие свободные столы."
+                      "След това ще откроим подходящите свободни маси.",
+                      "Then we will highlight suitable available tables.",
+                      "После этого мы выделим подходящие свободные столы."
                     )}
                   </p>
                 </div>
