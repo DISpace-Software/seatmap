@@ -104,9 +104,12 @@ public sealed class GoogleCalendarSync(EkipoDbContext db, AppDbContext identitie
         if (string.IsNullOrWhiteSpace(code) || !await identities.AdminUsers.AnyAsync(x => x.Id == user && x.IsActive)) { await tx.CommitAsync(); return false; }
         JsonElement token;
         try { token = await Token(new() { ["code"] = code, ["code_verifier"] = verifier, ["redirect_uri"] = Callback, ["grant_type"] = "authorization_code" }); }
-        catch (Exception e) when (e is GoogleCalendarException or HttpRequestException or TaskCanceledException) { await tx.CommitAsync(); return false; }
-        if (!token.TryGetProperty("refresh_token", out var refresh) || !token.TryGetProperty("scope", out var granted) || !granted.GetString()!.Split(' ').Contains(Scope)) { await tx.CommitAsync(); return false; }
-        
+        catch (Exception e) when (e is GoogleCalendarException or HttpRequestException or TaskCanceledException or JsonException) { await tx.CommitAsync(); return false; }
+        if (token.ValueKind != JsonValueKind.Object || !token.TryGetProperty("refresh_token", out var refresh) ||
+            refresh.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(refresh.GetString()) ||
+            !token.TryGetProperty("scope", out var granted) || granted.ValueKind != JsonValueKind.String ||
+            !granted.GetString()!.Split(' ').Contains(Scope)) { await tx.CommitAsync(); return false; }
+
         link.RefreshToken = Seal(user, refresh.GetString()!); link.CalendarId = null; link.Events.Clear(); link.LastSyncedAt = null; link.Status = "connected";
         await Save(user, link); await tx.CommitAsync(); return true;
     }
@@ -118,18 +121,33 @@ public sealed class GoogleCalendarSync(EkipoDbContext db, AppDbContext identitie
         var result = await clients.CreateClient("GoogleCalendar").SendAsync(request);
         return result;
     }
+    private static string RequiredString(JsonElement body, string field)
+    {
+        if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty(field, out var value) ||
+            value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+            throw new GoogleCalendarException("retry");
+        return value.GetString()!;
+    }
+
     public async Task Sync(int user)
     {
         await using var tx = await Lock(); var link = await Read(user);
+        if (link.RefreshToken == null && link.PendingHash == null) return;
+        // A revoked grant may still have a stored credential or a pending browser
+        // handoff. Clear both when this employee is no longer active.
+        if (!await identities.AdminUsers.AnyAsync(x => x.Id == user && x.IsActive)) {
+            await Save(user, new GoogleCalendarLink());
+            await tx.CommitAsync();
+            return;
+        }
         if (link.RefreshToken == null || link.Status == "reconnect") return;
-        if (!await identities.AdminUsers.AnyAsync(x => x.Id == user && x.IsActive)) { link.RefreshToken = null; link.Status = "disconnected"; await Save(user, link); await tx.CommitAsync(); return; }
         try {
             var token = await Token(new() { ["refresh_token"] = Open(user, link.RefreshToken), ["grant_type"] = "refresh_token" });
-            var access = token.GetProperty("access_token").GetString()!;
+            var access = RequiredString(token, "access_token");
             if (link.CalendarId == null) {
                 using var created = await Google(access, HttpMethod.Post, "calendars", new { summary = "EKIPO · " + tenant.TenantName, timeZone = "Europe/Sofia" });
                 if (!created.IsSuccessStatusCode) throw new GoogleCalendarException("retry");
-                link.CalendarId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+                link.CalendarId = RequiredString(await created.Content.ReadFromJsonAsync<JsonElement>(), "id");
                 await Save(user, link); // Preserve calendar ID before event writes.
             }
             var workspace = JsonSerializer.Deserialize<EkipoWorkspace>(await db.Documents.Where(x=>x.Key == "ekipo.workspace.v1").Select(x=>x.Value).FirstOrDefaultAsync() ?? "{}", Json)!;

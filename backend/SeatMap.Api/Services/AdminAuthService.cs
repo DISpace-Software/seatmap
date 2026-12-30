@@ -18,6 +18,7 @@ public class AdminAuthService
     private readonly IConfiguration _configuration;
     private readonly ICurrentTenant _currentTenant;
     private readonly TenantResolutionOptions _tenancy;
+    private readonly bool _ekipoOnly;
 
     public AdminAuthService(
         AppDbContext db,
@@ -29,11 +30,15 @@ public class AdminAuthService
         _configuration = configuration;
         _currentTenant = currentTenant;
         _tenancy = tenancy.Value;
+        _ekipoOnly = configuration.GetValue<bool>("EkipoOnly");
     }
 
     public async Task EnsureDefaultAdminAsync()
     {
-        await AdminSchemaBootstrapper.EnsureAsync(_db);
+        // The dedicated workforce service consumes provisioned identities only.
+        // Never run restaurant DDL or create default credentials on its behalf.
+        if (_ekipoOnly) return;
+        if (_db.Database.IsNpgsql()) await AdminSchemaBootstrapper.EnsureAsync(_db);
         if (await _db.AdminUsers.AnyAsync()) return;
 
         var tenant = _tenancy.Tenants.FirstOrDefault(item =>
@@ -129,7 +134,7 @@ public class AdminAuthService
         var token = ReadToken(request);
         if (string.IsNullOrWhiteSpace(token)) return null;
 
-        var hash = HashToken(token);
+        var hash = SessionHash(token);
         var session = await _db.AdminSessions
             .AsNoTracking()
             .Include(x => x.AdminUser)
@@ -201,6 +206,19 @@ public class AdminAuthService
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
+    // Namespace the stored digest, not the bearer string. An ordinary restaurant
+    // lookup produces only hex and can never match a dedicated EKIPO session.
+    private string SessionHash(string token) => _ekipoOnly ? "ekipo:" + HashToken(token) : HashToken(token);
+
+    internal async Task RevokeCurrentSessionAsync(HttpRequest request, int userId)
+    {
+        var token = ReadToken(request);
+        if (string.IsNullOrWhiteSpace(token)) return;
+        var hash = SessionHash(token);
+        await _db.AdminSessions.Where(x => x.AdminUserId == userId && x.TokenHash == hash && x.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAtUtc, DateTime.UtcNow));
+    }
+
     public static string NormalizeEmail(string email)
     {
         return email.Trim().ToLowerInvariant();
@@ -213,7 +231,7 @@ public class AdminAuthService
         var session = new AdminSession
         {
             AdminUserId = user.Id,
-            TokenHash = HashToken(token),
+            TokenHash = SessionHash(token),
             CreatedAtUtc = DateTime.UtcNow,
             ExpiresAtUtc = DateTime.UtcNow.AddDays(7),
             UserAgent = request.Headers.UserAgent.ToString(),

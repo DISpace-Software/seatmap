@@ -28,7 +28,7 @@ public sealed partial class EkipoController
         var users = Owner ? await db.AdminUsers.Where(x => x.IsActive).Select(x => new { x.Id, x.Name }).ToListAsync() : [];
         return Ok(new { mine = LeaveSnapshot(s, Actor.Id, year), canApprove = Owner,
             team = Owner ? s.LeaveRequests.Where(x => x.From.Year == year).ToArray() : [],
-            conflicts = Owner ? s.Shifts.Where(x => s.LeaveRequests.Any(r => r.Status == "pending" && r.UserId == x.UserId && r.From.Year == year && r.From <= DateOnly.FromDateTime(x.Date) && r.Until >= DateOnly.FromDateTime(x.Date))).ToArray() : [],
+            conflicts = Owner ? s.Shifts.Where(x => s.LeaveRequests.Any(r => r.Status == "pending" && r.UserId == x.UserId && r.From.Year == year && Roster.During(x,r.From,r.Until))).ToArray() : [],
             staff = users.Select(u => new { u.Id, u.Name, balance = LeaveSnapshot(s, u.Id, year) }) });
     }
     public sealed record ShiftRemoval(string Reason);
@@ -37,7 +37,7 @@ public sealed partial class EkipoController
         if (!Owner) return StatusCode(403);
         if (string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 500) return BadRequest();
         var shift = s.Shifts.SingleOrDefault(x => x.Id == id); if (shift == null) return NotFound();
-        s.Shifts.Remove(shift); Audit("ekipo.shift-removed", id, shift, new { reason = input.Reason.Trim() }); return null;
+        ClearOffers(s,id); s.PlanVersion++; s.Shifts.Remove(shift); Audit("ekipo.shift-removed", id, shift, new { reason = input.Reason.Trim() }); return null;
     });
     [HttpPost("leave")]
     public Task<IActionResult> RequestLeave(LeaveInput input) => Change(s => {
@@ -54,7 +54,7 @@ public sealed partial class EkipoController
     [HttpPost("leave/{id}/decision")]
     public Task<IActionResult> DecideLeave(string id, LeaveDecision input) => Change(s => {
         var i = s.LeaveRequests.FindIndex(x => x.Id == id); if (i < 0) return NotFound();
-        var before = s.LeaveRequests[i];
+        var before = s.LeaveRequests[i]; s.PlanVersion++;
         if (input.Note?.Length > 500) return BadRequest();
         if (input.Action == "withdraw") {
             if (before.UserId != Actor.Id || before.Status != "pending") return StatusCode(403);
@@ -68,7 +68,7 @@ public sealed partial class EkipoController
                 var policy = Policy(s, before.UserId, before.From.Year);
                 var limit = before.Kind == "paid" ? policy.Paid : policy.Unpaid;
                 if (before.Kind != "sick" && EkipoLeaveRules.Used(s.LeaveRequests, before.UserId, before.From.Year, before.Kind) + before.Dates.Length > limit) return Conflict(new { message = "Insufficient leave balance." });
-                if (s.Shifts.Any(x => x.UserId == before.UserId && DateOnly.FromDateTime(x.Date) >= before.From && DateOnly.FromDateTime(x.Date) <= before.Until)) return Conflict(new { message = "Published shifts conflict. Reassign or remove them first." });
+                if (s.Shifts.Any(x => x.UserId == before.UserId && Roster.During(x,before.From,before.Until))) return Conflict(new { message = "Published shifts conflict. Reassign or remove them first." });
             }
         }
         var status = input.Action switch { "approve" => "approved", "reject" => "rejected", _ => "cancelled" };

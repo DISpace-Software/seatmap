@@ -83,6 +83,7 @@ builder.Services.AddScoped<SeatMap.Api.Services.Waitlist.WaitlistService>();
 if (!ekipoOnly) builder.Services.AddHostedService<SeatMap.Api.Services.Waitlist.WaitlistHostedService>();
 builder.Services.AddScoped<ReservationConflictService>();
 builder.Services.AddSingleton(TimeProvider.System);
+if (ekipoOnly) builder.Services.AddSingleton<EkipoLoginLimiter>();
 builder.Services.AddScoped<ReservationBookingService>();
 builder.Services.AddScoped<GuestReservationService>();
 builder.Services.AddScoped<SeatMap.Api.Services.Preorders.PreorderPolicyService>();
@@ -146,6 +147,8 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+app.UseEkipoPrivacy(ekipoOnly);
+if (ekipoOnly) app.UseEkipoWeb();
 
 // Endpoint metadata and restaurantId route values must exist before tenant resolution.
 app.UseRouting();

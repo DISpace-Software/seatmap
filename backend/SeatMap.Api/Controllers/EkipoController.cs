@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SeatMap.Api.Data;
@@ -12,7 +13,7 @@ using SeatMap.Api.Services.Tenancy;
 namespace SeatMap.Api.Controllers;
 
 [ApiController, Route("api/ekipo"), AdminAuthorize, EkipoCommandFingerprint]
-public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tenant, EkipoDbContext store) : ControllerBase
+public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tenant, EkipoDbContext store, AdminAuthService auth) : ControllerBase
 {
     private const string Key = "ekipo.workspace.v1";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -20,8 +21,11 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     private bool Manager => AdminRoleAccess.CanManageAdmins(Actor.Role);
     private bool Owner => Actor.Role is AdminRoleAccess.Owner or AdminRoleAccess.Developer;
     private bool ValidIdentity => tenant.IsResolved && Actor is { Id: > 0 };
-    public sealed record TaskInput(string Title, string Department, string Priority, DateTime Due, string? Description = null, int? AssigneeId = null, TaskFileInput[]? Attachments = null);
-    public sealed record StatusInput(string Status);
+    // Omitting null preserves the command fingerprints of older clients.
+    public sealed record TaskInput(string Title, string Department, string Priority, DateTime Due, string? Description = null, int? AssigneeId = null, TaskFileInput[]? Attachments = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExpectedRevision = null);
+    public sealed record StatusInput(string Status,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExpectedRevision = null);
     public sealed record MessageInput(string Text, string? TaskId);
     public sealed record RateInput(decimal HourlyRate, string Currency);
     public sealed record ShiftInput(int UserId, DateTime Date, string Start, string End, string Department);
@@ -34,11 +38,7 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     public async Task<IActionResult> Logout()
     {
         if (!ValidIdentity) return Unauthorized();
-        var token = Request.Headers.Authorization.ToString();
-        if (!token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return BadRequest();
-        var hash = AdminAuthService.HashToken(token[7..].Trim());
-        await db.AdminSessions.Where(x => x.AdminUserId == Actor.Id && x.TokenHash == hash && x.RevokedAtUtc == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.RevokedAtUtc, DateTime.UtcNow));
+        await auth.RevokeCurrentSessionAsync(Request, Actor.Id);
         return NoContent();
     }
 
@@ -65,7 +65,9 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
             trainingProgress = state.TrainingProgress.Where(x => Manager || x.UserId == Actor.Id),
             tasks = state.Tasks, messages = state.Messages.TakeLast(500),
             shifts = state.Shifts.Where(x => x.UserId == Actor.Id),
-            sessions = own.Where(x => x.End != null).Select(x => new { x.Start, end = x.End!.Value }),
+            lateIds = Manager ? Roster.Late(state, now).Select(x=>x.Id) : [],
+            paused = own.Any(x=>x.End==null && x.Breaks?.Any(b=>b.End==null)==true),
+            sessions = own.Where(x => x.End != null).SelectMany(WorkSegments),
             activeShiftStartedAt = own.SingleOrDefault(x => x.End == null)?.Start,
             actor = new { Actor.Id, Actor.Name, Actor.Role, Actor.Email }, restaurant = tenant.TenantName,
             payroll = new { month = month.ToString("yyyy-MM"), currency = "EUR", estimatedGross = EkipoRules.Pay(own, from, until),
@@ -73,6 +75,16 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
                 hasUnratedTime = own.Any(x => x.HourlyRate == null && (x.End ?? now) > from && x.Start < until),
                 note = "Estimate from completed clock sessions; excludes tax, overtime and statutory adjustments." }
         };
+    }
+
+    private static IEnumerable<object> WorkSegments(EkipoTime t)
+    {
+        var start=t.Start;
+        foreach(var b in (t.Breaks??[]).Where(x=>!x.Paid)){
+            if(start<b.Start) yield return new {start,end=b.Start};
+            start=b.End!.Value;
+        }
+        if(start<t.End) yield return new {start,end=t.End};
     }
 
     // PostgreSQL advisory lock covers read/modify/write across API replicas. All
@@ -117,10 +129,13 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
 
     [HttpPatch("tasks/{id}")]
     public Task<IActionResult> MoveTask(string id, StatusInput input) => Change(s => {
-        if (!EkipoRules.Statuses.Contains(input.Status)) return BadRequest(new { message = "Invalid status." });
         var index = s.Tasks.FindIndex(x => x.Id == id);
         if (index < 0) return NotFound();
-        s.Tasks[index] = s.Tasks[index] with { Status = input.Status };
+        var task = s.Tasks[index];
+        if (input.ExpectedRevision is int expected && task.Revision != expected)
+            return TaskRevisionConflict();
+        if (!EkipoRules.Statuses.Contains(input.Status)) return BadRequest(new { message = "Invalid status." });
+        s.Tasks[index] = task with { Status = input.Status, Revision = checked(task.Revision + 1) };
         return null;
     });
     [HttpPost("messages")]
@@ -196,7 +211,9 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         var index = s.Times.FindIndex(x => x.UserId == Actor.Id && x.End == null);
         if (index < 0) return Conflict(new { message = "No active shift." });
         var before = s.Times[index];
-        s.Times[index] = before with { End = DateTime.UtcNow };
+        var now=DateTime.UtcNow;
+        s.Times[index] = before with { End = now, Revision=before.Revision+1,
+            Breaks=before.Breaks?.Select(b=>b.End==null?b with {End=now}:b).ToList() };
         Audit("ekipo.clock-out", before.Id, before, s.Times[index]); return null;
     });
     [HttpPut("rates/{userId:int}")]
@@ -209,10 +226,10 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     [HttpPost("shifts")]
     public Task<IActionResult> AddShift(ShiftInput input) => ChangeAsync(async s => {
         if (!Manager) return StatusCode(403);
-        if (!TimeOnly.TryParseExact(input.Start, "HH:mm", out var start) || !TimeOnly.TryParseExact(input.End, "HH:mm", out var end) || start >= end || input.Date == default || string.IsNullOrWhiteSpace(input.Department) || input.Department.Length > 50 || !await db.AdminUsers.AnyAsync(x => x.Id == input.UserId && x.IsActive)) return BadRequest();
-        if (s.Shifts.Any(x => x.UserId == input.UserId && x.Date.Date == input.Date.Date && string.CompareOrdinal(x.Start, input.End) < 0 && string.CompareOrdinal(x.End, input.Start) > 0)) return Conflict(new { message = "Shift overlaps." });
-        if (s.LeaveRequests.Any(x => x.UserId == input.UserId && x.Status == "approved" && x.From <= DateOnly.FromDateTime(input.Date) && x.Until >= DateOnly.FromDateTime(input.Date))) return Conflict(new { message = "Approved absence overlaps this shift." });
-        var shift = new EkipoShift(Guid.NewGuid().ToString(), input.UserId, input.Date.Date, input.Start, input.End, input.Department.Trim());
+        if (input.Date==default || string.IsNullOrWhiteSpace(input.Department) || !await db.AdminUsers.AnyAsync(x=>x.Id==input.UserId && x.IsActive)) return BadRequest();
+        var shift=new EkipoShift(Roster.Id(),input.UserId,DateTime.SpecifyKind(input.Date.Date,DateTimeKind.Unspecified),input.Start,input.End,input.Department.Trim());
+        if (Roster.Check(s,shift) is string issue) return Issue(issue);
+        s.PlanVersion++;
         s.Shifts.Add(shift); Audit("ekipo.shift-created", shift.Id, null, shift); return null;
     });
     [HttpGet("payroll")]
@@ -228,7 +245,7 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         var users = await db.AdminUsers.Select(x => new { x.Id, x.Name }).ToListAsync();
         Response.Headers.CacheControl = "no-store";
         return Ok(new { items = users.Select(u => new { u.Id, u.Name, currency = "EUR", estimatedGross = EkipoRules.Pay(state.Times.Where(x => x.UserId == u.Id), from, until),
-            hoursWorked = Math.Round(state.Times.Where(x => x.UserId == u.Id && x.End != null).Sum(x => Math.Max(0, ((x.End!.Value < until ? x.End.Value : until) - (x.Start > from ? x.Start : from)).TotalHours)), 2),
+            hoursWorked = Math.Round(state.Times.Where(x => x.UserId == u.Id && x.End != null).Sum(x => Roster.Worked(x,from,until)), 2),
             hourlyRate = state.Rates.TryGetValue(u.Id, out var rate) ? (decimal?)rate : null,
             hasUnratedTime = state.Times.Any(x => x.UserId == u.Id && x.HourlyRate == null && (x.End ?? DateTime.UtcNow) > from && x.Start < until) }) });
     }

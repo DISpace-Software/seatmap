@@ -46,7 +46,19 @@ Use a secret-aware deployment runner; never commit connection strings or copy th
 
 ## Identity lifecycle and recovery
 
+With `EkipoOnly=true`, the identity database must already contain the restaurant schema and staff accounts. Login never bootstraps the restaurant schema or creates an owner. The service stores an `ekipo:` prefix on the session digest in the existing `AdminSessions.TokenHash` column. Normal restaurant logins retain their existing digests. The same account can have independent sessions in both products. Logout revokes the exact session used to authenticate. Deactivating the identity prevents access from either service.
+
+**Upgrade from the earlier shared session format** requires a new sign-in on the dedicated EKIPO service. Earlier EKIPO digests are indistinguishable from legacy restaurant sessions. They can still authorize restaurant requests until revoked or expired (up to seven days). For an installation that previously issued shared sessions, coordinate a reset of existing unscoped sessions with the restaurant administrator before rollout. This will also sign out affected restaurant users. The update performs no mass revocation and requires no new database migration. Do not mix dedicated instances using the two authentication formats during rollout.
+
 Account removal now deactivates the existing restaurant account and revokes sessions/device credentials instead of physically deleting its ID. This is necessary because EKIPO retains worked-time history in another database. Changing a rate is audit logged; rates are captured at clock-in. Restaurant and EKIPO restore procedures must preserve employee IDs. Do not restore one database to an unrelated identity state.
+
+## Login limits and private responses
+
+The dedicated service allows eight failed or in-flight logins per normalized employee email and restaurant in a fixed five-minute window. A successful sign-in or a service error returns its slot. HTTP 429 includes the number of seconds remaining in `Retry-After`. The limit applies across changing IPs, so staff sharing a restaurant network have independent counters.
+
+Each process keeps up to 1,024 account counters per configured restaurant. The keys are HMAC digests with a random process key. If the table fills, new accounts receive 429 until a slot is freed. Counters reset on restart and replicas count independently. For a multi-replica rollout, use a shared limit at the service boundary and verify it with concurrent requests across replicas.
+
+All `/api/ekipo` responses and dedicated authentication responses carry `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Verify that the reverse proxy preserves them, including on rejected requests.
 
 ## Current storage boundary
 

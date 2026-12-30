@@ -43,6 +43,7 @@ public class AppDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        Services.Club.ClubModel.Configure(modelBuilder);
         modelBuilder.Entity<SeatMap.Api.Services.Waitlist.WaitlistEntry>(e => {
             e.HasIndex(x => new { x.Status, x.Date, x.QueueAtUtc });
             e.HasIndex(x => new { x.GuestId, x.Date });

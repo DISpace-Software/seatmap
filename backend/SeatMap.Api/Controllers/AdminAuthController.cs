@@ -2,6 +2,7 @@ using SeatMap.Api.Data;
 using SeatMap.Api.Filters;
 using SeatMap.Api.Models;
 using SeatMap.Api.Services;
+using SeatMap.Api.Services.Ekipo;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SeatMap.Api.Services.Tenancy;
@@ -21,6 +22,7 @@ public class AdminAuthController : ControllerBase
     private readonly ProductTierService _tiers;
     private readonly ICurrentTenant _currentTenant;
     private readonly TenantBrandingService _branding;
+    private readonly EkipoLoginLimiter? _ekipoLogins;
 
     public AdminAuthController(
         AppDbContext db,
@@ -29,7 +31,8 @@ public class AdminAuthController : ControllerBase
         EmailService emailService,
         IConfiguration configuration,
         ProductTierService tiers,
-        ICurrentTenant currentTenant, TenantBrandingService branding)
+        ICurrentTenant currentTenant, TenantBrandingService branding,
+        EkipoLoginLimiter? ekipoLogins = null)
     {
         _db = db;
         _auth = auth;
@@ -39,6 +42,7 @@ public class AdminAuthController : ControllerBase
         _tiers = tiers;
         _currentTenant = currentTenant;
         _branding = branding;
+        _ekipoLogins = ekipoLogins;
     }
 
     public sealed record AdminLoginRequest(string Email, string Password);
@@ -89,17 +93,28 @@ public class AdminAuthController : ControllerBase
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] AdminLoginRequest request)
     {
+        var ekipoOnly = _configuration.GetValue<bool>("EkipoOnly");
+        using var attempt = ekipoOnly
+            ? (_ekipoLogins ?? throw new InvalidOperationException("EKIPO login limiter required."))
+                .Begin(_currentTenant, request.Email)
+            : null;
+        if (attempt is { RetryAfterSeconds: > 0 })
+        {
+            Response.Headers.RetryAfter = attempt.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { code = "RATE_LIMITED" });
+        }
         // Dedicated EKIPO deployments reuse provisioned restaurant identities;
         // they must never bootstrap a fallback owner into the restaurant database.
-        if (_configuration.GetValue<bool>("EkipoOnly") && !await _db.AdminUsers.AnyAsync())
+        if (ekipoOnly && !await _db.AdminUsers.AnyAsync())
             return StatusCode(503, new { message = "Restaurant employee accounts are not provisioned." });
         var login = await _auth.LoginAsync(request.Email, request.Password, Request);
         if (login == null)
         {
+            attempt?.InvalidCredentials();
             return Unauthorized(new { message = "Invalid admin credentials." });
         }
 
-        if (!_configuration.GetValue<bool>("EkipoOnly") && !await _tiers.IsProAsync() &&
+        if (!ekipoOnly && !await _tiers.IsProAsync() &&
             AdminRoleAccess.Normalize(login.User.Role) is AdminRoleAccess.Waiter or AdminRoleAccess.Kitchen or AdminRoleAccess.Bar)
         {
             return Forbid();
