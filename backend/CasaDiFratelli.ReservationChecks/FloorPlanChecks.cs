@@ -85,6 +85,12 @@ internal static class FloorPlanChecks
         var snapshotTables = System.Text.Json.JsonSerializer.Deserialize<List<TableLayoutItem>>(snapshotJson, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
         await legacy.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"TableLayouts\" VALUES (1, {snapshotJson})");
         Check(snapshotTables.Count == 51 && (await casa.GetAsync()).Tables.SequenceEqual(snapshotTables), "Saved production Casa layout must retain all 51 table IDs, coordinates, capacities and flags");
+        var six = snapshotTables.First(t => t.IsActive && t.Seats == 6).Id;
+        var four = snapshotTables.First(t => t.IsActive && t.Seats == 4).Id;
+        Check((await casa.SelectAsync([six], null, 3, publicBooking: true)).Error != null, "Casa public three at a six-top");
+        Check((await casa.SelectAsync([four], null, 3, publicBooking: true)).Error == null, "Casa public three at a four-top");
+        Check((await casa.SelectAsync([six], null, 4, publicBooking: true)).Error == null, "Casa public four at a six-top");
+        Check((await casa.SelectAsync([six], null, 3)).Error == null, "Casa staff three at a six-top");
         Console.WriteLine("PASS: saved Casa layout snapshot preserves all 51 tables exactly; the 41-table bootstrap never replaces it.");
         await legacy.Database.ExecuteSqlRawAsync("UPDATE \"TableLayouts\" SET \"LayoutJson\" = '[]'");
         Check((await casa.GetAsync()).Tables.Count == 0 && (await casa.SelectAsync(["1"], null, 2)).Error != null, "Saved empty layout restored Casa defaults");

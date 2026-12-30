@@ -6,6 +6,9 @@ import 'models.dart';
 /// The server remains authoritative for availability and permission to mutate.
 /// Time-zone data is initialized by the application data adapter.
 abstract final class ReservationPolicy {
+  static bool allowsTable(String restaurantId, int guests, int capacity) =>
+      !(restaurantId == 'casa-di-fratelli' && guests == 3 && capacity == 6);
+
   /// Hall closures use inclusive ranges; reservations block a three-hour
   /// neighborhood, including overlaps across midnight. Matches the API contract.
   static bool blockedAt(
