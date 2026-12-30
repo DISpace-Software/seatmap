@@ -6,6 +6,14 @@ import 'package:timezone/data/latest.dart' as tzdata;
 void main() {
   setUpAll(tzdata.initializeTimeZones);
 
+  test('Casa six-seat restriction is specific to parties of three', () {
+    const casa = 'casa-di-fratelli';
+    expect(ReservationPolicy.allowsTable(casa, 3, 6), isFalse);
+    expect(ReservationPolicy.allowsTable(casa, 3, 4), isTrue);
+    expect(ReservationPolicy.allowsTable(casa, 4, 6), isTrue);
+    expect(ReservationPolicy.allowsTable('cofein', 3, 6), isTrue);
+  });
+
   test('slots use restaurant calendar day when UTC is still yesterday', () {
     const restaurant = Restaurant(
       id: 'test',

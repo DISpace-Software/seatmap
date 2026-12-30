@@ -108,7 +108,7 @@ Finder _view(String id) => find.byKey(ValueKey('cofein-view-$id'));
 
 void main() {
   for (var guests = 2; guests <= 8; guests++) {
-    testWidgets('guest map hides every table smaller than $guests guests', (
+    testWidgets('Casa guest map shows eligible tables for $guests guests', (
       tester,
     ) async {
       _phone(tester);
@@ -149,7 +149,9 @@ void main() {
       for (var seats = 2; seats <= 8; seats++) {
         expect(
           find.byKey(ValueKey('seat-table-private-$seats')),
-          seats >= guests ? findsOneWidget : findsNothing,
+          seats >= guests && !(guests == 3 && seats == 6)
+              ? findsOneWidget
+              : findsNothing,
         );
       }
       expect(find.textContaining('private-'), findsNothing);

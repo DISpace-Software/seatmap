@@ -85,6 +85,14 @@ try {
     await page.locator(".indoor-map .cr-floor").waitFor();
     assert.match(await page.locator(".cr-floor").getAttribute("alt"), /Аквариум/);
     assert.ok(await page.locator(".cr-table.unavailable").count() > 0);
+    await selects.last().selectOption("4");
+    const sixSeat = page.locator('.indoor-map button[aria-label^="5, 6 "]');
+    await sixSeat.press("Space");
+    await selects.last().selectOption("3");
+    assert.equal(await sixSeat.count(), 0);
+    assert.equal(await page.locator('.cr-table[aria-pressed=true]').count(), 0);
+    assert.ok(await page.locator('.indoor-map button[aria-label^="1, 4 "]').count());
+    await selects.last().selectOption("2");
     const availableCount = await tables.count();
     await tables.nth(1).press("Space");
     assert.equal(await tables.count(), availableCount);

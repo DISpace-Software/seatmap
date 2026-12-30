@@ -458,6 +458,12 @@ class SeatMapRepository {
         .toList();
     if (tables.length != tableIds.toSet().length ||
         tableIds.toSet().length != tableIds.length ||
+        (tables.length == 1 &&
+            !ReservationPolicy.allowsTable(
+              restaurant.id,
+              guests,
+              tables.single.capacity,
+            )) ||
         !canSelect(plan, tables, guests)) {
       throw SeatMapException(
         appStrings.msgChooseAnAvailableTableWithEnoughSeats,

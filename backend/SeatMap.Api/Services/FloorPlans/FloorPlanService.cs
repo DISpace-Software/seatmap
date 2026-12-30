@@ -157,6 +157,9 @@ public sealed class FloorPlanService(AppDbContext db, ICurrentTenant tenant)
         if (result.Error != null || block) return result;
         if (publicBooking && (guests > plan.PublicMaxGuests || result.TableIds.Count > plan.PublicMaxTables))
             return result with { Error = "This party size or table combination requires contacting the restaurant." };
+        if (publicBooking && guests == 3 && result.TableIds.Count == 1 && result.Capacity == 6 &&
+            tenant.TenantId.Equals("casa-di-fratelli", StringComparison.OrdinalIgnoreCase))
+            return result with { Error = "Six-seat tables are not available online for parties of three." };
         const string prefix = "seasonal-zone:";
         var closed = await db.AppSettings.AsNoTracking().Where(x => x.Key.StartsWith(prefix) && x.Value == "closed").Select(x => x.Key).ToListAsync();
         if (closed.Contains(prefix + result.Area)) return result with { Error = "The selected zone is closed for the season." };

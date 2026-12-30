@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/models.dart';
+import '../../domain/reservation_policy.dart';
 import '../../data/seatmap_repository.dart';
 import '../../state/app_controller.dart';
 import '../components.dart';
@@ -100,7 +101,7 @@ class _SeatMapScreenState extends State<SeatMapScreen>
                 table.id == id &&
                 table.zoneId == zone &&
                 !table.occupied &&
-                table.capacity >= widget.controller.guestCount,
+                _fitsParty(table),
           ),
         );
         if (selected.isEmpty &&
@@ -125,10 +126,18 @@ class _SeatMapScreenState extends State<SeatMapScreen>
     }
   }
 
+  bool _fitsParty(SeatTable table) {
+    final guests = widget.controller.guestCount;
+    return table.capacity >= guests &&
+        ReservationPolicy.allowsTable(
+          widget.restaurant.id,
+          guests,
+          table.capacity,
+        );
+  }
+
   void _select(SeatTable table) {
-    if (table.occupied ||
-        loading ||
-        table.capacity < widget.controller.guestCount) {
+    if (table.occupied || loading || !_fitsParty(table)) {
       return;
     }
     HapticFeedback.selectionClick();
@@ -160,7 +169,7 @@ class _SeatMapScreenState extends State<SeatMapScreen>
           (table) =>
               table.zoneId == zone &&
               !table.occupied &&
-              table.capacity >= widget.controller.guestCount,
+              _fitsParty(table),
         )
         .toList();
     final selection = plan.tables

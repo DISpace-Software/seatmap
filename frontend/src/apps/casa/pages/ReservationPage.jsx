@@ -846,6 +846,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     if (area !== selectedArea) return false;
     if (blockedTableIds.has(table.id)) return false;
 
+    if (requestedGuests === 3 && table.seats === 6) return false;
     if (requestedGuests <= 2) return table.seats >= requestedGuests && table.seats <= 4;
     return table.seats >= requestedGuests;
   };
@@ -857,7 +858,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
   const handleSelect = (table, area) => {
     if (!canShowSearchParams) return;
     if (requiresPhoneReservation) return;
-    if (blockedTableIds.has(table.id)) return;
+    if (!canShowTable(table, area)) return;
 
     setSelectionChanged(false);
     setSelectedArea(area);
@@ -873,7 +874,7 @@ export default function ReservationPage({ t, language, setLanguage, onBack, onRe
     visibleGardenTables.length + visibleIndoorTables.length + visibleOpenTerraceTables.length === 0;
   const selectionValid = selectedTables.length === 1 &&
     unchangedTable(layoutTables[selectedArea] || [], selectedTables[0]) &&
-    !blockedTableIds.has(selectedTables[0].id);
+    canShowTable(selectedTables[0], selectedArea);
   const canOpenForm = (planStatus === "ready" || showBookingForm) && canShowSearchParams && !requiresPhoneReservation && hasEnoughSeats &&
     (selectionValid || isSubmitting || Boolean(submitSuccess));
 

@@ -63,7 +63,13 @@ export default function CasaRoom({ area, tables, available, selectedIds, onSelec
           <Furniture table={table} hall={hall} booth={booth}/>
           <b aria-hidden="true">{selected ? <svg className="casa-table-check" width="16" height="16" viewBox="0 0 18 18">
             <path pathLength="1" d="M2 9l4.5 4.5L16 4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg> : seats}</b>
+          </svg> : <>
+            <svg className="cr-person" viewBox="0 0 12 14" fill="currentColor" focusable="false">
+              <circle cx="6" cy="3.5" r="3" />
+              <path d="M.5 12.5c0-3 2.2-4.8 5.5-4.8s5.5 1.8 5.5 4.8a1 1 0 0 1-1 1H1.5a1 1 0 0 1-1-1Z" />
+            </svg>
+            {seats}
+          </>}</b>
         </Tag>;
       })}
     </div>
