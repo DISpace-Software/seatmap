@@ -10471,7 +10471,7 @@ aix(a,b){var s=0,r=A.r(t.a),q,p,o,n,m,l
 var $async$aix=A.n(function(c,d){if(c===1)return A.o(d,r)
 for(;;)switch(s){case 0:l=A.bQ("^[a-z0-9-]+$",!0,!1)
 if(!l.b.test(a))throw A.f(B.lO)
-p=A.hI("https://casa-di-fratelli-api.onrender.com",0,null)
+p=A.hI("https://ekipo-api.onrender.com",0,null)
 if(p.gfI()!=="https"&&!B.b.m(A.b(["localhost","127.0.0.1"],t.s),p.gnm()))throw A.f(B.lO)
 s=3
 return A.k(b.Hl("GET",p.V("/api/v1/restaurants/"+a+"/pickup"),null).Ly(B.ZJ),$async$aix)

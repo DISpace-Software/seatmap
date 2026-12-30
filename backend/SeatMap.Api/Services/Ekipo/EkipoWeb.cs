@@ -10,6 +10,7 @@ public static class EkipoWeb
     {
         var root = Path.Combine(app.Environment.ContentRootPath, "EkipoWeb");
         if (!Directory.Exists(root)) return;
+        PublicLunch.Map(app);
         var files = new PhysicalFileProvider(root);
         app.Lifetime.ApplicationStopped.Register(files.Dispose);
         var types = new FileExtensionContentTypeProvider();
