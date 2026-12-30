@@ -1,0 +1,54 @@
+.cr-wrap { container-type:inline-size }
+.cr-key,.cr-key span { display:flex;align-items:center;gap:6px;flex-wrap:wrap }
+.cr-key { font:600 12px/1.5 system-ui;gap:5px 15px;margin-bottom:12px }
+.cr-key small { width:100%;font-size:12px;font-weight:400;opacity:.82 }
+.cr-key span:before { content:"";width:13px;height:13px;background:#28180f;border:1px solid #ffdcaa;border-radius:50% }
+.cr-key span:nth-child(2):before { background:#716d67;border-color:#aaa49b }
+.cr-key span:nth-child(3):before { background:#105845;border:2px solid #72ffce }
+.reservation-page .cr-wrap .cr-room {
+  position:relative;isolation:isolate;border-radius:16px;aspect-ratio:4/5;
+  background:#433225!important;box-shadow:0 6px 20px #0004;
+  --sheet:url('/casa/rooms/wicker.webp')
+}
+.reservation-page .cr-wrap .cr-room.indoor-map { --sheet:url('/casa/rooms/oak.webp') }
+.reservation-page .cr-wrap .open-terrace-map { aspect-ratio:2/1 }
+.reservation-page .cr-wrap .cr-room::before,.reservation-page .cr-wrap .cr-room::after {display:none}
+.cr-floor {position:absolute;inset:0;width:100%;height:100%;border-radius:inherit}
+.reservation-page .cr-wrap .cr-room .cr-table {
+  position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%)!important;
+  border:none;background:none;padding:0;outline-offset:3px;border-radius:9px;touch-action:manipulation;
+  scroll-margin-block:110px
+}
+.cr-room button.cr-table {cursor:pointer}
+.cr-table::before {content:"";position:absolute;inset:50% auto auto 50%;translate:-50% -50%;width:100%;height:100%;min-width:32px;min-height:32px}
+.cr-room button.cr-table:focus-visible {outline:3px solid white;z-index:15}
+.cr-setting {position:absolute;inset:0;filter:drop-shadow(1px 4px 3px #140b08ad);transition:transform .18s ease}
+.cr-setting i,.cr-top {background-image:var(--sheet);background-repeat:no-repeat}
+.cr-top {position:absolute;inset:19% 0;border-radius:5%;box-shadow:0 2px 2px #321704a6}
+.cr-row {position:absolute;inset:0 3% auto;height:24%;display:flex;justify-content:space-evenly;gap:min(2%,.15cqw)}
+.cr-row:nth-child(2){top:auto;bottom:0;transform:rotate(180deg)}
+.cr-row i {flex-shrink:1;width:45%;max-width:4.3cqw;border-radius:45% 45% 0 0}
+.garden-map .cr-row i{max-width:5cqw}
+.booth .cr-top {inset:1% 0}
+.booth .cr-row {inset:4% 98% 4% auto;width:55%;height:auto;flex-direction:column}
+.booth .cr-row i {width:100%;height:45%;border-radius:45% 0 0 45%}
+.cr-table b {
+  position:relative;display:grid;place-items:center;min-width:clamp(20px,4cqw,30px);aspect-ratio:1;
+  background:#28180feb;color:#fff4db;font:600 clamp(11px,2.4cqw,16px)/1 system-ui;
+  border:1px solid #ffdcaa;border-radius:50%;box-shadow:0 2px 5px #130a0580
+}
+.cr-table.unavailable {pointer-events:none;filter:grayscale(1);opacity:.69}
+.cr-table.unavailable b {background:#494640;border-color:#bcae97}
+.cr-table[data-selected=true] b {background:#074734;color:white;border:2px solid #86ffcc;box-shadow:0 0 0 4px #135a46a1,0 0 12px 6px #43ffbb97}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  button.cr-table:hover .cr-setting{transform:translateY(-2px) scale(1.05)}
+}
+@container(max-width:500px){
+  .reservation-page .cr-wrap .cr-room{aspect-ratio: 3/5}
+  .reservation-page .cr-wrap .open-terrace-map{aspect-ratio: 1.15}
+  .cr-setting{filter:drop-shadow(1px 2px 2px #160c08aa)}
+  .cr-key{gap:4px 10px;font-size:11px}
+}
+@media(max-width:767px){
+  body:has(.casa-reservation .cr-room) [data-back-to-top]{visibility:hidden}
+}
