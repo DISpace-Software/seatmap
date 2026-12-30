@@ -26,7 +26,11 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExpectedRevision = null);
     public sealed record StatusInput(string Status,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExpectedRevision = null);
-    public sealed record MessageInput(string Text, string? TaskId);
+    public sealed record MessageInput(string Text, string? TaskId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Room = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reply = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? Mentions = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TaskFileInput? File = null);
     public sealed record RateInput(decimal HourlyRate, string Currency);
     public sealed record ShiftInput(int UserId, DateTime Date, string Start, string End, string Department);
 
@@ -47,10 +51,10 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     {
         if (!ValidIdentity) return Unauthorized();
         Response.Headers.CacheControl = "no-store";
-        return Ok(Snapshot(await Read()));
+        return Ok(await Snapshot(await Read()));
     }
 
-    private object Snapshot(EkipoWorkspace state)
+    private async Task<object> Snapshot(EkipoWorkspace state)
     {
         var own = state.Times.Where(x => x.UserId == Actor.Id).ToArray();
         var now = DateTime.UtcNow;
@@ -63,7 +67,8 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
             leave = LeaveSnapshot(state, Actor.Id, local.Year),
             trainingCourses = state.TrainingCourses,
             trainingProgress = state.TrainingProgress.Where(x => Manager || x.UserId == Actor.Id),
-            tasks = state.Tasks, messages = state.Messages.TakeLast(500),
+            tasks = state.Tasks, messages = state.Messages.Where(m => m.Room == "general").TakeLast(500),
+            team = await TeamSnapshot(state),
             shifts = state.Shifts.Where(x => x.UserId == Actor.Id),
             lateIds = Manager ? Roster.Late(state, now).Select(x=>x.Id) : [],
             paused = own.Any(x=>x.End==null && x.Breaks?.Any(b=>b.End==null)==true),
@@ -99,7 +104,7 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         var fingerprint = $"{Request.Method}:{Request.Path}:{HttpContext.Items["EkipoFingerprint"]}";
         if (key.Length > 0) {
             var receipt = state.Receipts.SingleOrDefault(x => x.UserId == Actor.Id && x.Key == key);
-            if (receipt != null) return receipt.Fingerprint == fingerprint ? Ok(Snapshot(state)) : Conflict(new { message = "Idempotency key reused for another command." });
+            if (receipt != null) return receipt.Fingerprint == fingerprint ? Ok(await Snapshot(state)) : Conflict(new { message = "Idempotency key reused for another command." });
         }
         var error = await command(state);
         if (error != null) return error;
@@ -113,7 +118,7 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         setting.UpdatedAtUtc = DateTime.UtcNow;
         await store.SaveChangesAsync();
         await tx.CommitAsync();
-        return Ok(Snapshot(state));
+        return Ok(await Snapshot(state));
     }
     private Task<IActionResult> Change(Func<EkipoWorkspace, IActionResult?> command) => ChangeAsync(s => Task.FromResult(command(s)));
 
@@ -138,16 +143,9 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         s.Tasks[index] = task with { Status = input.Status, Revision = checked(task.Revision + 1) };
         return null;
     });
-    [HttpPost("messages")]
-    public Task<IActionResult> Message(MessageInput input) => Change(s => {
-        if ((string.IsNullOrWhiteSpace(input.Text) && input.TaskId == null) || (input.Text?.Length ?? 0) > 4000) return BadRequest(new { message = "Message must contain 1–4000 characters." });
-        if (input.TaskId != null && !s.Tasks.Any(x => x.Id == input.TaskId)) return BadRequest(new { message = "Task not found." });
-        s.Messages.Add(new(Guid.NewGuid().ToString(), (input.Text ?? "").Trim(), Actor.Name, Actor.Id, DateTime.UtcNow, input.TaskId));
-        return null;
-    });
     public sealed record VoiceData(string MimeType, string Base64);
     [HttpPost("voice"), RequestSizeLimit(2200000)]
-    public async Task<IActionResult> Voice([FromForm] IFormFile file, [FromForm] int durationSeconds)
+    public async Task<IActionResult> Voice([FromForm] IFormFile file, [FromForm] int durationSeconds, [FromForm] string room = "general", [FromForm] string? reply = null)
     {
         if (!ValidIdentity) return Unauthorized();
         if (file == null || file.Length < 1 || file.Length > 2 * 1024 * 1024 || durationSeconds < 1 || durationSeconds > 60 ||
@@ -164,7 +162,9 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
         };
         if (!valid) return BadRequest(new { message = "Invalid audio container." });
         HttpContext.Items["EkipoFingerprint"] = $"{file.ContentType}:{durationSeconds}:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        if (room != "general" || reply != null) HttpContext.Items["EkipoFingerprint"] += $":{room}:{reply}";
         return await Change(s => {
+            if (!CanPost(s,room) || !ValidReply(s,room,reply)) return NotFound();
             if (s.Messages.Count(x => x.Voice && x.AuthorId == Actor.Id && x.CreatedAt > DateTime.UtcNow.AddMinutes(-1)) >= 5)
                 return StatusCode(429, new { message = "Voice upload rate exceeded. Try again in a minute." });
             // Bounded database-backed media for the initial rollout. Full object
@@ -173,7 +173,7 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
                 return Conflict(new { message = "Restaurant voice storage limit reached (50 clips). Delete old voice messages before adding more." });
             var id = Guid.NewGuid().ToString();
             store.Documents.Add(new AppSetting { Key = "ekipo.voice." + id, Value = JsonSerializer.Serialize(new VoiceData(file.ContentType, Convert.ToBase64String(bytes)), Json) });
-            s.Messages.Add(new(id, "", Actor.Name, Actor.Id, DateTime.UtcNow, null, true, file.ContentType, durationSeconds));
+            s.Messages.Add(new(id, "", Actor.Name, Actor.Id, DateTime.UtcNow, null, true, file.ContentType, durationSeconds, room, reply));
             return null;
         });
     }
@@ -181,7 +181,8 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     public async Task<IActionResult> ReadVoice(string messageId)
     {
         if (!ValidIdentity) return Unauthorized();
-        if (!(await Read()).Messages.Any(x => x.Id == messageId && x.Voice)) return NotFound();
+        var state = await Read();
+        if (!state.Messages.Any(x => x.Id == messageId && x.Voice && Visible(state,x.Room) != null)) return NotFound();
         var data = await store.Documents.Where(x => x.Key == "ekipo.voice." + messageId).Select(x => x.Value).FirstOrDefaultAsync();
         if (data == null) return NotFound();
         var voice = JsonSerializer.Deserialize<VoiceData>(data, Json)!;
@@ -192,11 +193,12 @@ public sealed partial class EkipoController(AppDbContext db, ICurrentTenant tena
     [HttpDelete("messages/{id}")]
     public Task<IActionResult> DeleteMessage(string id) => Change(s => {
         var message = s.Messages.SingleOrDefault(x => x.Id == id);
-        if (message == null) return NotFound();
+        if (message == null || !CanPost(s,message.Room)) return NotFound();
         if (message.AuthorId != Actor.Id) return StatusCode(403);
         s.Messages.Remove(message);
-        var audio = store.Documents.SingleOrDefault(x => x.Key == "ekipo.voice." + id);
-        if (audio != null) store.Documents.Remove(audio);
+        var room = Visible(s,message.Room)!;
+        if (room.Pin == id) room.Pin = null;
+        RemoveMedia(message);
         return null;
     });
     [HttpPost("time/start")]

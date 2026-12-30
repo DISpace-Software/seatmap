@@ -16,6 +16,7 @@ public sealed class EkipoWorkspace
     public Dictionary<string, EkipoLeavePolicy> LeavePolicies { get; set; } = [];
     public List<EkipoReceipt> Receipts { get; set; } = [];
     public List<EkipoTask> Tasks { get; set; } = [];
+    public List<TeamRoom> Rooms { get; set; } = TeamRoom.Defaults();
     public List<EkipoMessage> Messages { get; set; } = [];
     public List<EkipoShift> Shifts { get; set; } = [];
     public List<EkipoTime> Times { get; set; } = [];
@@ -23,7 +24,9 @@ public sealed class EkipoWorkspace
 }
 public sealed record EkipoTask(string Id, string Title, string Department, string Priority, string Status, DateTime Due, string Description = "", int? AssigneeId = null, EkipoTaskFile[]? Attachments = null, int Revision = 1);
 public sealed record EkipoTaskFile(string Id, string Name, string Mime, int Size);
-public sealed record EkipoMessage(string Id, string Text, string Author, int AuthorId, DateTime CreatedAt, string? TaskId, bool Voice = false, string? MimeType = null, int? DurationSeconds = null);
+public sealed record EkipoMessage(string Id, string Text, string Author, int AuthorId, DateTime CreatedAt, string? TaskId, bool Voice = false, string? MimeType = null, int? DurationSeconds = null,
+    string Room = "general", string? Reply = null, int[]? Mentions = null, EkipoTaskFile? Attachment = null,
+    Dictionary<int,string>? Reactions = null);
 public sealed record EkipoShift(string Id, int UserId, DateTime Date, string Start, string End, string Department);
 public sealed record EkipoTime(string Id, int UserId, DateTime Start, DateTime? End, decimal? HourlyRate, List<Pause>? Breaks = null, TimeReview? Approval = null, int Revision = 0, TimeReview? Correction = null);
 
